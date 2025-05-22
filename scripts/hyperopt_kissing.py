@@ -56,8 +56,13 @@ def kiss_one_graph(A, optimiser):
     P, S_value, all_runs = multi_restart_symmetry_opt(
         optimizer=optimiser, num_restarts=3
     )
-
-    return S_value
+    
+    fixed_points = np.sum(np.diag(P))
+    
+    if fixed_points > P.shape[0]/2:
+        return 1000
+    else:
+        return S_value
 
 
 def objective(trial):
