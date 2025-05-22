@@ -7,25 +7,54 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+*.egg
 
 # Virtual environments
 venv/
 env/
 .env/
 .venv/
+ENV/
 
 # IDE specific files
 .vscode/
 .idea/
 *.swp
 *.swo
+.spyderproject
+.spyproject
+.ropeproject
 
 # Data files
 *.pkl
+*.npz
+*.npy
 data/training/*
 data/test/*
+!data/training/.gitkeep
+!data/test/.gitkeep
+solutions/
+
+# MLflow
 mlruns/
+mlflow.db
 
 # Logs and outputs
 *.log
-kissing_hyperopt/
+logs/
+!kissing_hyperopt/.gitkeep
+
+# OS specific
+.DS_Store
+Thumbs.db
+
+# Jupyter Notebook
+.ipynb_checkpoints
+*.ipynb
+
+# Coverage reports
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+*.cover
