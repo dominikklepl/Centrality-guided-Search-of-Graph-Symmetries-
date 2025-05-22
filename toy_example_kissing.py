@@ -1,0 +1,68 @@
+from src.data.graph_sampling import sample_lateral_random_model, sample_erdos_renyi
+import networkx as nx
+import torch
+import numpy as np
+from src.kissing.opt import SymmetryOptSoftmax, multi_restart_symmetry_opt
+import time
+
+
+
+# %%
+# graph = sample_lateral_random_model(
+#     num_nodes=100,
+#     base_density=0.1,
+#     symmetry_density=0.05,
+#     base_type="ER",
+#     seed=42
+# )
+
+graph = sample_erdos_renyi(
+    num_nodes=20,
+    edge_density=0.1,
+    seed=42)
+
+# %%
+# Compute centrality measures
+betweenness = nx.betweenness_centrality(graph)
+degree = nx.degree_centrality(graph)
+clustering = nx.clustering(graph)
+
+# Create a tensor with shape [N, 3] where each row contains the three centrality measures for a node
+N = graph.number_of_nodes()
+C = torch.zeros((N, 2), dtype=torch.float32)
+
+for i in range(N):
+    # C[i, 0] = betweenness[i]
+    C[i, 0] = degree[i]
+    # C[i, 2] = clustering[i]
+
+A = nx.to_numpy_array(graph)
+
+# %%
+start = time.time()
+opt = SymmetryOptSoftmax(
+    A=A, 
+    m = int(A.shape[0] - 1),
+    gamma=0.1,
+    learning_rate=1e-3,
+    fixed_point_penalty_weight=100.0,
+    centrality_loss_weight=0.001,
+    beta=20.0,
+    use_annealing=False,
+    use_gumbel=False,
+    use_GPU=False,
+    max_iter=20000,
+    early_stopping_patience=100,
+    scheduler_factor=0.99,
+    init_method="random",
+)
+P, S_value, all_runs = multi_restart_symmetry_opt(
+    optimizer=opt,
+    num_restarts=2
+    )
+end = time.time()
+
+print(f"Symmetry of the graph: {S_value:.4f}")
+print(f"Fixed points: {np.sum(np.diag(P))}")
+print(f"Time taken: {end - start:.4f} seconds")
+# %%
