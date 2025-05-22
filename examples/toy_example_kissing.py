@@ -1,20 +1,17 @@
-from src.data.graph_sampling import sample_lateral_random_model, sample_erdos_renyi
-import networkx as nx
-import torch
-import numpy as np
-from src.kissing.opt import SymmetryOptSoftmax, multi_restart_symmetry_opt
+import os
+import sys
 import time
+import numpy as np
+import torch
+import networkx as nx
+
+# Add project root to path for importing from src
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(PROJECT_ROOT)
 
 
-
-# %%
-# graph = sample_lateral_random_model(
-#     num_nodes=100,
-#     base_density=0.1,
-#     symmetry_density=0.05,
-#     base_type="ER",
-#     seed=42
-# )
+from src.data.graph_sampling import sample_erdos_renyi  # noqa: E402
+from src.kissing.opt import SymmetryOptSoftmax, multi_restart_symmetry_opt  # noqa: E402
 
 graph = sample_erdos_renyi(
     num_nodes=20,

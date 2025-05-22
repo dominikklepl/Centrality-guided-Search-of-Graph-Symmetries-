@@ -1,66 +1,33 @@
 # Centrality-guided Search of Graph Symmetries
 
-This project implements and evaluates various methods for finding graph symmetries using optimization approaches.
+Implementation of algorithms for finding graph symmetries using centrality-based optimization approaches.
 
-## Project Structure
+## Quick Start
 
-```
-.
-├── data/                    # Training and test data
-│   ├── training/           # Training datasets
-│   └── test/               # Test datasets
-├── scripts/                # Utility scripts
-│   ├── generate_training_data.py
-│   └── hyperopt_kissing.py
-├── src/                    # Source code
-│   ├── data/              # Data handling and graph sampling
-│   ├── kissing/           # Kissing number optimization
-│   ├── genetic_algorithm/ # GA implementation
-│   └── neural/            # Neural network models
-├── solutions/             # Computed solutions
-└── mlruns/               # MLflow experiment tracking
-```
-
-## Setup
-
-1. Clone the repository:
 ```bash
-git clone https://github.com/dominikklepl/Centrality-guided-Search-of-Graph-Symmetries-.git
-```
-
-2. Install the requirements:
-```bash
+# Install dependencies
 pip install -r requirements.txt
-```
 
-## Usage
-
-### Generating Training Data
-```bash
+# Generate training data
 python scripts/generate_training_data.py
-```
 
-### Running Hyperparameter Optimization
-```bash
+# Run hyperparameter optimization for the kissing neural algorithm
 python scripts/hyperopt_kissing.py
+
+# Run search using genetic algorithms
+python run_GA.py
 ```
 
 ## Features
 
-- Graph symmetry detection using various algorithms
-- Efficient optimization techniques
-- Support for different graph types (BA, ER, LRM)
-- Visualization tools for analysis
-
-## Experiment Tracking
-
-Experiments are tracked using MLflow, with metrics including:
-- Mean symmetry value
-- Optimization parameters
-- Model performance metrics
+- Symmetry detection using centrality-guided optimization
+- Support for multiple graph types:
+  - Barabási-Albert (BA)
+  - Erdős-Rényi (ER)
+  - Lateral Random Model (LRM)
+- MLflow integration for experiment tracking
+- Visualization tools
 
 ## License
 
-MIT License
-
-Copyright (c) 2025 Dominik Klepl
+TODO
