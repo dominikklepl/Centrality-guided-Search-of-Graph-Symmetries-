@@ -106,16 +106,12 @@ def objective(trial):
                     res.append(S_value)
                     pbar_instances.update(1)
                     # Pruning: report intermediate value and check if trial should be pruned
-                    if len(res) % 1 == 0:  # Report every 5 graphs 
+                    if len(res) % 6 == 0:
                         intermediate_value = np.mean(res)
                         trial.report(intermediate_value, len(res))
                         if trial.should_prune():
                             raise optuna.TrialPruned()
                         
-                    if len(res) >= 3:
-                        break
-            if len(res) >= 3:
-                break    
             pbar_graphs.update(1)
 
     # Return the average S_value across all graphs
@@ -152,7 +148,7 @@ if __name__ == "__main__":
     )
 
     # Number of trials to run
-    n_trials = 2
+    n_trials = 1000
 
     # Run the optimization with MLflow callback and progress bar
     print(f"Starting optimization with {n_trials} trials...")
