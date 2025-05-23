@@ -2,7 +2,6 @@ import os
 import sys
 import time
 import numpy as np
-import torch
 import networkx as nx
 
 # Add project root to path for importing from src
@@ -11,7 +10,7 @@ sys.path.append(PROJECT_ROOT)
 
 
 from src.data.graph_sampling import sample_erdos_renyi  # noqa: E402
-from src.kissing.opt import SymmetryOptSoftmax, multi_restart_symmetry_opt  # noqa: E402
+from src.grass.opt import SymmetryOptSoftmax, multi_restart_symmetry_opt  # noqa: E402
 
 graph = sample_erdos_renyi(
     num_nodes=20,

@@ -14,7 +14,7 @@ def spectral_initialisation(A: np.ndarray, m: int) -> np.ndarray:
     return vecs.astype(np.float32)
 
 
-class SymmetryOptSoftmax(torch.nn.Module):
+class GRASS(torch.nn.Module):
     def __init__(
         self,
         A: np.ndarray,
@@ -24,10 +24,6 @@ class SymmetryOptSoftmax(torch.nn.Module):
         fixed_point_penalty_weight: float = 10.0,
         centrality_loss_weight: float = 1.0,
         beta: float = 20.0,
-        use_annealing: bool = False,
-        use_gumbel: bool = False,
-        gumbel_scale: float = 1.0,
-        gumbel_anneal: bool = True,
         use_GPU: bool = False,
         max_iter: int = 1000,
         early_stopping_patience: int = 50,
@@ -45,10 +41,6 @@ class SymmetryOptSoftmax(torch.nn.Module):
         self.fixed_point_penalty_weight = fixed_point_penalty_weight
         self.centrality_loss_weight = centrality_loss_weight
         self.beta = beta
-        self.use_annealing = use_annealing
-        self.use_gumbel = use_gumbel
-        self.gumbel_scale = gumbel_scale
-        self.gumbel_anneal = gumbel_anneal
         self.max_iter = max_iter
         self.early_stopping_patience = early_stopping_patience
         self.init_method = init_method
@@ -81,21 +73,21 @@ class SymmetryOptSoftmax(torch.nn.Module):
     def _init_parameters(self) -> None:
         """Initialize model parameters based on the specified initialization method."""
         if self.init_method == "random":
-            self.V = torch.nn.Parameter(torch.rand((self.n, self.m)))
-            self.W = torch.nn.Parameter(torch.rand((self.n, self.m)))
+            self.S = torch.nn.Parameter(torch.rand((self.n, self.m)))
+            self.T = torch.nn.Parameter(torch.rand((self.n, self.m)))
         elif self.init_method == "spectral":
             V_init = spectral_initialisation(self.A_orig, self.m)
-            self.V = torch.nn.Parameter(torch.tensor(V_init))
-            self.W = torch.nn.Parameter(torch.rand((self.n, self.m)))
-        elif self.init_method == "glorot":
-            V_init = torch.nn.init.kaiming_uniform_(
+            self.S = torch.nn.Parameter(torch.tensor(V_init))
+            self.T = torch.nn.Parameter(torch.rand((self.n, self.m)))
+        elif self.init_method == "kaiming":
+            S_init = torch.nn.init.kaiming_uniform_(
                 torch.empty((self.n, self.m), device=self.device)
             )
-            self.V = torch.nn.Parameter(V_init)
-            W_init = torch.nn.init.kaiming_uniform_(
+            self.S = torch.nn.Parameter(S_init)
+            T_init = torch.nn.init.kaiming_uniform_(
                 torch.empty((self.n, self.m), device=self.device)
             )
-            self.W = torch.nn.Parameter(W_init)
+            self.T = torch.nn.Parameter(T_init)
         
         self.to(self.device)
         
@@ -129,36 +121,61 @@ class SymmetryOptSoftmax(torch.nn.Module):
             # Reinitialize optimizer and scheduler
             self._init_optimizer_and_scheduler()
 
-    def _soft_perm(self, noise_scale: float = 0.0) -> torch.Tensor:
-        def norm(x):
-            return x / torch.norm(x, dim=1, keepdim=True)
-
-        def ATB(A, B):
-            return norm(A) @ norm(B).T
-
-        def sample_gumbel(shape, eps=1e-10):
-            U = torch.rand(shape, device=self.device)
-            return -torch.log(-torch.log(U + eps) + eps)
-
-        #activation of V and W
-        V = self.V
-        W = self.W
-        
-        scores = self.beta * ATB(V, W)
-        if noise_scale > 0:
-            scores += noise_scale * sample_gumbel(scores.shape)
-        return torch.nn.functional.softmax(scores, dim=-1)
-
     def forward(self, iter_idx: int) -> torch.Tensor:
-        if self.use_gumbel:
-            scale = (
-                self.gumbel_scale * (1 - iter_idx / self.max_iter)
-                if self.gumbel_anneal
-                else self.gumbel_scale
+        S_norm = self.S / torch.norm(self.S, dim=1, keepdim=True)
+        T_norm = self.T / torch.norm(self.T, dim=1, keepdim=True)
+        
+        scores = self.beta * (S_norm @ T_norm.T)
+        scores = torch.nn.functional.softmax(scores, dim=-1)
+        
+        return scores
+
+    def _compute_loss(
+        self,
+        P_soft: torch.Tensor,
+        A: torch.Tensor,
+        centrality_vector: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        """Compute the total loss for the GRASS optimization."""
+        PA = P_soft @ A
+        PAPt = PA @ P_soft.T
+        symmetry_loss = torch.norm(A - PAPt, p="fro") ** 2 / (
+            self.n * (self.n - 1)
+        )
+
+        diag = torch.diagonal(P_soft)
+        fixed_point_count = torch.sum(diag)
+        fixed_point_penalty = torch.sum(diag**2)
+        if fixed_point_count > self.n / 2:
+            fixed_point_penalty += self.fixed_point_penalty_weight * (
+                fixed_point_count - self.n / 2
             )
+
+        if centrality_vector is not None:
+            if centrality_vector.ndim == 1:
+                diff = centrality_vector.unsqueeze(1) - centrality_vector.unsqueeze(0)
+                centrality_loss = torch.sum(P_soft * (diff**2))
+            else:
+                C = (centrality_vector - centrality_vector.mean(dim=0)) / (
+                    centrality_vector.std(dim=0) + 1e-8
+                )
+                diff = C.unsqueeze(1) - C.unsqueeze(0)
+                centrality_loss = torch.sum(P_soft * torch.sum(diff**2, dim=-1))
         else:
-            scale = 0.0
-        return self._soft_perm(noise_scale=scale)
+            centrality_loss = 0.0
+
+        row_sum = torch.sum(P_soft, dim=1)
+        col_sum = torch.sum(P_soft, dim=0)
+        constraint_penalty = torch.sum((row_sum - 1) ** 2) + torch.sum(
+            (col_sum - 1) ** 2
+        )
+
+        return (
+            symmetry_loss
+            + self.gamma * constraint_penalty
+            + self.fixed_point_penalty_weight * fixed_point_penalty
+            + self.centrality_loss_weight * centrality_loss
+        )
 
     def fit(
         self,
@@ -169,62 +186,14 @@ class SymmetryOptSoftmax(torch.nn.Module):
         if centrality_vector is not None:
             centrality_vector = centrality_vector.to(self.device)
 
-        lam = torch.linalg.matrix_norm(A, ord=2)
-        alpha_schedule = (
-            torch.linspace(-lam, lam, self.max_iter, device=self.device)
-            if self.use_annealing
-            else torch.zeros(self.max_iter, device=self.device)
-        )
-
         best_loss = float("inf")
         patience_counter = 0
         P_best = None
 
         for i in range(self.max_iter):
-            alpha = alpha_schedule[i]
             P_soft = self.forward(i)
-            PA = P_soft @ A
-            PAPt = PA @ P_soft.T
-            A_shifted = A - alpha * torch.eye(self.n, device=self.device)
-            symmetry_loss = torch.norm(A_shifted - PAPt, p="fro") ** 2 / (
-                self.n * (self.n - 1)
-            )
-
-            diag = torch.diagonal(P_soft)
-            fixed_point_count = torch.sum(diag)
-            fixed_point_penalty = torch.sum(diag**2)
-            if fixed_point_count > self.n / 2:
-                fixed_point_penalty += self.fixed_point_penalty_weight * (
-                    fixed_point_count - self.n / 2
-                )
-
-            if centrality_vector is not None:
-                if centrality_vector.ndim == 1:
-                    diff = centrality_vector.unsqueeze(1) - centrality_vector.unsqueeze(
-                        0
-                    )
-                    centrality_loss = torch.sum(P_soft * (diff**2))
-                else:
-                    C = (centrality_vector - centrality_vector.mean(dim=0)) / (
-                        centrality_vector.std(dim=0) + 1e-8
-                    )
-                    diff = C.unsqueeze(1) - C.unsqueeze(0)
-                    centrality_loss = torch.sum(P_soft * torch.sum(diff**2, dim=-1))
-            else:
-                centrality_loss = 0.0
-
-            row_sum = torch.sum(P_soft, dim=1)
-            col_sum = torch.sum(P_soft, dim=0)
-            constraint_penalty = torch.sum((row_sum - 1) ** 2) + torch.sum(
-                (col_sum - 1) ** 2
-            )
-
-            loss = (
-                symmetry_loss
-                + self.gamma * constraint_penalty
-                + self.fixed_point_penalty_weight * fixed_point_penalty
-                + self.centrality_loss_weight * centrality_loss
-            )
+            
+            loss = self._compute_loss(P_soft, A, centrality_vector)
 
             self.optimizer.zero_grad()
             loss.backward()
@@ -260,16 +229,16 @@ class SymmetryOptSoftmax(torch.nn.Module):
         return P_hard, P_soft, loss
 
 
-def multi_restart_symmetry_opt(optimizer=None, num_restarts=5, centrality_vector=None, verbose=False):
+def multi_restart(optimizer=None, num_restarts=5, centrality_vector=None, verbose=False):
     """
-    Wrapper with multiple random restarts using SymmetryOptSoftmax class.
+    Wrapper with multiple random restarts of GRASS.
     Reuses the same optimizer instance with resets between runs for efficiency.
 
     Args:
-        A: adjacency matrix (torch.Tensor or np.ndarray, shape n x n)
+        optimizer: GRASS instance
         num_restarts: number of independent initialisations
         centrality_vector: Optional centrality vector for additional constraints
-        **kwargs: other arguments passed to SymmetryOptSoftmax constructor
+        verbose: print progress
 
     Returns:
         P_best: hard permutation matrix from best run
