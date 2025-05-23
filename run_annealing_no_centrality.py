@@ -26,7 +26,7 @@ from src.utils.experiment_utils import (  # noqa: E402
 from src.annealing.sa import annealing  # noqa: E402
 
 def process_graph(graph_file, graph_idx, steps, seed=42):
-    """Process a single graph using annealing with centrality."""
+    """Process a single graph using annealing without centrality."""
     print(f"Processing {graph_file}, graph index {graph_idx}")
     
     try:
@@ -43,14 +43,24 @@ def process_graph(graph_file, graph_idx, steps, seed=42):
         np.random.seed(seed)  # Set numpy RNG seed for reproducibility
         
         total_start_time = time.time()
-        permutation, value = annealing(A, steps=steps)
+        permutation, optimizer_value = annealing(A, steps=steps)
         solution_time = time.time() - total_start_time
         
-        print(f"  Solution found for graph {graph_idx} in {solution_time:.2f}s (value: {value:.4f})")
+        # Recompute the symmetry value using Frobenius norm
+        N = A.shape[0]
+        P = np.zeros((N, N))
+        P[np.arange(N), permutation] = 1
+        PAP = P @ A @ P.T
+        value = np.linalg.norm(A - PAP, ord="fro") ** 2 / (N * (N - 1))
+        
+        # Count fixed points (nodes that remain in the same position)
+        num_fixed_points = sum(i == p for i, p in enumerate(permutation))
+        
+        print(f"  Solution found for graph {graph_idx} in {solution_time:.2f}s (value: {value:.4f}, fixed points: {num_fixed_points})")
         
         # Get output paths and save permutation
-        _, _, _, pickle_base_name = get_permutation_output_paths(graph_file, graph_idx, graph_type, "annealing")
-        csv_file = save_permutation_result(permutation, graph_file, graph_idx, graph_type, "annealing")
+        _, _, _, pickle_base_name = get_permutation_output_paths(graph_file, graph_idx, graph_type, "annealing_no_centrality")
+        csv_file = save_permutation_result(permutation, graph_file, graph_idx, graph_type, "annealing_no_centrality")
         
         print(f"  Saved permutation to {csv_file}")
         
@@ -63,7 +73,8 @@ def process_graph(graph_file, graph_idx, steps, seed=42):
             'value': value,
             'graph_type': graph_type,
             'base_name': pickle_base_name,
-            'n_iter': steps
+            'n_iter': steps,
+            'fixed_points': num_fixed_points
         }
     
     except Exception as e:
@@ -72,8 +83,8 @@ def process_graph(graph_file, graph_idx, steps, seed=42):
         return None
 
 def main():
-    """Process all test graphs with annealing centrality search."""
-    parser = argparse.ArgumentParser(description="Run annealing centrality search on test graphs")
+    """Process all test graphs with annealing without centrality search."""
+    parser = argparse.ArgumentParser(description="Run annealing without centrality search on test graphs")
     parser.add_argument("--steps", type=int, default=30000, help="Number of annealing steps (default: 30000)")
     parser.add_argument("--graph-type", type=str, help="Only process specific graph type (BA, ER, LRM_ER_rewired)")
     parser.add_argument("--file", type=str, help="Only process specific file (full path)")
@@ -122,7 +133,7 @@ def main():
                 for graph_idx in range(num_graphs):
                     if args.index is not None and graph_idx != args.index:
                         continue
-                    if is_already_processed(file, graph_idx, graph_type, algorithm="annealing"):
+                    if is_already_processed(file, graph_idx, graph_type, algorithm="annealing_no_centrality"):
                         print(f"  Skipping already processed graph {graph_idx} in {file}")
                         continue
                     all_tasks.append((file, graph_idx))
@@ -161,7 +172,7 @@ def main():
     print("\nCollecting results by file...")
     for file, file_result_list in file_results.items():
         if file_result_list:
-            collect_results_for_file(file_result_list, algorithm="annealing")
+            collect_results_for_file(file_result_list, algorithm="annealing_no_centrality")
     
     print(f"Processed {len(results)} graphs in total.")
     print("Done!")

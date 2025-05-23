@@ -36,7 +36,22 @@ def process_graph(graph_file, graph_idx, seed=42):
         solution_time, permutation = islands(graph_file, graph_idx, np.random.default_rng(seed))
         total_time = time.time() - total_start_time
         
-        print(f"  Solution found for graph {graph_idx} in {solution_time:.2f}s")
+        # Load graph to compute symmetry value
+        with open(graph_file, 'rb') as f:
+            graphs = pickle.load(f)
+            A = graphs[graph_idx]
+        
+        # Compute symmetry value using Frobenius norm
+        N = A.shape[0]
+        P = np.zeros((N, N))
+        P[np.arange(N), permutation] = 1
+        PAP = P @ A @ P.T
+        value = np.linalg.norm(A - PAP, ord="fro") ** 2 / (N * (N - 1))
+        
+        # Count fixed points (nodes that remain in the same position)
+        num_fixed_points = sum(i == p for i, p in enumerate(permutation))
+        
+        print(f"  Solution found for graph {graph_idx} in {solution_time:.2f}s (value: {value:.4f}, fixed points: {num_fixed_points})")
         
         # Get output paths and save permutation
         _, _, _, pickle_base_name = get_permutation_output_paths(graph_file, graph_idx, graph_type, "GA")
@@ -51,10 +66,11 @@ def process_graph(graph_file, graph_idx, seed=42):
             'permutation': permutation,
             'time': solution_time,
             'total_time': total_time,
-            'value': 0.0,  # GA doesn't provide a direct value like random search
+            'value': value,  # Using the recomputed symmetry value
             'graph_type': graph_type,
             'base_name': pickle_base_name,
-            'n_iter': 1  # GA doesn't use n_iter like random search
+            'n_iter': 1,  # GA doesn't use n_iter like random search
+            'fixed_points': num_fixed_points
         }
     
     except Exception as e:

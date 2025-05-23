@@ -103,7 +103,7 @@ def collect_results_for_file(file_results, algorithm="random"):
     timing_file = os.path.join('solutions', algorithm, graph_type, f"{timing_base_name}.csv")
     with open(timing_file, 'w', newline='') as f:
         writer = csv.writer(f)
-        writer.writerow(['Graph_Index', 'Total_Time', 'Solution_Time', 'Time_Per_Iteration', 'Value', 'Iterations'])
+        writer.writerow(['Graph_Index', 'Total_Time', 'Solution_Time', 'Time_Per_Iteration', 'Value', 'Iterations', 'Fixed_Points'])
         for result in file_results:
             writer.writerow([
                 result['index'],
@@ -111,7 +111,8 @@ def collect_results_for_file(file_results, algorithm="random"):
                 result['time'],
                 result['time'] / result['n_iter'],
                 result['value'],
-                result['n_iter']
+                result['n_iter'],
+                result.get('fixed_points', 0)  # Use get() to handle older results without fixed_points
             ])
     
     print(f"  Saved timing information to {timing_file}")

@@ -23,7 +23,7 @@ from src.utils.experiment_utils import (  # noqa: E402
 )
 
 def random_permutation_search(A, n_iter, rng):
-    """Search for a permutation that minimizes the graph's symmetry value.
+    """Search for a permutation that minimizes the graph's symmetry value but avoids too many fixed points.
     
     Args:
         A: numpy array, adjacency matrix of the graph
@@ -52,6 +52,11 @@ def random_permutation_search(A, n_iter, rng):
         
         # Calculate symmetry value (Frobenius norm of difference)
         value = np.linalg.norm(A - PAP, ord="fro") ** 2 / (N * (N - 1))
+        fixed_points = sum(i == p for i, p in enumerate(perm))
+        
+        # Avoid too many fixed points
+        if fixed_points > N // 2:
+            value += 1e6  # Penalize solutions with too many fixed points
         
         if value < best_value:
             best_value = value
@@ -81,7 +86,10 @@ def process_graph(graph_file, graph_idx, n_iter, seed=42):
         permutation, value, solution_time = random_permutation_search(A, n_iter, rng)
         total_time = time.time() - total_start_time
         
-        print(f"  Solution found for graph {graph_idx} in {solution_time:.2f}s (value: {value:.4f})")
+        # Count fixed points (nodes that remain in the same position)
+        num_fixed_points = sum(i == p for i, p in enumerate(permutation))
+        
+        print(f"  Solution found for graph {graph_idx} in {solution_time:.2f}s (value: {value:.4f}, fixed points: {num_fixed_points})")
         
         # Get output paths and save permutation
         _, _, _, pickle_base_name = get_permutation_output_paths(graph_file, graph_idx, graph_type, "random")
@@ -98,7 +106,8 @@ def process_graph(graph_file, graph_idx, n_iter, seed=42):
             'value': value,
             'graph_type': graph_type,
             'base_name': pickle_base_name,
-            'n_iter': n_iter
+            'n_iter': n_iter,
+            'fixed_points': num_fixed_points
         }
     
     except Exception as e:

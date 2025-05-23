@@ -43,10 +43,20 @@ def process_graph(graph_file, graph_idx, steps, seed=42):
         np.random.seed(seed)  # Set numpy RNG seed for reproducibility
         
         total_start_time = time.time()
-        permutation, value = annealing(A, steps=steps)
+        permutation, optimizer_value = annealing(A, steps=steps)
         solution_time = time.time() - total_start_time
         
-        print(f"  Solution found for graph {graph_idx} in {solution_time:.2f}s (value: {value:.4f})")
+        # Recompute the symmetry value using Frobenius norm
+        N = A.shape[0]
+        P = np.zeros((N, N))
+        P[np.arange(N), permutation] = 1
+        PAP = P @ A @ P.T
+        value = np.linalg.norm(A - PAP, ord="fro") ** 2 / (N * (N - 1))
+        
+        # Count fixed points (nodes that remain in the same position)
+        num_fixed_points = sum(i == p for i, p in enumerate(permutation))
+        
+        print(f"  Solution found for graph {graph_idx} in {solution_time:.2f}s (value: {value:.4f}, fixed points: {num_fixed_points})")
         
         # Get output paths and save permutation
         _, _, _, pickle_base_name = get_permutation_output_paths(graph_file, graph_idx, graph_type, "annealing")
@@ -63,7 +73,8 @@ def process_graph(graph_file, graph_idx, steps, seed=42):
             'value': value,
             'graph_type': graph_type,
             'base_name': pickle_base_name,
-            'n_iter': steps
+            'n_iter': steps,
+            'fixed_points': num_fixed_points
         }
     
     except Exception as e:
