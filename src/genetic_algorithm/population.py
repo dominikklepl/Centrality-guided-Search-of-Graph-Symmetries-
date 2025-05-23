@@ -1,5 +1,5 @@
 import numpy as np
-from individual import Individual, order_crossover, tournament_select, mutate, cyclic_crossover, partially_mapped_crossover
+from .individual import Individual, order_crossover, tournament_select, mutate, cyclic_crossover
 
 
 class Population():

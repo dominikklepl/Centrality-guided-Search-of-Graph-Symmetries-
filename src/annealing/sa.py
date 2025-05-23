@@ -1,9 +1,7 @@
-#!/bin/env python3
-# pylint: disable=C0111 # missing function docstring
-# pylint: disable=C0103 # UPPER case
 
-import random, numpy as np
-from annealer import Annealer
+import random
+import numpy as np
+from .annealer import Annealer
 
 class SymmetryAproximator(Annealer):
     def __init__(self, state, A, B, mfp):
@@ -136,7 +134,7 @@ def annealing(a, b=None, temp=1, steps=20000, runs=1, fp=0):
         SA.steps = steps
         SA.copy_strategy = 'slice'
         state, e = SA.anneal()
-        if best_energy == None or e < best_energy:
+        if best_energy is None or e < best_energy:
             best_state, best_energy = state, e
     return best_state, best_energy/(N*(N-1))*4
     return best_state, best_energy

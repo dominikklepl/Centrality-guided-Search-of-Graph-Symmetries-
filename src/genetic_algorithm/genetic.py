@@ -5,9 +5,19 @@ import time
 import click
 import numpy as np
 
-from individual import Individual, order_crossover, tournament_select, mutate, cyclic_crossover, partially_mapped_crossover, Mutation
-from fitness import Fitness, calculate_centralities
-from population import Population
+
+# Try using relative imports if these modules are in the same package
+from .individual import Mutation
+from .fitness import Fitness
+from .population import Population
+
+# Alternatively, if the modules are in the same directory but not in a package:
+# import individual
+# import fitness
+# import population
+# from individual import Mutation
+# from fitness import Fitness
+# from population import Population
 
 
 N = 90  # size of populations

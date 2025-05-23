@@ -60,8 +60,14 @@ def is_already_processed(graph_file, graph_idx, graph_type, algorithm="random"):
     density_part = next(p for p in parts if p.startswith('density'))
     
     if graph_type == 'LRM_ER_rewired':
-        base_name = f"{algorithm}_permutations_LRM_ER_{nodes_part}_{density_part}_sim{graph_idx}"
+        # Extract rewiring parameter for LRM graphs
+        rew_part = next(p for p in parts if p.startswith('rew'))
+        # Remove .p extension from rew_part if present
+        rew_part = rew_part.rstrip('.p')
+        base_name = f"{algorithm}_permutations_LRM_ER_{nodes_part}_{density_part}_{rew_part}_sim{graph_idx}"
     else:
+        # For non-LRM graphs
+        density_part = density_part.rstrip('.p')  # Remove .p extension if present
         base_name = f"{algorithm}_permutations_{graph_type}_{nodes_part}_{density_part}_sim{graph_idx}"
     
     csv_file = os.path.join('solutions', algorithm, graph_type, 'Permutations', f"{base_name}.csv")
@@ -156,9 +162,15 @@ def get_permutation_output_paths(graph_file, graph_idx, graph_type, algorithm="r
     density_part = next(p for p in parts if p.startswith('density'))
     
     if graph_type == 'LRM_ER_rewired':
-        base_name = f"{algorithm}_permutations_LRM_ER_{nodes_part}_{density_part}_sim{graph_idx}"
-        pickle_base_name = f"{algorithm}_LRM_ER_{nodes_part}_{density_part}"
+        # Extract rewiring parameter for LRM graphs
+        rew_part = next(p for p in parts if p.startswith('rew'))
+        # Remove .p extension from rew_part if present
+        rew_part = rew_part.rstrip('.p')
+        base_name = f"{algorithm}_permutations_LRM_ER_{nodes_part}_{density_part}_{rew_part}_sim{graph_idx}"
+        pickle_base_name = f"{algorithm}_LRM_ER_{nodes_part}_{density_part}_{rew_part}"
     else:
+        # For non-LRM graphs
+        density_part = density_part.rstrip('.p')  # Remove .p extension if present
         base_name = f"{algorithm}_permutations_{graph_type}_{nodes_part}_{density_part}_sim{graph_idx}"
         pickle_base_name = f"{algorithm}_{graph_type}_{nodes_part}_{density_part}"
     
@@ -181,7 +193,9 @@ def save_permutation_result(permutation, graph_file, graph_idx, graph_type, algo
         graph_file, graph_idx, graph_type, algorithm
     )
     
-    csv_file = os.path.join(permutations_dir, f"{base_name}.csv")
+    # Remove any ".p" extension from the base_name to avoid filenames like "name.p.csv"
+    clean_base_name = base_name.rstrip('.p')
+    csv_file = os.path.join(permutations_dir, f"{clean_base_name}.csv")
     with open(csv_file, 'w', newline='') as f:
         writer = csv.writer(f)
         writer.writerow(permutation)
