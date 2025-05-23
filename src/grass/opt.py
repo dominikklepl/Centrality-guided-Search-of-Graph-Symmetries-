@@ -30,6 +30,9 @@ class GRASS(torch.nn.Module):
         scheduler_patience: int = 10,
         scheduler_factor: float = 0.5,
         init_method: str = "random",
+        eval_mode: str = "hungarian",
+        lambda_l2: float = 0.0,
+        lambda_ortho: float = 0.0,
         verbose: bool = False,
     ):
         super().__init__()
@@ -44,9 +47,12 @@ class GRASS(torch.nn.Module):
         self.max_iter = max_iter
         self.early_stopping_patience = early_stopping_patience
         self.init_method = init_method
+        self.eval_mode = eval_mode
         self.device = torch.device("cuda" if use_GPU else "cpu")
         self.scheduler_patience = scheduler_patience
         self.scheduler_factor = scheduler_factor
+        self.lambda_l2 = 0.0
+        self.lambda_ortho = 0.0
         self.verbose = verbose
         
         # Initialize parameters, optimizer, and scheduler
@@ -76,8 +82,8 @@ class GRASS(torch.nn.Module):
             self.S = torch.nn.Parameter(torch.rand((self.n, self.m)))
             self.T = torch.nn.Parameter(torch.rand((self.n, self.m)))
         elif self.init_method == "spectral":
-            V_init = spectral_initialisation(self.A_orig, self.m)
-            self.S = torch.nn.Parameter(torch.tensor(V_init))
+            S_init = spectral_initialisation(self.A_orig, self.m)
+            self.S = torch.nn.Parameter(torch.tensor(S_init))
             self.T = torch.nn.Parameter(torch.rand((self.n, self.m)))
         elif self.init_method == "kaiming":
             S_init = torch.nn.init.kaiming_uniform_(
@@ -93,7 +99,7 @@ class GRASS(torch.nn.Module):
         
     def _init_optimizer_and_scheduler(self) -> None:
         """Initialize optimizer and scheduler."""
-        self.optimizer = torch.optim.Adam([self.V, self.W], lr=self.learning_rate)
+        self.optimizer = torch.optim.Adam([self.S, self.T], lr=self.learning_rate)
         
         if self.scheduler_factor is not None:
             self.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
@@ -169,12 +175,28 @@ class GRASS(torch.nn.Module):
         constraint_penalty = torch.sum((row_sum - 1) ** 2) + torch.sum(
             (col_sum - 1) ** 2
         )
+        
+        # L2 regularisation
+        if self.lambda_l2 > 0:
+            l2_reg = self.lambda_l2 * (torch.norm(self.S)**2 + torch.norm(self.T)**2)
+        else:
+            l2_reg = 0.0
+
+        # Orthogonality penalty
+        if self.lambda_ortho > 0:
+            ortho_S = torch.norm(self.S.T @ self.S - torch.eye(self.m, device=self.device))
+            ortho_T = torch.norm(self.T.T @ self.T - torch.eye(self.m, device=self.device))
+            ortho_penalty = ortho_S + ortho_T
+        else:
+            ortho_penalty = 0.0
 
         return (
             symmetry_loss
             + self.gamma * constraint_penalty
             + self.fixed_point_penalty_weight * fixed_point_penalty
             + self.centrality_loss_weight * centrality_loss
+            + self.lambda_l2 * l2_reg
+            + self.lambda_ortho * ortho_penalty
         )
 
     def fit(
@@ -192,7 +214,6 @@ class GRASS(torch.nn.Module):
 
         for i in range(self.max_iter):
             P_soft = self.forward(i)
-            
             loss = self._compute_loss(P_soft, A, centrality_vector)
 
             self.optimizer.zero_grad()
@@ -202,7 +223,7 @@ class GRASS(torch.nn.Module):
             if self.scheduler is not None:
                 self.scheduler.step(loss)
 
-            if loss.item() < best_loss - 1e-6:
+            if loss.item() < best_loss:
                 best_loss = loss.item()
                 P_best = P_soft.clone().detach()
                 patience_counter = 0
@@ -220,13 +241,41 @@ class GRASS(torch.nn.Module):
     def evaluate(
         self, P_soft: torch.Tensor, A_orig: np.ndarray
     ) -> Tuple[np.ndarray, float]:
-        P_soft = P_soft.detach().cpu().numpy()
-        row_idx, col_idx = linear_sum_assignment(P_soft, maximize=True)
-        P_hard = np.zeros_like(P_soft)
-        P_hard[row_idx, col_idx] = 1
+        """
+        Convert soft permutation matrix to hard permutation and evaluate symmetry loss.
+        
+        Args:
+            P_soft: Soft permutation matrix
+            A_orig: Original adjacency matrix
+            
+        Returns:
+            P_hard: Hard permutation matrix
+            P_soft_np: Soft permutation matrix as numpy array
+            loss: Symmetry loss
+        """
+        P_soft_np = P_soft.detach().cpu().numpy()
+        
+        # Convert to hard permutation based on evaluation mode
+        if not hasattr(self, 'eval_mode') or self.eval_mode == "hungarian":
+            # Hungarian algorithm for optimal assignment
+            row_idx, col_idx = linear_sum_assignment(P_soft_np, maximize=True)
+            P_hard = np.zeros_like(P_soft_np)
+            P_hard[row_idx, col_idx] = 1
+        elif self.eval_mode == "argmax":
+            # Simple argmax for each row
+            P_hard = np.zeros_like(P_soft_np)
+            row_indices = np.arange(P_soft_np.shape[0])
+            col_indices = np.argmax(P_soft_np, axis=1)
+            P_hard[row_indices, col_indices] = 1
+        else:
+            raise ValueError(f"Unknown eval_mode: {self.eval_mode}. Use 'hungarian' or 'argmax'")
+            
+        # Compute symmetry loss
         A_P = P_hard @ A_orig @ P_hard.T
         loss = np.linalg.norm(A_orig - A_P, ord="fro") ** 2 / (self.n * (self.n - 1))
-        return P_hard, P_soft, loss
+        
+        return P_hard, P_soft_np, loss
+
 
 
 def multi_restart(optimizer=None, num_restarts=5, centrality_vector=None, verbose=False):

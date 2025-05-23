@@ -3,19 +3,33 @@ import sys
 import time
 import numpy as np
 import networkx as nx
+# import pickle
 
 # Add project root to path for importing from src
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
 
 
-from src.data.graph_sampling import sample_erdos_renyi  # noqa: E402
-from src.grass.opt import SymmetryOptSoftmax, multi_restart_symmetry_opt  # noqa: E402
+from src.data.graph_sampling import sample_erdos_renyi, sample_lateral_random_model  # noqa: E402
+from src.grass.opt import GRASS, multi_restart  # noqa: E402
 
+# %%
 graph = sample_erdos_renyi(
-    num_nodes=20,
-    edge_density=0.1,
-    seed=42)
+    num_nodes=100,
+    edge_density=0.5,
+    seed=4)
+graph = sample_lateral_random_model(
+    num_nodes=100,
+    base_density=0.15,
+    symmetry_density=0.15
+)
+
+# fname = os.path.join(PROJECT_ROOT, "data", "test", "LRM_ER_rewired", "LRM_ER_nNodes50_density15_rew0.p")
+# # load pickle file
+# with open(fname, "rb") as f:
+#     graphs = pickle.load(f)
+# A = graphs[0]
+
 
 # %%
 # Compute centrality measures
@@ -36,29 +50,26 @@ A = nx.to_numpy_array(graph)
 
 # %%
 start = time.time()
-opt = SymmetryOptSoftmax(
+opt = GRASS(
     A=np.zeros((10, 10)), 
-    m = 50,
+    m = 300,
     gamma=0.016555750113019723,
     learning_rate=0.006674477415214183,
     fixed_point_penalty_weight=605.0606109479212,
-    centrality_loss_weight=0.001,
     beta=30.397414884417987,
-    use_annealing=False,
-    use_gumbel=False,
-    use_GPU=False,
     max_iter=20000,
     early_stopping_patience=100,
-    scheduler_factor=None,
-    init_method="random",
+    eval_mode="argmax",
+    lambda_l2=1e-2,
+    lambda_ortho=1e-2,
+    verbose=True,
 )
 opt.reset(A)
-print(opt.m)
 
-# %%
-P, S_value, all_runs = multi_restart_symmetry_opt(
+P, S_value, all_runs = multi_restart(
     optimizer=opt,
-    num_restarts=3
+    num_restarts=3,
+    verbose=True,
     )
 end = time.time()
 

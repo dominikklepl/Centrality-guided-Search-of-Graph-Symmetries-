@@ -11,7 +11,7 @@ from optuna.integration.mlflow import MLflowCallback
 # Define project root relative to this script's location
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
-from src.grass.opt import GRASS, multi_restart_symmetry_opt  # noqa: E402
+from src.grass.opt import GRASS, multi_restart  # noqa: E402
 
 
 def get_all_files(dir="data/training/", specific_type=None):
@@ -52,7 +52,7 @@ def get_all_files(dir="data/training/", specific_type=None):
 
 def run_one_graph(A, optimiser):
     optimiser.reset(A)
-    P, S_value, all_runs = multi_restart_symmetry_opt(
+    P, S_value, all_runs = multi_restart(
         optimizer=optimiser, num_restarts=5,
     )
     
@@ -74,6 +74,11 @@ def objective(trial):
         ),
         "beta": trial.suggest_float("beta", 1.0, 200.0),
         "use_scheduler": trial.suggest_categorical("use_scheduler", [True, False]),
+        "eval_mode": trial.suggest_categorical(
+            "eval_mode", ["argmax", "hungarian"]
+        ),
+        "use_l2": trial.suggest_categorical("use_l2", [True, False]),
+        "use_ortho": trial.suggest_categorical("use_ortho", [True, False]),
     }
     
     if params["m_is_ratio"]:
@@ -84,19 +89,25 @@ def objective(trial):
     if params["use_scheduler"]:
         params["scheduler_factor"] = trial.suggest_float("scheduler_factor", 0.5, 0.999)
         params["scheduler_patience"] = trial.suggest_int("scheduler_patience", 1, 100)
-    else:
-        params["scheduler_patience"] = None
-        params["scheduler_factor"] = None
+        
+    if params["use_l2"]:
+        params["lambda_l2"] = trial.suggest_float("lambda_l2", 1e-5, 1e-2, log=True)
+    if params["use_ortho"]:
+        params["lambda_ortho"] = trial.suggest_float("lambda_ortho", 1e-5, 1e-2, log=True)
 
+    # Initialize the GRASS optimizer with proper parameter handling
     optimiser = GRASS(
-        A=np.zeros((10, 10)), # a dummy graph to initialize the optimiser
-        m=params["m"],
-        gamma=params["gamma"],
-        learning_rate=params["learning_rate"],
-        fixed_point_penalty_weight=params["fixed_point_penalty_weight"],
-        beta=params["beta"],
-        scheduler_factor=params["scheduler_factor"],
-        scheduler_patience=params["scheduler_patience"],
+        A=np.zeros((10, 10)),  # a dummy to initialize the optimiser, gets replaced with reset
+        m=params.get("m", 10),
+        gamma=params.get("gamma", 0.1),
+        learning_rate=params.get("learning_rate", 1e-3),
+        fixed_point_penalty_weight=params.get("fixed_point_penalty_weight", 500.0),
+        beta=params.get("beta", 100.0),
+        scheduler_factor=params.get("scheduler_factor", None),
+        scheduler_patience=params.get("scheduler_patience", 10),
+        eval_mode=params.get("eval_mode", "argmax"),
+        lambda_l2=params.get("lambda_l2", 0.0),
+        lambda_ortho=params.get("lambda_ortho", 0.0),
     )
 
     files = get_all_files(dir="data/training/")
@@ -157,7 +168,6 @@ if __name__ == "__main__":
         n_trials=n_trials,
         callbacks=[mlflow_callback],
         show_progress_bar=True,
-        n_jobs=2,
     )
 
     # Print the best parameters
