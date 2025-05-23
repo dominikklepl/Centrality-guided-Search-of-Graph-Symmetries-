@@ -289,11 +289,17 @@ class GRASS(torch.nn.Module):
             P_hard = np.zeros_like(P_soft_np)
             P_hard[row_idx, col_idx] = 1
         elif self.eval_mode == "argmax":
-            # Simple argmax for each row
+            # Greedy argmax to ensure a valid permutation matrix
             P_hard = np.zeros_like(P_soft_np)
-            row_indices = np.arange(P_soft_np.shape[0])
-            col_indices = np.argmax(P_soft_np, axis=1)
-            P_hard[row_indices, col_indices] = 1
+            # Make a copy to modify values as we assign
+            scores = P_soft_np.copy()
+            for _ in range(P_soft_np.shape[0]):
+                # Find max value in the entire matrix
+                i, j = np.unravel_index(np.argmax(scores), scores.shape)
+                P_hard[i, j] = 1
+                # Zero out the corresponding row and column to avoid reusing
+                scores[i, :] = -1
+                scores[:, j] = -1
         else:
             raise ValueError(
                 f"Unknown eval_mode: {self.eval_mode}. Use 'hungarian' or 'argmax'"
