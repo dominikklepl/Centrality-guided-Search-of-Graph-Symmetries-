@@ -35,6 +35,7 @@ class GRASS(torch.nn.Module):
         lambda_l2: float = 0.0,
         lambda_ortho: float = 0.0,
         verbose: bool = False,
+        seed: Optional[int] = None,
     ):
         super().__init__()
 
@@ -55,6 +56,12 @@ class GRASS(torch.nn.Module):
         self.lambda_l2 = 0.0
         self.lambda_ortho = 0.0
         self.verbose = verbose
+        self.seed = seed
+
+        # Set random seed if provided
+        if self.seed is not None:
+            torch.manual_seed(self.seed)
+            np.random.seed(self.seed)
 
         # Initialize parameters, optimizer, and scheduler
         self.init_with_adjacency(A)
@@ -79,6 +86,11 @@ class GRASS(torch.nn.Module):
 
     def _init_parameters(self) -> None:
         """Initialize model parameters based on the specified initialization method."""
+        # Set random seed again to ensure consistent initialization
+        if self.seed is not None:
+            torch.manual_seed(self.seed)
+            np.random.seed(self.seed)
+            
         if self.init_method == "random":
             self.S = torch.nn.Parameter(torch.rand((self.n, self.m)))
             self.T = torch.nn.Parameter(torch.rand((self.n, self.m)))
@@ -120,6 +132,11 @@ class GRASS(torch.nn.Module):
             A: Optional new adjacency matrix. If provided, parameters will be reinitialized
                for this new matrix. If None, use the existing adjacency matrix.
         """
+        # Reset random seed if specified
+        if self.seed is not None:
+            torch.manual_seed(self.seed)
+            np.random.seed(self.seed)
+            
         if A is not None:
             self.init_with_adjacency(A)
         else:
@@ -290,7 +307,7 @@ class GRASS(torch.nn.Module):
 
 
 def multi_restart(
-    optimizer=None, num_restarts=5, centrality_vector=None, verbose=False
+    optimizer=None, num_restarts=5, centrality_vector=None, verbose=False, seed=None
 ):
     """
     Wrapper with multiple random restarts of GRASS.
@@ -301,6 +318,7 @@ def multi_restart(
         num_restarts: number of independent initialisations
         centrality_vector: Optional centrality vector for additional constraints
         verbose: print progress
+        seed: Optional seed for reproducibility
 
     Returns:
         P_best: hard permutation matrix from best run
@@ -310,8 +328,19 @@ def multi_restart(
     best_final_loss = float("inf")
     best_result = None
     all_runs = []
+    
+    # Set seed if provided for reproducible restarts
+    if seed is not None:
+        np.random.seed(seed)
+        restart_seeds = np.random.randint(0, 2**32, size=num_restarts)
+    else:
+        restart_seeds = [None] * num_restarts
 
-    for restart in range(num_restarts):
+    for restart_idx, restart_seed in enumerate(restart_seeds):
+        # If seed was provided, use a different derived seed for each restart
+        if restart_seed is not None:
+            optimizer.seed = restart_seed
+            
         optimizer.reset()
 
         # Run optimization
@@ -325,7 +354,7 @@ def multi_restart(
 
         if verbose:
             print(
-                f"Restart {restart + 1}/{num_restarts} finished with final loss {final_loss:.4f}"
+                f"Restart {restart_idx + 1}/{num_restarts} finished with final loss {final_loss:.4f}"
             )
 
     return best_result[0], best_result[1], all_runs

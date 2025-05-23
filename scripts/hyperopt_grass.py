@@ -13,6 +13,9 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
 from src.grass.opt import GRASS, multi_restart  # noqa: E402
 
+# Number of trials to run
+N_TRIALS = 200
+SEED = 42
 
 def get_all_files(dir="data/training/", specific_type=None):
     """Get all pickle files from the test directory.
@@ -55,6 +58,7 @@ def run_one_graph(A, optimiser):
     P, S_value, all_runs = multi_restart(
         optimizer=optimiser,
         num_restarts=3,
+        seed=SEED,
     )
 
     fixed_points = np.sum(np.diag(P))
@@ -62,7 +66,7 @@ def run_one_graph(A, optimiser):
     if fixed_points > P.shape[0] / 2:
         return 1000
     else:
-        return S_value + fixed_points
+        return S_value
 
 
 def objective(trial):
@@ -89,7 +93,7 @@ def objective(trial):
     if params["m_is_ratio"]:
         params["m"] = trial.suggest_float("m_float", 0.01, 2.0)
     else:
-        params["m"] = trial.suggest_int("m_int", 1, 500)
+        params["m"] = trial.suggest_int("m_int", 1, 1000)
 
     if params["use_scheduler"]:
         params["scheduler_factor"] = trial.suggest_float("scheduler_factor", 0.5, 0.999)
@@ -167,17 +171,15 @@ if __name__ == "__main__":
         study_name=experiment_name,
         direction="minimize",
         load_if_exists=True,
+        sampler=optuna.samplers.TPESampler(seed=SEED),
         pruner=pruner,
     )
 
-    # Number of trials to run
-    n_trials = 1000
-
     # Run the optimization with MLflow callback and progress bar
-    print(f"Starting optimization with {n_trials} trials...")
+    print(f"Starting optimization with {N_TRIALS} trials...")
     study.optimize(
         objective,
-        n_trials=n_trials,
+        n_trials=N_TRIALS,
         callbacks=[mlflow_callback],
         show_progress_bar=True,
     )
