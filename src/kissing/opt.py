@@ -39,7 +39,7 @@ class SymmetryOptSoftmax(torch.nn.Module):
         super().__init__()
         
         # Store hyperparameters
-        self.m = m
+        self.m_ratio = m
         self.gamma = gamma
         self.learning_rate = learning_rate
         self.fixed_point_penalty_weight = fixed_point_penalty_weight
@@ -67,10 +67,10 @@ class SymmetryOptSoftmax(torch.nn.Module):
         self.n = A.shape[0]
         
         # if m is float, then convert to int as a ratio of n
-        if isinstance(self.m, float):
-            self.m = int(self.m * self.n)
+        if isinstance(self.m_ratio, float):
+            self.m = int(self.m_ratio * self.n)
         else:
-            self.m = self.m if self.m is not None else self.n - 1
+            self.m = self.m_ratio if self.m_ratio is not None else self.n - 1
         
         # Initialize parameters
         self._init_parameters()
@@ -144,7 +144,7 @@ class SymmetryOptSoftmax(torch.nn.Module):
         V = self.V
         W = self.W
         
-        scores = self.beta * 2 * ATB(V, W)
+        scores = self.beta * ATB(V, W)
         if noise_scale > 0:
             scores += noise_scale * sample_gumbel(scores.shape)
         return torch.nn.functional.softmax(scores, dim=-1)

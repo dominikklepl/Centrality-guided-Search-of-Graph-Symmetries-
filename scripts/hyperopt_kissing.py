@@ -54,7 +54,7 @@ def get_all_files(dir="data/training/", specific_type=None):
 def kiss_one_graph(A, optimiser):
     optimiser.reset(A)
     P, S_value, all_runs = multi_restart_symmetry_opt(
-        optimizer=optimiser, num_restarts=3
+        optimizer=optimiser, num_restarts=5,
     )
     
     fixed_points = np.sum(np.diag(P))
@@ -62,20 +62,25 @@ def kiss_one_graph(A, optimiser):
     if fixed_points > P.shape[0]/2:
         return 1000
     else:
-        return S_value
+        return S_value + fixed_points
 
 
 def objective(trial):
     params = {
-        "m": trial.suggest_float("m", 0.05, 1.0),
-        "gamma": trial.suggest_float("gamma", 0.01, 10.0),
+        "m_is_ratio": trial.suggest_categorical("m_is_ratio", [True, False]),
+        "gamma": trial.suggest_float("gamma", 0.001, 1.0, log=True),
         "learning_rate": trial.suggest_float("learning_rate", 1e-5, 1e-2, log=True),
         "fixed_point_penalty_weight": trial.suggest_float(
-            "fixed_point_penalty_weight", 2.0, 1000.0
+            "fixed_point_penalty_weight", 100.0, 1000.0
         ),
-        "beta": trial.suggest_float("beta", 1.0, 100.0),
+        "beta": trial.suggest_float("beta", 1.0, 200.0),
         "use_scheduler": trial.suggest_categorical("use_scheduler", [True, False]),
     }
+    
+    if params["m_is_ratio"]:
+        params["m"] = trial.suggest_float("m_float", 0.01, 2.0)
+    else:
+        params["m"] = trial.suggest_int("m_int", 1, 500)
 
     if params["use_scheduler"]:
         params["scheduler_factor"] = trial.suggest_float("scheduler_factor", 0.5, 0.999)
@@ -124,7 +129,6 @@ def objective(trial):
 
     # Log metrics for current trial
     mlflow.log_metric("mean_s_value", mean_s_value)
-    mlflow.end_run()
 
     return mean_s_value
 
@@ -140,7 +144,7 @@ if __name__ == "__main__":
         tracking_uri=mlflow.get_tracking_uri(),
         metric_name="mean_s_value",
         create_experiment=False,
-        # mlflow_kwargs={"nested": True},
+        mlflow_kwargs={"nested": True},
     )
 
     # Create a study object and optimize the objective function
@@ -162,7 +166,7 @@ if __name__ == "__main__":
         n_trials=n_trials,
         callbacks=[mlflow_callback],
         show_progress_bar=True,
-        # n_jobs=-1,
+        n_jobs=2,
     )
 
     # Print the best parameters
