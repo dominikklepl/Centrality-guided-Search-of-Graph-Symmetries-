@@ -8,6 +8,7 @@ from scipy.optimize import linear_sum_assignment
 from scipy.sparse.csgraph import laplacian
 from scipy.linalg import eigh
 
+
 def spectral_initialisation(A: np.ndarray, m: int) -> np.ndarray:
     L = laplacian(A, normed=True)
     _, vecs = eigh(L, subset_by_index=[1, m])  # skip the trivial 0 eigenvector
@@ -36,7 +37,7 @@ class GRASS(torch.nn.Module):
         verbose: bool = False,
     ):
         super().__init__()
-        
+
         # Store hyperparameters
         self.m_ratio = m
         self.gamma = gamma
@@ -54,28 +55,28 @@ class GRASS(torch.nn.Module):
         self.lambda_l2 = 0.0
         self.lambda_ortho = 0.0
         self.verbose = verbose
-        
+
         # Initialize parameters, optimizer, and scheduler
         self.init_with_adjacency(A)
-        
+
     def init_with_adjacency(self, A: np.ndarray) -> None:
         """Initialize parameters and optimizer with the given adjacency matrix."""
         self.A_orig = A.copy()
         self.A = torch.tensor(A, dtype=torch.float32)
         self.n = A.shape[0]
-        
+
         # if m is float, then convert to int as a ratio of n
         if isinstance(self.m_ratio, float):
             self.m = int(self.m_ratio * self.n)
         else:
             self.m = self.m_ratio if self.m_ratio is not None else self.n - 1
-        
+
         # Initialize parameters
         self._init_parameters()
-        
+
         # Initialize optimizer and scheduler
         self._init_optimizer_and_scheduler()
-        
+
     def _init_parameters(self) -> None:
         """Initialize model parameters based on the specified initialization method."""
         if self.init_method == "random":
@@ -94,13 +95,13 @@ class GRASS(torch.nn.Module):
                 torch.empty((self.n, self.m), device=self.device)
             )
             self.T = torch.nn.Parameter(T_init)
-        
+
         self.to(self.device)
-        
+
     def _init_optimizer_and_scheduler(self) -> None:
         """Initialize optimizer and scheduler."""
         self.optimizer = torch.optim.Adam([self.S, self.T], lr=self.learning_rate)
-        
+
         if self.scheduler_factor is not None:
             self.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
                 self.optimizer,
@@ -110,11 +111,11 @@ class GRASS(torch.nn.Module):
             )
         else:
             self.scheduler = None
-            
+
     def reset(self, A: Optional[np.ndarray] = None) -> None:
         """
         Reset the optimizer's state and reinitialize parameters.
-        
+
         Args:
             A: Optional new adjacency matrix. If provided, parameters will be reinitialized
                for this new matrix. If None, use the existing adjacency matrix.
@@ -130,10 +131,10 @@ class GRASS(torch.nn.Module):
     def forward(self, iter_idx: int) -> torch.Tensor:
         S_norm = self.S / torch.norm(self.S, dim=1, keepdim=True)
         T_norm = self.T / torch.norm(self.T, dim=1, keepdim=True)
-        
+
         scores = self.beta * (S_norm @ T_norm.T)
         scores = torch.nn.functional.softmax(scores, dim=-1)
-        
+
         return scores
 
     def _compute_loss(
@@ -145,9 +146,7 @@ class GRASS(torch.nn.Module):
         """Compute the total loss for the GRASS optimization."""
         PA = P_soft @ A
         PAPt = PA @ P_soft.T
-        symmetry_loss = torch.norm(A - PAPt, p="fro") ** 2 / (
-            self.n * (self.n - 1)
-        )
+        symmetry_loss = torch.norm(A - PAPt, p="fro") ** 2 / (self.n * (self.n - 1))
 
         diag = torch.diagonal(P_soft)
         fixed_point_count = torch.sum(diag)
@@ -166,37 +165,50 @@ class GRASS(torch.nn.Module):
                     centrality_vector.std(dim=0) + 1e-8
                 )
                 diff = C.unsqueeze(1) - C.unsqueeze(0)
-                centrality_loss = torch.sum(P_soft * torch.sum(diff**2, dim=-1))
+                centrality_loss = self.centrality_loss_weight * torch.sum(
+                    P_soft * torch.sum(diff**2, dim=-1)
+                )
         else:
             centrality_loss = 0.0
 
-        row_sum = torch.sum(P_soft, dim=1)
-        col_sum = torch.sum(P_soft, dim=0)
-        constraint_penalty = torch.sum((row_sum - 1) ** 2) + torch.sum(
-            (col_sum - 1) ** 2
-        )
-        
+
+        if self.gamma > 0:
+            row_sum = torch.sum(P_soft, dim=1)
+            col_sum = torch.sum(P_soft, dim=0)
+            constraint_penalty = torch.sum((row_sum - 1) ** 2) + torch.sum(
+                (col_sum - 1) ** 2
+            )
+            constraint_penalty = self.gamma * constraint_penalty
+        else:
+            constraint_penalty = 0.0
+
         # L2 regularisation
         if self.lambda_l2 > 0:
-            l2_reg = self.lambda_l2 * (torch.norm(self.S)**2 + torch.norm(self.T)**2)
+            l2_reg = self.lambda_l2 * (
+                torch.norm(self.S) ** 2 + torch.norm(self.T) ** 2
+            )
         else:
             l2_reg = 0.0
 
         # Orthogonality penalty
         if self.lambda_ortho > 0:
-            ortho_S = torch.norm(self.S.T @ self.S - torch.eye(self.m, device=self.device))
-            ortho_T = torch.norm(self.T.T @ self.T - torch.eye(self.m, device=self.device))
-            ortho_penalty = ortho_S + ortho_T
+            ortho_S = torch.norm(
+                self.S.T @ self.S - torch.eye(self.m, device=self.device)
+            )
+            ortho_T = torch.norm(
+                self.T.T @ self.T - torch.eye(self.m, device=self.device)
+            )
+            ortho_penalty = self.lambda_ortho * (ortho_S + ortho_T)
         else:
             ortho_penalty = 0.0
 
         return (
             symmetry_loss
-            + self.gamma * constraint_penalty
-            + self.fixed_point_penalty_weight * fixed_point_penalty
-            + self.centrality_loss_weight * centrality_loss
-            + self.lambda_l2 * l2_reg
-            + self.lambda_ortho * ortho_penalty
+            + constraint_penalty
+            + fixed_point_penalty
+            + centrality_loss
+            + l2_reg
+            + ortho_penalty
         )
 
     def fit(
@@ -219,7 +231,7 @@ class GRASS(torch.nn.Module):
             self.optimizer.zero_grad()
             loss.backward()
             self.optimizer.step()
-            
+
             if self.scheduler is not None:
                 self.scheduler.step(loss)
 
@@ -231,9 +243,7 @@ class GRASS(torch.nn.Module):
                 patience_counter += 1
                 if patience_counter >= self.early_stopping_patience:
                     if self.verbose:
-                        print(
-                            f"Early stopping at iteration {i}"
-                        )
+                        print(f"Early stopping at iteration {i}")
                     break
 
         return self.evaluate(P_best, A_orig)
@@ -243,20 +253,20 @@ class GRASS(torch.nn.Module):
     ) -> Tuple[np.ndarray, float]:
         """
         Convert soft permutation matrix to hard permutation and evaluate symmetry loss.
-        
+
         Args:
             P_soft: Soft permutation matrix
             A_orig: Original adjacency matrix
-            
+
         Returns:
             P_hard: Hard permutation matrix
             P_soft_np: Soft permutation matrix as numpy array
             loss: Symmetry loss
         """
         P_soft_np = P_soft.detach().cpu().numpy()
-        
+
         # Convert to hard permutation based on evaluation mode
-        if not hasattr(self, 'eval_mode') or self.eval_mode == "hungarian":
+        if not hasattr(self, "eval_mode") or self.eval_mode == "hungarian":
             # Hungarian algorithm for optimal assignment
             row_idx, col_idx = linear_sum_assignment(P_soft_np, maximize=True)
             P_hard = np.zeros_like(P_soft_np)
@@ -268,17 +278,20 @@ class GRASS(torch.nn.Module):
             col_indices = np.argmax(P_soft_np, axis=1)
             P_hard[row_indices, col_indices] = 1
         else:
-            raise ValueError(f"Unknown eval_mode: {self.eval_mode}. Use 'hungarian' or 'argmax'")
-            
+            raise ValueError(
+                f"Unknown eval_mode: {self.eval_mode}. Use 'hungarian' or 'argmax'"
+            )
+
         # Compute symmetry loss
         A_P = P_hard @ A_orig @ P_hard.T
         loss = np.linalg.norm(A_orig - A_P, ord="fro") ** 2 / (self.n * (self.n - 1))
-        
+
         return P_hard, P_soft_np, loss
 
 
-
-def multi_restart(optimizer=None, num_restarts=5, centrality_vector=None, verbose=False):
+def multi_restart(
+    optimizer=None, num_restarts=5, centrality_vector=None, verbose=False
+):
     """
     Wrapper with multiple random restarts of GRASS.
     Reuses the same optimizer instance with resets between runs for efficiency.
@@ -300,7 +313,7 @@ def multi_restart(optimizer=None, num_restarts=5, centrality_vector=None, verbos
 
     for restart in range(num_restarts):
         optimizer.reset()
-        
+
         # Run optimization
         P, _, S_value = optimizer.fit(centrality_vector)
         all_runs.append((P, S_value))

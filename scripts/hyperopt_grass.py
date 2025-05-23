@@ -53,12 +53,13 @@ def get_all_files(dir="data/training/", specific_type=None):
 def run_one_graph(A, optimiser):
     optimiser.reset(A)
     P, S_value, all_runs = multi_restart(
-        optimizer=optimiser, num_restarts=5,
+        optimizer=optimiser,
+        num_restarts=3,
     )
-    
+
     fixed_points = np.sum(np.diag(P))
-    
-    if fixed_points > P.shape[0]/2:
+
+    if fixed_points > P.shape[0] / 2:
         return 1000
     else:
         return S_value + fixed_points
@@ -67,20 +68,24 @@ def run_one_graph(A, optimiser):
 def objective(trial):
     params = {
         "m_is_ratio": trial.suggest_categorical("m_is_ratio", [True, False]),
-        "gamma": trial.suggest_float("gamma", 0.001, 1.0, log=True),
+        "constrain_dstoch": trial.suggest_categorical(  # penalty for deviating from double stochasticit matrix
+            "constrain_dstoch", [True]
+        ),
         "learning_rate": trial.suggest_float("learning_rate", 1e-5, 1e-2, log=True),
         "fixed_point_penalty_weight": trial.suggest_float(
             "fixed_point_penalty_weight", 100.0, 1000.0
         ),
         "beta": trial.suggest_float("beta", 1.0, 200.0),
         "use_scheduler": trial.suggest_categorical("use_scheduler", [True, False]),
-        "eval_mode": trial.suggest_categorical(
-            "eval_mode", ["argmax", "hungarian"]
-        ),
-        "use_l2": trial.suggest_categorical("use_l2", [True, False]),
-        "use_ortho": trial.suggest_categorical("use_ortho", [True, False]),
+        "eval_mode": trial.suggest_categorical("eval_mode", ["argmax", "hungarian"]),
+        "constrain_l2": trial.suggest_categorical(
+            "constrain_l2", [True, False]
+        ),  # minimize l2 norm of learnable parameters
+        "constrain_ortho": trial.suggest_categorical(
+            "constrain_ortho", [True, False]
+        ),  # minimize orthogonality of learnable parameters
     }
-    
+
     if params["m_is_ratio"]:
         params["m"] = trial.suggest_float("m_float", 0.01, 2.0)
     else:
@@ -89,17 +94,23 @@ def objective(trial):
     if params["use_scheduler"]:
         params["scheduler_factor"] = trial.suggest_float("scheduler_factor", 0.5, 0.999)
         params["scheduler_patience"] = trial.suggest_int("scheduler_patience", 1, 100)
-        
-    if params["use_l2"]:
-        params["lambda_l2"] = trial.suggest_float("lambda_l2", 1e-5, 1e-2, log=True)
-    if params["use_ortho"]:
-        params["lambda_ortho"] = trial.suggest_float("lambda_ortho", 1e-5, 1e-2, log=True)
+
+    if params["constrain_dstoch"]:
+        params["gamma"] = trial.suggest_float("gamma", 1e-4, 1.0, log=True)
+    if params["constrain_l2"]:
+        params["lambda_l2"] = trial.suggest_float("lambda_l2", 1e-5, 1.0, log=True)
+    if params["constrain_ortho"]:
+        params["lambda_ortho"] = trial.suggest_float(
+            "lambda_ortho", 1e-5, 1.0, log=True
+        )
 
     # Initialize the GRASS optimizer with proper parameter handling
     optimiser = GRASS(
-        A=np.zeros((10, 10)),  # a dummy to initialize the optimiser, gets replaced with reset
+        A=np.zeros(
+            (10, 10)
+        ),  # a dummy to initialize the optimiser, gets replaced with reset
         m=params.get("m", 10),
-        gamma=params.get("gamma", 0.1),
+        gamma=params.get("gamma", 0.0),
         learning_rate=params.get("learning_rate", 1e-3),
         fixed_point_penalty_weight=params.get("fixed_point_penalty_weight", 500.0),
         beta=params.get("beta", 100.0),
@@ -108,6 +119,7 @@ def objective(trial):
         eval_mode=params.get("eval_mode", "argmax"),
         lambda_l2=params.get("lambda_l2", 0.0),
         lambda_ortho=params.get("lambda_ortho", 0.0),
+        max_iter=20000
     )
 
     files = get_all_files(dir="data/training/")
@@ -204,11 +216,11 @@ if __name__ == "__main__":
 
         # Optional: Generate visualizations
         from optuna.visualization import (
-                plot_optimization_history,
-                plot_param_importances,
-            )
+            plot_optimization_history,
+            plot_param_importances,
+        )
 
-            # Plot optimization history
+        # Plot optimization history
         fig = plot_optimization_history(study)
         fig_path = os.path.join(output_dir, "optimization_history.png")
         fig.write_image(fig_path)
