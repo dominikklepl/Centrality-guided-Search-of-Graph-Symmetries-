@@ -2,8 +2,7 @@
 Particle Swarm Optimization (PSO) implementation for finding graph symmetries,
 enhanced with centrality-based guidance.
 
-This version of PSO uses eigenvector centrality to guide the search,
-similar to the centrality-based simulated annealing approach.
+This version of PSO uses eigenvector centrality to guide the search.
 """
 
 import numpy as np
@@ -50,29 +49,24 @@ class CentralityParticle:
 
     def _normalize_position(self, pos: np.ndarray) -> np.ndarray:
         """
-        Normalize position to be closer to a doubly stochastic matrix.
-        This helps guide the optimization toward valid permutation matrices.
+        Normalize position using rowwise softmax.
+        This helps guide the optimization toward valid permutation matrices
+        and aligns better with the greedy argmax approach used for conversion.
         
         Args:
             pos: Position matrix to normalize
             
         Returns:
-            Normalized position matrix
+            Normalized position matrix with softmax applied to each row
         """
-        # Apply Sinkhorn-Knopp algorithm to make matrix more doubly stochastic
-        pos_copy = pos.copy()
+        # Prevent overflow by subtracting the maximum value from each row
+        pos_shifted = pos - np.max(pos, axis=1, keepdims=True)
         
-        # Simple approach: alternate row and column normalization
-        for _ in range(5):  # A few iterations are usually sufficient
-            # Normalize rows
-            row_sums = pos_copy.sum(axis=1, keepdims=True)
-            pos_copy = pos_copy / np.maximum(row_sums, 1e-10)
-            
-            # Normalize columns
-            col_sums = pos_copy.sum(axis=0, keepdims=True)
-            pos_copy = pos_copy / np.maximum(col_sums, 1e-10)
-            
-        return pos_copy
+        # Apply softmax row-wise: exp(x_i) / sum(exp(x_j))
+        exp_pos = np.exp(pos_shifted)
+        softmax_pos = exp_pos / np.sum(exp_pos, axis=1, keepdims=True)
+        
+        return softmax_pos
     
     def update_velocity(self, 
                         global_best_pos: np.ndarray, 
@@ -193,7 +187,7 @@ class CentralityPSO:
                  centrality_weight: float = 0.5,
                  centrality_division_constant: float = 1.0,
                  centrality_type: str = "eigenvector",
-                 fixed_point_penalty: float = 10.0,
+                 fixed_point_penalty: float = float("inf"),
                  max_iter: int = 200,
                  patience: int = 20,
                  verbose: bool = False,
@@ -267,7 +261,10 @@ class CentralityPSO:
         
         # Calculate centrality based on selected method
         if self.centrality_type == "eigenvector":
-            centrality = nx.eigenvector_centrality_numpy(G)
+            try:
+                centrality = nx.eigenvector_centrality(G, max_iter=1000)
+            except nx.PowerIterationFailedConvergence:
+                centrality = nx.eigenvector_centrality_numpy(G)
         elif self.centrality_type == "betweenness":
             centrality = nx.betweenness_centrality(G)
         elif self.centrality_type == "degree":
@@ -275,10 +272,7 @@ class CentralityPSO:
         elif self.centrality_type == "clustering":
             centrality = nx.clustering(G)
         else:
-            # Default to eigenvector centrality if invalid type is specified
-            if self.verbose:
-                print(f"Warning: Invalid centrality type '{self.centrality_type}'. Using eigenvector centrality.")
-            centrality = nx.eigenvector_centrality_numpy(G)
+            print(f"Warning: Invalid centrality type '{self.centrality_type}'.")
         
         n = len(centrality)
         

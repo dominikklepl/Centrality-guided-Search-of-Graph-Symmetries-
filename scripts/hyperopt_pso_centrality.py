@@ -7,7 +7,6 @@ import numpy as np
 import optuna
 from optuna.integration.mlflow import MLflowCallback
 import time
-import traceback
 from optuna.visualization import plot_optimization_history, plot_param_importances
 
 # Define project root relative to this script's location
@@ -21,6 +20,7 @@ from src.pso.pso_centrality import optimize_multiple_runs  # noqa: E402
 N_TRIALS = 200
 SEED = 42
 
+
 def get_all_files(dir="data/training/", specific_type=None):
     """Get all pickle files from the training directory.
 
@@ -31,13 +31,17 @@ def get_all_files(dir="data/training/", specific_type=None):
 
     # Get all subdirectories
     subdirs = [
-        d for d in os.listdir(training_dir) if os.path.isdir(os.path.join(training_dir, d))
+        d
+        for d in os.listdir(training_dir)
+        if os.path.isdir(os.path.join(training_dir, d))
     ]
     if specific_type:
         if specific_type in subdirs:
             subdirs = [specific_type]
         else:
-            print(f"Warning: Graph type '{specific_type}' not found in training directory")
+            print(
+                f"Warning: Graph type '{specific_type}' not found in training directory"
+            )
             return {}
 
     all_files = []
@@ -60,7 +64,7 @@ def get_all_files(dir="data/training/", specific_type=None):
 def run_one_graph(A, params):
     """Run centrality-guided PSO with the given parameters on a single graph."""
     start_time = time.time()
-    
+
     # Extract parameters for PSO
     n_particles = params.get("n_particles", 30)
     inertia_weight = params.get("inertia_weight", 0.7)
@@ -69,32 +73,27 @@ def run_one_graph(A, params):
     centrality_weight = params.get("centrality_weight", 0.5)
     centrality_division_constant = params.get("centrality_division_constant", 1.0)
     centrality_type = params.get("centrality_type", "eigenvector")
-    fixed_point_penalty = params.get("fixed_point_penalty", 10.0)
-    
+
     # PSO parameters
     pso_params = {
-        'n_particles': n_particles,
-        'inertia_weight': inertia_weight,
-        'cognitive_weight': cognitive_weight,
-        'social_weight': social_weight,
-        'centrality_weight': centrality_weight,
-        'centrality_division_constant': centrality_division_constant,
-        'centrality_type': centrality_type,
-        'fixed_point_penalty': fixed_point_penalty,
-        'max_iter': 30000,
-        'verbose': False
+        "n_particles": n_particles,
+        "inertia_weight": inertia_weight,
+        "cognitive_weight": cognitive_weight,
+        "social_weight": social_weight,
+        "centrality_weight": centrality_weight,
+        "centrality_division_constant": centrality_division_constant,
+        "centrality_type": centrality_type,
+        "max_iter": 30000,
+        "verbose": False,
     }
-    
+
     # Run PSO
     P, S_value, fixed_points = optimize_multiple_runs(
-        A=A,
-        n_runs=3,
-        seed=42,
-        **pso_params
+        A=A, n_runs=3, seed=42, **pso_params
     )
-    
+
     run_time = time.time() - start_time
-    
+
     # Penalize solutions with too many fixed points
     if fixed_points > A.shape[0] / 2:
         return 1000, run_time
@@ -111,54 +110,53 @@ def objective(trial):
         "cognitive_weight": trial.suggest_float("cognitive_weight", 0.5, 2.5),
         "social_weight": trial.suggest_float("social_weight", 0.5, 2.5),
         "centrality_weight": trial.suggest_float("centrality_weight", 0.1, 2.0),
-        "centrality_division_constant": trial.suggest_float("centrality_division_constant", 0.1, 5.0),
-        "centrality_type": trial.suggest_categorical("centrality_type", ["eigenvector", "betweenness", "degree", "clustering"]),
-        "fixed_point_penalty": trial.suggest_float("fixed_point_penalty", 1.0, 2000.0),
+        "centrality_division_constant": trial.suggest_float(
+            "centrality_division_constant", 0.1, 5.0
+        ),
+        "centrality_type": trial.suggest_categorical(
+            "centrality_type", ["eigenvector", "betweenness", "degree", "clustering"]
+        ),
     }
 
     # Get all training files
     files = get_all_files(dir="data/training/")
-    
+
     if not files:
-        raise ValueError("No training files found. Make sure data/training/ directory exists and contains graph data.")
+        raise ValueError(
+            "No training files found. Make sure data/training/ directory exists and contains graph data."
+        )
 
     # Track metrics for this trial
     energies = []
     run_times = []
-    
+
     for f in files:
-        try:
-            with open(f, "rb") as file:
-                data = pickle.load(file)
-            
-            for _, A in data.items():
-                energy, run_time = run_one_graph(A, params)
-                energies.append(energy)
-                run_times.append(run_time)
-                
-                # Pruning: report intermediate value and check if trial should be pruned
-                if len(energies) % 5 == 0:
-                    intermediate_value = np.mean(energies)
-                    trial.report(intermediate_value, len(energies))
-                    if trial.should_prune():
-                        raise optuna.TrialPruned()
-                
-        except Exception as e:
-            print(f"Error processing file {f}: {e}")
-            traceback.print_exc()
-            continue
+        with open(f, "rb") as file:
+            data = pickle.load(file)
+
+        for _, A in data.items():
+            energy, run_time = run_one_graph(A, params)
+            energies.append(energy)
+            run_times.append(run_time)
+
+            # Pruning: report intermediate value and check if trial should be pruned
+            if len(energies) % 5 == 0:
+                intermediate_value = np.mean(energies)
+                trial.report(intermediate_value, len(energies))
+                if trial.should_prune():
+                    raise optuna.TrialPruned()
 
     # Return the average energy value across all graphs
     if not energies:
-        return float('inf')  # Return infinity if no valid results
-        
+        return float("inf")  # Return infinity if no valid results
+
     mean_energy = np.mean(energies)
     mean_time = np.mean(run_times)
-    
+
     # Log metrics for current trial
     mlflow.log_metric("mean_energy", mean_energy)
     mlflow.log_metric("mean_time", mean_time)
-    
+
     # We want to minimize the energy value
     return mean_energy
 
@@ -205,7 +203,9 @@ if __name__ == "__main__":
         print(f"    {key}: {value}")
 
     # Create output directory if it doesn't exist
-    output_dir = os.path.join(PROJECT_ROOT, "hyperparameters", "pso_centrality_hyperopt")
+    output_dir = os.path.join(
+        PROJECT_ROOT, "hyperparameters", "pso_centrality_hyperopt"
+    )
     os.makedirs(output_dir, exist_ok=True)
 
     # Save the best parameters to a file in the output directory
@@ -242,7 +242,7 @@ if __name__ == "__main__":
         mlflow.log_artifact(fig_path)
 
         print("Visualization plots saved.")
-        
+
         # Create a simple README for the output directory
         readme_path = os.path.join(output_dir, "README.md")
         with open(readme_path, "w") as f:
@@ -251,8 +251,10 @@ if __name__ == "__main__":
             f.write("## Best Parameters:\n\n")
             for key, value in best_trial.params.items():
                 f.write(f"- {key}: {value}\n")
-            f.write("\n\nUse these parameters in the `optimize_multiple_runs()` function in `src/pso/pso_centrality.py`\n")
-        
+            f.write(
+                "\n\nUse these parameters in the `optimize_multiple_runs()` function in `src/pso/pso_centrality.py`\n"
+            )
+
         mlflow.log_artifact(readme_path)
-        
+
     print("Optimization complete!")

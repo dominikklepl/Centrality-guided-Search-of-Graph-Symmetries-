@@ -18,7 +18,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Import ACO implementations
 from src.aco.aco import AntColonyOptimizer
-from src.aco.aco_centrality import CentralityACO
+from aco.aco import CentralityACO
 from src.data.graph_sampling import sample_lateral_random_model
 from src.utils.visualization import permutation_matrix_to_vector, visualize_multiple_symmetries
 

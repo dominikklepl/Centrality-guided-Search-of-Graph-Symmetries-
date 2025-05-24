@@ -27,7 +27,7 @@ from src.utils.experiment_utils import (  # noqa: E402
 )
 
 # Import centrality-guided ACO algorithm
-from src.aco.aco_centrality import optimize_multiple_runs  # noqa: E402
+from aco.aco import optimize_multiple_runs  # noqa: E402
 
 def process_graph(graph_file, graph_idx, max_iter, n_runs, centrality_weight, seed=42):
     """Process a single graph using centrality-guided Ant Colony Optimization."""

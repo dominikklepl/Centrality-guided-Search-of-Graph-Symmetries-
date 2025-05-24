@@ -7,7 +7,6 @@ import numpy as np
 import optuna
 from optuna.integration.mlflow import MLflowCallback
 import time
-import traceback
 from optuna.visualization import plot_optimization_history, plot_param_importances
 
 # Define project root relative to this script's location
@@ -124,27 +123,21 @@ def objective(trial):
 
     
     for f in files:
-        try:
-            with open(f, "rb") as file:
-                data = pickle.load(file)
+        with open(f, "rb") as file:
+            data = pickle.load(file)
             
-            for _, A in data.items():
+        for _, A in data.items():
                     
-                energy, run_time = run_one_graph(A, params)
-                energies.append(energy)
-                run_times.append(run_time)
+            energy, run_time = run_one_graph(A, params)
+            energies.append(energy)
+            run_times.append(run_time)
                 
-                # Pruning: report intermediate value and check if trial should be pruned
-                if len(energies) % 5 == 0:
-                    intermediate_value = np.mean(energies)
-                    trial.report(intermediate_value, len(energies))
-                    if trial.should_prune():
-                        raise optuna.TrialPruned()
-                
-        except Exception as e:
-            print(f"Error processing file {f}: {e}")
-            traceback.print_exc()
-            continue
+            # Pruning: report intermediate value and check if trial should be pruned
+            if len(energies) >= 2:
+                intermediate_value = np.mean(energies)
+                trial.report(intermediate_value, len(energies))
+                if trial.should_prune():
+                    raise optuna.TrialPruned()
 
     # Return the average energy value across all graphs
     if not energies:

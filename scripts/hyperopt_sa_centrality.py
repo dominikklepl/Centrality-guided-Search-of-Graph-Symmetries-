@@ -7,7 +7,6 @@ import numpy as np
 import optuna
 from optuna.integration.mlflow import MLflowCallback
 import time
-import traceback
 from optuna.visualization import plot_optimization_history, plot_param_importances
 
 # Define project root relative to this script's location
@@ -63,9 +62,7 @@ def run_one_graph(A, params):
     
     # Extract parameters
     temp = params.get("temp", 1.0)
-    fp = params.get("fp", float('inf'))  # No limit on fixed points
     division_constant = params.get("division_constant", 1.0)
-    probability_constant = params.get("probability_constant", 0.01)
     centrality_type = params.get("centrality_type", "eigenvector")
     
     # Run annealing
@@ -74,10 +71,7 @@ def run_one_graph(A, params):
         b=None,
         temp=temp,
         steps=30000,
-        runs=3,
-        fp=fp,
         division_constant=division_constant,
-        probability_constant=probability_constant,
         centrality_type=centrality_type
     )
     
@@ -107,15 +101,10 @@ def objective(trial):
     """Objective function for hyperparameter optimization."""
     # Define the hyperparameters to optimize
     params = {
-        "temp": trial.suggest_float("temp", 0.1, 10.0),
-        "fp": trial.suggest_float("fp", 0.0, 1000.0),  # Fixed points penalty
-        "division_constant": trial.suggest_float("division_constant", 0.1, 5.0),
-        "probability_constant": trial.suggest_float("probability_constant", 0.001, 0.1),
+        "temp": trial.suggest_float("temp", 0.1, 2.0),
+        "division_constant": trial.suggest_float("division_constant", 0.1, 2.0),
         "centrality_type": trial.suggest_categorical("centrality_type", ["eigenvector", "betweenness", "degree", "clustering"]),
     }
-    
-    if params["fp"] == 0.0:
-        params["fp"] = float('inf')
 
     # Get all training files
     files = get_all_files(dir="data/training/")
@@ -124,52 +113,45 @@ def objective(trial):
         raise ValueError("No training files found. Make sure data/training/ directory exists and contains graph data.")
 
     # Track metrics for this trial
-    energies = []
+    res = []
     run_times = []
 
     
     for f in files:
-        try:
-            with open(f, "rb") as file:
-                data = pickle.load(file)
+        with open(f, "rb") as file:
+            data = pickle.load(file)
             
-            for _, A in data.items():
-                    
-                energy, run_time = run_one_graph(A, params)
-                energies.append(energy)
-                run_times.append(run_time)
+        for _, A in data.items():
+            S_value, run_time = run_one_graph(A, params)
+            res.append(S_value)
+            run_times.append(run_time)
                 
-                # Pruning: report intermediate value and check if trial should be pruned
-                if len(energies) % 5 == 0:
-                    intermediate_value = np.mean(energies)
-                    trial.report(intermediate_value, len(energies))
-                    if trial.should_prune():
-                        raise optuna.TrialPruned()
-                
-        except Exception as e:
-            print(f"Error processing file {f}: {e}")
-            traceback.print_exc()
-            continue
+            # Pruning: report intermediate value and check if trial should be pruned
+            if len(res) % 5 == 0:
+                intermediate_value = np.mean(res)
+                trial.report(intermediate_value, len(res))
+                if trial.should_prune():
+                    raise optuna.TrialPruned()
 
     # Return the average energy value across all graphs
-    if not energies:
+    if not res:
         return float('inf')  # Return infinity if no valid results
         
-    mean_energy = np.mean(energies)
+    mean_S_value = np.mean(res)
     mean_time = np.mean(run_times)
     
     # Log metrics for current trial
-    mlflow.log_metric("mean_energy", mean_energy)
+    mlflow.log_metric("mean_s_value", mean_S_value)
     mlflow.log_metric("mean_time", mean_time)
-    
-    # We want to minimize the energy value
-    return mean_energy
+
+    return mean_S_value
+
 
 
 # Main execution when script is run directly
 if __name__ == "__main__":
     # Set up MLflow experiment
-    experiment_name = "sa_eigenvector_optimization"
+    experiment_name = "sa_centrality_optimization"
     mlflow.set_experiment(experiment_name)
 
     # Create MLflow callback for Optuna
@@ -226,7 +208,7 @@ if __name__ == "__main__":
             mlflow.log_param(key, value)
 
         # Log best value as metric
-        mlflow.log_metric("best_mean_energy", best_trial.value)
+        mlflow.log_metric("mean_s_value", best_trial.value)
 
         # Save best parameters as artifact
         mlflow.log_artifact(best_params_path)

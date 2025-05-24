@@ -44,31 +44,52 @@ class Particle:
         # For tracking fixed points
         self.fixed_points = 0
 
+    # def _normalize_position(self, pos: np.ndarray) -> np.ndarray:
+    #     """
+    #     Normalize position to be closer to a doubly stochastic matrix.
+    #     This helps guide the optimization toward valid permutation matrices.
+        
+    #     Args:
+    #         pos: Position matrix to normalize
+            
+    #     Returns:
+    #         Normalized position matrix
+    #     """
+    #     # Apply Sinkhorn-Knopp algorithm to make matrix more doubly stochastic
+    #     pos_copy = pos.copy()
+        
+    #     # Simple approach: alternate row and column normalization
+    #     for _ in range(5):  # A few iterations are usually sufficient
+    #         # Normalize rows
+    #         row_sums = pos_copy.sum(axis=1, keepdims=True)
+    #         pos_copy = pos_copy / np.maximum(row_sums, 1e-10)
+            
+    #         # Normalize columns
+    #         col_sums = pos_copy.sum(axis=0, keepdims=True)
+    #         pos_copy = pos_copy / np.maximum(col_sums, 1e-10)
+            
+    #     return pos_copy
+    
     def _normalize_position(self, pos: np.ndarray) -> np.ndarray:
         """
-        Normalize position to be closer to a doubly stochastic matrix.
-        This helps guide the optimization toward valid permutation matrices.
+        Normalize position using rowwise softmax.
+        This helps guide the optimization toward valid permutation matrices
+        and aligns better with the greedy argmax approach used for conversion.
         
         Args:
             pos: Position matrix to normalize
             
         Returns:
-            Normalized position matrix
+            Normalized position matrix with softmax applied to each row
         """
-        # Apply Sinkhorn-Knopp algorithm to make matrix more doubly stochastic
-        pos_copy = pos.copy()
+        # Prevent overflow by subtracting the maximum value from each row
+        pos_shifted = pos - np.max(pos, axis=1, keepdims=True)
         
-        # Simple approach: alternate row and column normalization
-        for _ in range(5):  # A few iterations are usually sufficient
-            # Normalize rows
-            row_sums = pos_copy.sum(axis=1, keepdims=True)
-            pos_copy = pos_copy / np.maximum(row_sums, 1e-10)
-            
-            # Normalize columns
-            col_sums = pos_copy.sum(axis=0, keepdims=True)
-            pos_copy = pos_copy / np.maximum(col_sums, 1e-10)
-            
-        return pos_copy
+        # Apply softmax row-wise: exp(x_i) / sum(exp(x_j))
+        exp_pos = np.exp(pos_shifted)
+        softmax_pos = exp_pos / np.sum(exp_pos, axis=1, keepdims=True)
+        
+        return softmax_pos
     
     def update_velocity(self, 
                         global_best_pos: np.ndarray, 
@@ -180,7 +201,7 @@ class ParticleSwarmOptimizer:
                  inertia_weight: float = 0.7,
                  cognitive_weight: float = 1.5,
                  social_weight: float = 1.5,
-                 fixed_point_penalty: float = 10.0,
+                 fixed_point_penalty: float = float("inf"),
                  max_iter: int = 200,
                  patience: int = 20,
                  verbose: bool = False,

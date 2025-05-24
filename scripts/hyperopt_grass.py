@@ -73,7 +73,7 @@ def objective(trial):
     params = {
         "m_is_ratio": trial.suggest_categorical("m_is_ratio", [True, False]),
         "constrain_dstoch": trial.suggest_categorical(  # penalty for deviating from double stochasticit matrix
-            "constrain_dstoch", [True]
+            "constrain_dstoch", [True, False]
         ),
         "learning_rate": trial.suggest_float("learning_rate", 1e-5, 1e-2, log=True),
         "fixed_point_penalty_weight": trial.suggest_float(
@@ -91,7 +91,7 @@ def objective(trial):
     }
 
     if params["m_is_ratio"]:
-        params["m"] = trial.suggest_float("m_float", 0.01, 2.0)
+        params["m"] = trial.suggest_float("m_float", 0.01, 10.0)
     else:
         params["m"] = trial.suggest_int("m_int", 1, 1000)
 
@@ -123,7 +123,7 @@ def objective(trial):
         eval_mode=params.get("eval_mode", "argmax"),
         lambda_l2=params.get("lambda_l2", 0.0),
         lambda_ortho=params.get("lambda_ortho", 0.0),
-        max_iter=20000
+        max_iter=30000
     )
 
     files = get_all_files(dir="data/training/")

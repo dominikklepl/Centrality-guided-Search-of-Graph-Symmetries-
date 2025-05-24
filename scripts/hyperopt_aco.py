@@ -7,14 +7,13 @@ import numpy as np
 import optuna
 from optuna.integration.mlflow import MLflowCallback
 import time
-import traceback
 from optuna.visualization import plot_optimization_history, plot_param_importances
 
 # Define project root relative to this script's location
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
 
-# Import the ACO algorithm
+# Import the ACO algorithm with centrality guidance
 from src.aco.aco import optimize_multiple_runs  # noqa: E402
 
 # Number of trials to run
@@ -58,23 +57,23 @@ def get_all_files(dir="data/training/", specific_type=None):
 
 
 def run_one_graph(A, params):
-    """Run ACO with the given parameters on a single graph."""
+    """Run centrality-guided ACO with the given parameters on a single graph."""
     start_time = time.time()
     
     # Extract parameters for ACO
     n_ants = params.get("n_ants", 20)
     alpha = params.get("alpha", 1.0)
-    beta = params.get("beta", 2.0)
     rho = params.get("rho", 0.5)
-    fixed_point_penalty = params.get("fixed_point_penalty", 10.0)
+    division_constant = params.get("division_constant", 1.0)
+    centrality_type = params.get("centrality_type", "eigenvector")
     
     # ACO parameters
     aco_params = {
         'n_ants': n_ants,
         'alpha': alpha,
-        'beta': beta,
         'rho': rho,
-        'fixed_point_penalty': fixed_point_penalty,
+        'division_constant': division_constant,
+        'centrality_type': centrality_type,
         'max_iter': 30000,
         'verbose': False
     }
@@ -90,7 +89,7 @@ def run_one_graph(A, params):
     run_time = time.time() - start_time
     
     # Penalize solutions with too many fixed points
-    if fixed_points > A.shape[0] / 2:
+    if fixed_points >= A.shape[0] / 2:
         return 1000, run_time
     else:
         return S_value, run_time
@@ -101,13 +100,10 @@ def objective(trial):
     # Define the hyperparameters to optimize
     params = {
         "n_ants": trial.suggest_int("n_ants", 10, 50),
-        "alpha": trial.suggest_float("alpha", 0.5, 3.0),  # Pheromone importance
-        "beta": trial.suggest_float("beta", 0.5, 5.0),    # Heuristic importance
+        "alpha": trial.suggest_float("alpha", 0.05, 0.95),  # Pheromone importance
         "rho": trial.suggest_float("rho", 0.1, 0.9),     # Evaporation rate
-        "fixed_point_penalty": trial.suggest_float("fixed_point_penalty", 1.0, 20.0),
-        "max_iter": trial.suggest_int("max_iter", 50, 300),
-        "patience": trial.suggest_int("patience", 10, 50),
-        "n_runs": trial.suggest_int("n_runs", 1, 3),
+        "division_constant": trial.suggest_float("division_constant", 0.1, 5.0),
+        "centrality_type": trial.suggest_categorical("centrality_type", ["eigenvector", "betweenness", "degree", "clustering"]),
     }
     
     # Get all training files
@@ -117,44 +113,38 @@ def objective(trial):
         raise ValueError("No training files found. Make sure data/training/ directory exists and contains graph data.")
 
     # Track metrics for this trial
-    energies = []
+    res = []
     run_times = []
     
     for f in files:
-        try:
-            with open(f, "rb") as file:
-                data = pickle.load(file)
+        with open(f, "rb") as file:
+            data = pickle.load(file)
             
-            for _, A in data.items():
-                energy, run_time = run_one_graph(A, params)
-                energies.append(energy)
-                run_times.append(run_time)
+        for _, A in data.items():
+            S_value, run_time = run_one_graph(A, params)
+            res.append(S_value)
+            run_times.append(run_time)
                 
-                # Pruning: report intermediate value and check if trial should be pruned
-                if len(energies) % 5 == 0:
-                    intermediate_value = np.mean(energies)
-                    trial.report(intermediate_value, len(energies))
-                    if trial.should_prune():
-                        raise optuna.TrialPruned()
-                
-        except Exception as e:
-            print(f"Error processing file {f}: {e}")
-            traceback.print_exc()
-            continue
+            # Pruning: report intermediate value and check if trial should be pruned
+            if len(res) % 5 == 0:
+                intermediate_value = np.mean(res)
+                trial.report(intermediate_value, len(res))
+                if trial.should_prune():
+                    raise optuna.TrialPruned()
 
     # Return the average energy value across all graphs
-    if not energies:
+    if not res:
         return float('inf')  # Return infinity if no valid results
         
-    mean_energy = np.mean(energies)
+    mean_S_value = np.mean(res)
     mean_time = np.mean(run_times)
     
     # Log metrics for current trial
-    mlflow.log_metric("mean_energy", mean_energy)
+    mlflow.log_metric("mean_s_value", mean_S_value)
     mlflow.log_metric("mean_time", mean_time)
     
-    # We want to minimize the energy value
-    return mean_energy
+    
+    return mean_S_value
 
 
 # Main execution when script is run directly
@@ -240,12 +230,12 @@ if __name__ == "__main__":
         # Create a simple README for the output directory
         readme_path = os.path.join(output_dir, "README.md")
         with open(readme_path, "w") as f:
-            f.write("# Ant Colony Optimization Hyperparameter Optimization Results\n\n")
+            f.write("# Centrality-guided ACO Hyperparameter Optimization Results\n\n")
             f.write(f"Best trial value: {best_trial.value}\n\n")
             f.write("## Best Parameters:\n\n")
             for key, value in best_trial.params.items():
                 f.write(f"- {key}: {value}\n")
-            f.write("\n\nUse these parameters in the `optimize_multiple_runs()` function in `src/aco/aco.py`\n")
+            f.write("\n\nUse these parameters in the `optimize_multiple_runs()` function in `src/aco/aco_centrality.py`\n")
         
         mlflow.log_artifact(readme_path)
         

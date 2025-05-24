@@ -1,12 +1,10 @@
 """
-Ant Colony Optimization (ACO) implementation for finding graph symmetries.
-
-ACO is a probabilistic technique inspired by the foraging behavior of ants,
-which use pheromone trails to mark good paths. In this implementation,
-ants construct permutation solutions guided by pheromone levels and local heuristics.
+Ant Colony Optimization (ACO) implementation for finding graph symmetries,
+enhanced with centrality-based guidance.
 """
 
 import numpy as np
+import networkx as nx
 from typing import Tuple, List, Optional
 
 
@@ -28,10 +26,11 @@ class Ant:
         self.score = float('inf')
         self.fixed_points = 0
         
-    def construct_solution(self, pheromone: np.ndarray, heuristic: np.ndarray, 
+    def construct_solution(self, pheromone: np.ndarray, heuristic: np.ndarray,
                           alpha: float, beta: float) -> np.ndarray:
         """
-        Construct a permutation solution guided by pheromone levels and heuristic information.
+        Construct a permutation solution guided by pheromone levels,
+        heuristic information
         
         Args:
             pheromone: Pheromone matrix indicating the desirability of each mapping
@@ -54,9 +53,10 @@ class Ant:
             if not available_rows:
                 break
                 
-            # Choose the next mapping based on pheromone and heuristic
+            # Choose the next mapping based on pheromone, heuristic
             probabilities = self._calculate_probabilities(
-                pheromone, heuristic, available_rows, available_cols, alpha, beta
+                pheromone, heuristic,
+                available_rows, available_cols, alpha, beta
             )
             
             # Select row and column based on probabilities
@@ -73,7 +73,7 @@ class Ant:
         self.permutation = permutation_matrix
         return permutation_matrix
     
-    def _calculate_probabilities(self, pheromone: np.ndarray, heuristic: np.ndarray, 
+    def _calculate_probabilities(self, pheromone: np.ndarray, heuristic: np.ndarray,
                                available_rows: List[int], available_cols: List[int],
                                alpha: float, beta: float) -> np.ndarray:
         """
@@ -82,6 +82,7 @@ class Ant:
         Args:
             pheromone: Pheromone matrix
             heuristic: Heuristic matrix
+            centrality_similarity: Similarity matrix based on node centralities
             available_rows: List of available rows
             available_cols: List of available columns
             alpha: Pheromone importance factor
@@ -94,8 +95,9 @@ class Ant:
         scores = []
         for row in available_rows:
             for col in available_cols:
-                # Combine pheromone and heuristic information
-                score = (pheromone[row, col] ** alpha) * (heuristic[row, col] ** beta)
+                # Combine pheromone, heuristic, and centrality information
+                score = ((pheromone[row, col] ** alpha) * 
+                        (heuristic[row, col] ** beta))
                 scores.append(score)
         
         # Convert to probabilities
@@ -140,32 +142,33 @@ class Ant:
         return symmetry_score
 
 
-class AntColonyOptimizer:
+class ACO:
     """
-    Ant Colony Optimization algorithm for finding graph symmetries.
+    Ant Colony Optimization algorithm with centrality-based guidance
+    for finding graph symmetries.
     """
     def __init__(self, 
                  A: np.ndarray,
                  n_ants: int = 20,
                  alpha: float = 1.0,
-                 beta: float = 2.0,
                  rho: float = 0.5,
-                 q0: float = 0.0,
-                 fixed_point_penalty: float = 10.0,
+                 division_constant: float = 1.0,
+                 centrality_type: str = "eigenvector",
+                 fixed_point_penalty: float = float("inf"),
                  max_iter: int = 100,
                  patience: int = 20,
                  verbose: bool = False,
                  seed: Optional[int] = None):
         """
-        Initialize the ACO optimizer.
+        Initialize the ACO optimizer with centrality guidance.
         
         Args:
             A: Adjacency matrix of the graph
             n_ants: Number of ants in the colony
-            alpha: Pheromone importance factor (exploitation)
-            beta: Heuristic importance factor (exploration)
+            alpha: Pheromone importance factor (exploitation) and '1-alpha' is the heuristic importance factor (exploration)
             rho: Pheromone evaporation rate
-            q0: Probability of exploitation vs exploration
+            division_constant: Constant for computing centrality similarity
+            centrality_type: Type of centrality to use ("eigenvector", "betweenness", "degree", or "clustering")
             fixed_point_penalty: Penalty weight for fixed points
             max_iter: Maximum number of iterations
             patience: Early stopping patience
@@ -176,9 +179,10 @@ class AntColonyOptimizer:
         self.n = A.shape[0]
         self.n_ants = n_ants
         self.alpha = alpha
-        self.beta = beta
+        self.beta = 1.0 - alpha
         self.rho = rho
-        self.q0 = q0
+        self.centrality_type = centrality_type
+        self.division_constant = division_constant
         self.fixed_point_penalty = fixed_point_penalty
         self.max_iter = max_iter
         self.patience = patience
@@ -207,27 +211,47 @@ class AntColonyOptimizer:
     
     def _calculate_heuristic(self) -> np.ndarray:
         """
-        Calculate heuristic matrix based on node degrees.
+        Compute a similarity matrix based on the selected centrality measure of the graph.
         
-        The heuristic encourages mapping nodes with similar degrees.
-        
+        Args:
+            A: Adjacency matrix of the graph
+            division_constant: Constant to avoid division by zero
+            
         Returns:
-            Heuristic matrix
+            Similarity matrix based on centrality
         """
-        # Calculate node degrees
-        degrees = np.sum(self.A, axis=0)
+        G = nx.from_numpy_array(self.A)
         
-        # Create a matrix of degree differences
-        degree_diff = np.abs(degrees.reshape(-1, 1) - degrees.reshape(1, -1))
+        # Calculate centrality based on selected method
+        if self.centrality_type == "eigenvector":
+            try:
+                centrality = nx.eigenvector_centrality(G, max_iter=1000)
+            except nx.PowerIterationFailedConvergence:
+                centrality = nx.eigenvector_centrality_numpy(G)
+        elif self.centrality_type == "betweenness":
+            centrality = nx.betweenness_centrality(G)
+        elif self.centrality_type == "degree":
+            centrality = nx.degree_centrality(G)
+        elif self.centrality_type == "clustering":
+            centrality = nx.clustering(G)
+        else:
+            print(f"Warning: Invalid centrality type '{self.centrality_type}'.")
         
-        # Convert to a heuristic (smaller differences give higher values)
-        heuristic = 1.0 / (1.0 + degree_diff)
+        # Convert from dict to array
+        centrality_values = np.array([centrality[i] for i in range(self.n)])
         
-        return heuristic
+        # Create a matrix of absolute differences between centrality values
+        diff_matrix = np.abs(centrality_values.reshape(-1, 1) - centrality_values.reshape(1, -1))
+        np.fill_diagonal(diff_matrix, 10000.0)  # Avoid self-comparison
+        
+        # Compute similarity as inverse of difference
+        similarity_matrix = 1.0 / (self.division_constant + diff_matrix)
+        
+        return similarity_matrix
     
     def optimize(self) -> Tuple[np.ndarray, float, int]:
         """
-        Run the ACO algorithm to find the best permutation.
+        Run the centrality-guided ACO algorithm to find the best permutation.
         
         Returns:
             Tuple of (best permutation matrix, best score, number of fixed points)
@@ -240,9 +264,9 @@ class AntColonyOptimizer:
             for ant in self.ants:
                 ant.construct_solution(
                     self.pheromone, 
-                    self.heuristic, 
+                    self.heuristic,
                     self.alpha, 
-                    self.beta
+                    self.beta,
                 )
                 ant.evaluate(self.A, self.fixed_point_penalty)
                 
@@ -262,7 +286,7 @@ class AntColonyOptimizer:
             
             # Add new pheromones based on ant solutions
             for ant in self.ants:
-                if ant.permutation is not None:
+                if ant.permutation is not None and ant.score < float('inf'):
                     # Amount of pheromone to deposit depends on solution quality
                     delta_tau = 1.0 / (1.0 + ant.score)
                     self.pheromone += delta_tau * ant.permutation
@@ -307,14 +331,14 @@ def optimize_multiple_runs(A: np.ndarray,
                           seed: Optional[int] = None,
                           **kwargs) -> Tuple[np.ndarray, float, int]:
     """
-    Run ACO multiple times with different random initializations
+    Run centrality-guided ACO multiple times with different random initializations
     and return the best result.
     
     Args:
         A: Adjacency matrix of the graph
         n_runs: Number of independent ACO runs
         seed: Random seed for reproducibility
-        **kwargs: Additional parameters for AntColonyOptimizer
+        **kwargs: Additional parameters for CentralityACO
     
     Returns:
         Tuple of (best permutation matrix, best score, number of fixed points)
@@ -335,7 +359,7 @@ def optimize_multiple_runs(A: np.ndarray,
             print(f"Run {i+1}/{n_runs}")
         
         # Create and run optimizer
-        optimizer = AntColonyOptimizer(A, seed=run_seed, **kwargs)
+        optimizer = ACO(A, seed=run_seed, **kwargs)
         perm, score, fixed_points = optimizer.optimize()
         
         # Update best result if needed
