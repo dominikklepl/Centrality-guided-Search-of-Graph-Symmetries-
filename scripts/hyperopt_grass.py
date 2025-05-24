@@ -235,3 +235,16 @@ if __name__ == "__main__":
         mlflow.log_artifact(fig_path)
 
         print("Visualization plots saved.")
+        
+        
+        # simple README for the output directory
+        readme_path = os.path.join(output_dir, "README.md")
+        with open(readme_path, "w") as f:
+            f.write("# GRASS Hyperparameter Optimization Results\n\n")
+            f.write(f"Best trial value: {best_trial.value}\n\n")
+            f.write("## Best Parameters:\n\n")
+            for key, value in best_trial.params.items():
+                f.write(f"- {key}: {value}\n")
+            f.write("\n\nUse these parameters in the `multi_restarts()` function in `src/grass/opt.py`\n")
+        
+        mlflow.log_artifact(readme_path)

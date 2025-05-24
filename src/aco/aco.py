@@ -7,7 +7,7 @@ ants construct permutation solutions guided by pheromone levels and local heuris
 """
 
 import numpy as np
-from typing import Tuple, List, Optional, Dict
+from typing import Tuple, List, Optional
 
 
 class Ant:

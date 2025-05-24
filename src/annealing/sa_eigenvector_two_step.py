@@ -20,12 +20,20 @@ def count_fp(perm):
     return count
 
 class SymmetryAproximator(Annealer):
-    def __init__(self, state, A, B, mfp=float(math.inf), probability_constant = 0.01, division_constant = 1):
-        """state - initial permutation, A - adjacency matrix of a graph, B - in this case just A, mfp - maximum fixed points, probability_constant, division_constant - constants used when working with similarities"""
+    def __init__(self, state, A, B, mfp=float(math.inf), probability_constant=0.01, division_constant=1, centrality_type="eigenvector"):
+        """
+        state - initial permutation, 
+        A - adjacency matrix of a graph, 
+        B - in this case just A, 
+        mfp - maximum fixed points, 
+        probability_constant, division_constant - constants used when working with similarities
+        centrality_type - type of centrality to use ("eigenvector", "betweenness", "degree", or "clustering")
+        """
         self.N, self.mfp, self.lfp, self.fp = A.shape[0], mfp, 0, 0
         self.A = self.B = A
         self.division_constant = division_constant
         self.probability_constant = probability_constant
+        self.centrality_type = centrality_type
         if B is not None:
             self.B = B
         self.iNeighbor, self.dNeighbor = [], [set() for _ in range(self.N)]
@@ -144,18 +152,41 @@ class SymmetryAproximator(Annealer):
     
 
     def compute_similarity_matrix(self, A, division_constant):
-        """Input: A - adjacency matrix of a graph. Output: a similarity matrix based on eigenvector centrality of the graph
-        In practice, the output can be any similarity matrix here."""
+        """
+        Input: A - adjacency matrix of a graph. 
+        Output: a similarity matrix based on the selected centrality measure of the graph.
+        """
         
         G = nx.from_numpy_array(A)
-        eigenvector_centrality = nx.eigenvector_centrality(G, max_iter=1000) # 100 iterations might not be sufficient
-        n = len(eigenvector_centrality)
+        
+        # Calculate centrality based on selected method
+        if self.centrality_type == "eigenvector":
+            try:
+                centrality = nx.eigenvector_centrality(G, max_iter=1000)  # 100 iterations might not be sufficient
+            except nx.PowerIterationFailedConvergence:
+                # Fallback to numpy implementation if the standard one fails
+                centrality = nx.eigenvector_centrality_numpy(G)
+        elif self.centrality_type == "betweenness":
+            centrality = nx.betweenness_centrality(G)
+        elif self.centrality_type == "degree":
+            centrality = nx.degree_centrality(G)
+        elif self.centrality_type == "clustering":
+            centrality = nx.clustering(G)
+        else:
+            # Default to eigenvector centrality if invalid type is specified
+            print(f"Warning: Invalid centrality type '{self.centrality_type}'. Using eigenvector centrality.")
+            try:
+                centrality = nx.eigenvector_centrality(G, max_iter=1000)
+            except nx.PowerIterationFailedConvergence:
+                centrality = nx.eigenvector_centrality_numpy(G)
+        
+        n = len(centrality)
         diff_matrix = np.zeros((n, n))
         
         # Fill the difference matrix with absolute differences of centralities
         for i in range(n):
             for j in range(n):
-                diff_matrix[i, j] = abs(eigenvector_centrality[i] - eigenvector_centrality[j])
+                diff_matrix[i, j] = abs(centrality[i] - centrality[j])
         
         # compute the inverse of the distance matrix - create a form of similariy measure.
         # Add a constant to avoid division by zero. The higher the constant, the more even the choices will be
@@ -289,7 +320,7 @@ def check(perm):
     return False
 
 
-def annealing(a, b=None, temp=1, steps=30000, runs=1, fp=float(math.inf), division_constant=1, probability_constant=0.01):
+def annealing(a, b=None, temp=1, steps=30000, runs=1, fp=float(math.inf), division_constant=1, probability_constant=0.01, centrality_type="eigenvector"):
     best_state, best_energy = None, None
     N = len(a)
     for _ in range(runs): 
@@ -297,7 +328,8 @@ def annealing(a, b=None, temp=1, steps=30000, runs=1, fp=float(math.inf), divisi
         while check(perm):
             perm = np.random.permutation(N)
             
-        SA = SymmetryAproximator(list(perm), a, b, fp, division_constant=division_constant, probability_constant=probability_constant)
+        SA = SymmetryAproximator(list(perm), a, b, fp, division_constant=division_constant, 
+                               probability_constant=probability_constant, centrality_type=centrality_type)
         SA.Tmax = temp
         SA.Tmin = 0.01
         SA.steps = steps
@@ -310,7 +342,7 @@ def annealing(a, b=None, temp=1, steps=30000, runs=1, fp=float(math.inf), divisi
         if best_energy is None or e < best_energy:
             best_state, best_energy = state, e
             
-    return best_state, best_energy 
+    return best_state, best_energy
 
 
 

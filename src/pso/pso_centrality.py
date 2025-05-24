@@ -8,7 +8,7 @@ similar to the centrality-based simulated annealing approach.
 
 import numpy as np
 import networkx as nx
-from typing import Tuple, Optional, List
+from typing import Tuple, Optional
 
 
 class CentralityParticle:
@@ -192,6 +192,7 @@ class CentralityPSO:
                  social_weight: float = 1.5,
                  centrality_weight: float = 0.5,
                  centrality_division_constant: float = 1.0,
+                 centrality_type: str = "eigenvector",
                  fixed_point_penalty: float = 10.0,
                  max_iter: int = 200,
                  patience: int = 20,
@@ -208,6 +209,7 @@ class CentralityPSO:
             social_weight: Weight of the social component (c2)
             centrality_weight: Weight of the centrality component
             centrality_division_constant: Constant for computing centrality similarity
+            centrality_type: Type of centrality to use ("eigenvector", "betweenness", "degree", or "clustering")
             fixed_point_penalty: Penalty weight for fixed points
             max_iter: Maximum number of iterations
             patience: Early stopping patience
@@ -221,6 +223,7 @@ class CentralityPSO:
         self.cognitive_weight = cognitive_weight
         self.social_weight = social_weight
         self.centrality_weight = centrality_weight
+        self.centrality_type = centrality_type
         self.fixed_point_penalty = fixed_point_penalty
         self.max_iter = max_iter
         self.patience = patience
@@ -251,7 +254,7 @@ class CentralityPSO:
     
     def _compute_similarity_matrix(self, A: np.ndarray, division_constant: float) -> np.ndarray:
         """
-        Compute a similarity matrix based on eigenvector centrality of the graph.
+        Compute a similarity matrix based on selected centrality measure of the graph.
         
         Args:
             A: Adjacency matrix of the graph
@@ -261,14 +264,32 @@ class CentralityPSO:
             Similarity matrix based on centrality
         """
         G = nx.from_numpy_array(A)
-        eigenvector_centrality = nx.eigenvector_centrality_numpy(G)
-        n = len(eigenvector_centrality)
+        
+        # Calculate centrality based on selected method
+        if self.centrality_type == "eigenvector":
+            centrality = nx.eigenvector_centrality_numpy(G)
+        elif self.centrality_type == "betweenness":
+            centrality = nx.betweenness_centrality(G)
+        elif self.centrality_type == "degree":
+            centrality = nx.degree_centrality(G)
+        elif self.centrality_type == "clustering":
+            centrality = nx.clustering(G)
+        else:
+            # Default to eigenvector centrality if invalid type is specified
+            if self.verbose:
+                print(f"Warning: Invalid centrality type '{self.centrality_type}'. Using eigenvector centrality.")
+            centrality = nx.eigenvector_centrality_numpy(G)
+        
+        n = len(centrality)
         
         # Convert from dict to array
-        centrality_values = np.array([eigenvector_centrality[i] for i in range(n)])
+        centrality_values = np.array([centrality[i] for i in range(n)])
         
         # Create a matrix of absolute differences between centrality values
         diff_matrix = np.abs(centrality_values.reshape(-1, 1) - centrality_values.reshape(1, -1))
+        
+        # self node similarity needs to be penalized
+        np.fill_diagonal(diff_matrix, 10000.0)  # Large value to avoid self-similarity
         
         # Compute similarity as inverse of difference
         similarity_matrix = 1.0 / (division_constant + diff_matrix)
