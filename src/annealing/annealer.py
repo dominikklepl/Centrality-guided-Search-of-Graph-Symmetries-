@@ -186,7 +186,7 @@ class Annealer(object):
         if self.Tmin <= 0.0:
             raise Exception('Exponential cooling requires a minimum "\
                 "temperature greater than zero.')
-        Tfactor = -math.log(self.Tmax / self.Tmin)
+        # Tfactor = -math.log(self.Tmax / self.Tmin)
 
         # Note initial state
         T = self.Tmax

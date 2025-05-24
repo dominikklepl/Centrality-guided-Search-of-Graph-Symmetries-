@@ -17,7 +17,7 @@ sys.path.append(PROJECT_ROOT)
 from src.annealing.sa import annealing  # noqa: E402
 
 # Number of trials to run
-N_TRIALS = 2
+N_TRIALS = 200
 SEED = 42
 
 def get_all_files(dir="data/training/", specific_type=None):
@@ -62,18 +62,13 @@ def run_one_graph(A, params):
     
     # Extract parameters
     temp = params.get("temp", 1.0)
-    steps = params.get("steps", 30000)
-    runs = params.get("runs", 1)
-    fp = params.get("fp", float('inf'))  # No limit on fixed points
     
     # Run annealing
-    best_state, best_energy = annealing(
+    best_state, _ = annealing(
         a=A,
         b=None,
         temp=temp,
-        steps=steps,
-        runs=runs,
-        fp=fp,  # No limit on fixed points
+        steps=30000,
     )
     
     # Calculate number of fixed points in the solution
@@ -102,14 +97,8 @@ def objective(trial):
     """Objective function for hyperparameter optimization."""
     # Define the hyperparameters to optimize
     params = {
-        "temp": trial.suggest_float("temp", 0.1, 10.0),
-        "steps": trial.suggest_int("steps", 5000, 50000),
-        "runs": trial.suggest_int("runs", 1, 1),
-        "fp": trial.suggest_float("fp", 0.0, 100.0),  # Fixed points penalty
+        "temp": trial.suggest_float("temp", 0.1, 2.0),
     }
-    
-    if params["fp"] == 0.0:
-        params["fp"] = float('inf')
 
     # Get all training files
     files = get_all_files(dir="data/training/")
@@ -118,7 +107,7 @@ def objective(trial):
         raise ValueError("No training files found. Make sure data/training/ directory exists and contains graph data.")
 
     # Track metrics for this trial
-    energies = []
+    res = []
     run_times = []
 
     
@@ -127,31 +116,30 @@ def objective(trial):
             data = pickle.load(file)
             
         for _, A in data.items():
-                    
-            energy, run_time = run_one_graph(A, params)
-            energies.append(energy)
+            S_value, run_time = run_one_graph(A, params)
+            res.append(S_value)
             run_times.append(run_time)
                 
             # Pruning: report intermediate value and check if trial should be pruned
-            if len(energies) >= 2:
-                intermediate_value = np.mean(energies)
-                trial.report(intermediate_value, len(energies))
+            if len(res) % 5 == 0:
+                intermediate_value = np.mean(res)
+                trial.report(intermediate_value, len(res))
                 if trial.should_prune():
                     raise optuna.TrialPruned()
 
     # Return the average energy value across all graphs
-    if not energies:
+    if not res:
         return float('inf')  # Return infinity if no valid results
         
-    mean_energy = np.mean(energies)
+    mean_S_value = np.mean(res)
     mean_time = np.mean(run_times)
     
     # Log metrics for current trial
-    mlflow.log_metric("mean_energy", mean_energy)
+    mlflow.log_metric("mean_s_value", mean_S_value)
     mlflow.log_metric("mean_time", mean_time)
-    
-    # We want to minimize the energy value
-    return mean_energy
+
+    return mean_S_value
+
 
 
 # Main execution when script is run directly
@@ -214,7 +202,7 @@ if __name__ == "__main__":
             mlflow.log_param(key, value)
 
         # Log best value as metric
-        mlflow.log_metric("best_mean_energy", best_trial.value)
+        mlflow.log_metric("mean_s_value", best_trial.value)
 
         # Save best parameters as artifact
         mlflow.log_artifact(best_params_path)
@@ -242,7 +230,7 @@ if __name__ == "__main__":
             f.write("## Best Parameters:\n\n")
             for key, value in best_trial.params.items():
                 f.write(f"- {key}: {value}\n")
-            f.write("\n\nUse these parameters in the `annealing()` function in `src/annealing/sa_eigenvector_two_step.py`\n")
+            f.write("\n\nUse these parameters in the `annealing()` function in `src/annealing/sa.py`\n")
         
         mlflow.log_artifact(readme_path)
         
