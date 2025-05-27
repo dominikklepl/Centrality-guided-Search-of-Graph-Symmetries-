@@ -14,7 +14,7 @@ sys.path.append(PROJECT_ROOT)
 from src.grass.opt import GRASS, multi_restart  # noqa: E402
 
 # Number of trials to run
-N_TRIALS = 200
+N_TRIALS = 500
 SEED = 42
 
 def get_all_files(dir="data/training/", specific_type=None):
@@ -91,9 +91,9 @@ def objective(trial):
     }
 
     if params["m_is_ratio"]:
-        params["m"] = trial.suggest_float("m_float", 0.01, 10.0)
+        params["m"] = trial.suggest_float("m_float", 1., 10.0)
     else:
-        params["m"] = trial.suggest_int("m_int", 1, 1000)
+        params["m"] = trial.suggest_int("m_int", 1, 5000)
 
     if params["use_scheduler"]:
         params["scheduler_factor"] = trial.suggest_float("scheduler_factor", 0.5, 0.999)
@@ -193,7 +193,7 @@ if __name__ == "__main__":
         print(f"    {key}: {value}")
 
     # Create output directory if it doesn't exist
-    output_dir = os.path.join(PROJECT_ROOT, "grass_hyperopt")
+    output_dir = os.path.join(PROJECT_ROOT, "hyperparameters", "grass_hyperopt_large")
     os.makedirs(output_dir, exist_ok=True)
 
     # Save the best parameters to a file in the output directory
