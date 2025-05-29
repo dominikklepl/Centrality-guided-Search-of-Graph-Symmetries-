@@ -1,23 +1,21 @@
 # GRASS Hyperparameter Optimization Results
 
-Best trial value: 0.10210604433160823
+Best trial value: 0.10133589384717205
 
 ## Best Parameters:
 
-- m_is_ratio: True
+- m_is_ratio: False
 - constrain_dstoch: True
-- learning_rate: 0.006626666696703696
-- fixed_point_penalty_weight: 511.20738353351163
-- beta: 5.20686048294252
-- use_scheduler: True
+- learning_rate: 0.0016640463482453843
+- fixed_point_penalty_weight: 708.6895597008117
+- beta: 6.185704550433707
+- use_scheduler: False
 - eval_mode: hungarian
-- constrain_l2: True
-- constrain_ortho: False
-- m_float: 4.57446603522493
-- scheduler_factor: 0.9070049110945454
-- scheduler_patience: 84
-- gamma: 0.038545811885851176
-- lambda_l2: 0.000584297747058198
+- constrain_l2: False
+- constrain_ortho: True
+- m_int: 3316
+- gamma: 0.0050345998586158154
+- lambda_ortho: 3.110237633088258e-05
 
 
 Use these parameters in the `multi_restarts()` function in `src/grass/opt.py`

@@ -25,6 +25,13 @@ from src.utils.experiment_utils import (  # noqa: E402
 # Import annealing algorithm
 from src.annealing.sa import annealing  # noqa: E402
 
+# Load optimized hyperparameters
+HYPERPARAMS_PATH = os.path.join(PROJECT_ROOT, "hyperparameters/sa_hyperopt/best_params.pkl")
+with open(HYPERPARAMS_PATH, 'rb') as f:
+    BEST_PARAMS = pickle.load(f)
+    
+print(f"Loaded optimized hyperparameters: {BEST_PARAMS}")
+
 def process_graph(graph_file, graph_idx, steps, seed=42):
     """Process a single graph using annealing without centrality."""
     print(f"Processing {graph_file}, graph index {graph_idx}")
@@ -43,7 +50,11 @@ def process_graph(graph_file, graph_idx, steps, seed=42):
         np.random.seed(seed)  # Set numpy RNG seed for reproducibility
         
         total_start_time = time.time()
-        permutation, optimizer_value = annealing(A, steps=steps)
+        permutation, optimizer_value = annealing(
+            A, 
+            steps=steps,
+            temp=BEST_PARAMS['temp']
+        )
         solution_time = time.time() - total_start_time
         
         # Recompute the symmetry value using Frobenius norm
@@ -74,7 +85,7 @@ def process_graph(graph_file, graph_idx, steps, seed=42):
             'graph_type': graph_type,
             'base_name': pickle_base_name,
             'n_iter': steps,
-            'fixed_points': num_fixed_points
+            'fixed_points': num_fixed_points,
         }
     
     except Exception as e:
@@ -86,12 +97,19 @@ def main():
     """Process all test graphs with annealing without centrality search."""
     parser = argparse.ArgumentParser(description="Run annealing without centrality search on test graphs")
     parser.add_argument("--steps", type=int, default=30000, help="Number of annealing steps (default: 30000)")
+    parser.add_argument("--temp", type=float, help=f"Temperature parameter (default: {BEST_PARAMS['temp']})")
     parser.add_argument("--graph-type", type=str, help="Only process specific graph type (BA, ER, LRM_ER_rewired)")
     parser.add_argument("--file", type=str, help="Only process specific file (full path)")
     parser.add_argument("--index", type=int, help="Only process specific graph index")
     parser.add_argument("--no-parallel", action="store_true", help="Disable parallel processing")
     parser.add_argument("--all", action="store_true", help="Process all files in data/test directory")
     args = parser.parse_args()
+    
+    # Override hyperparameters if specified
+    if args.temp is not None:
+        BEST_PARAMS['temp'] = args.temp
+        
+    print(f"Using hyperparameters: {BEST_PARAMS}")
     
     # If no arguments are provided or --all is specified, process all files
     if args.all:

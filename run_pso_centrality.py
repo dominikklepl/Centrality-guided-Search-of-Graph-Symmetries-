@@ -30,6 +30,13 @@ from src.utils.experiment_utils import (  # noqa: E402
 # Import centrality-guided PSO algorithm
 from src.pso.pso_centrality import optimize_multiple_runs  # noqa: E402
 
+# Load optimized hyperparameters
+HYPERPARAMS_PATH = os.path.join(PROJECT_ROOT, "hyperparameters/sa_centrality_hyperopt/best_params.pkl")
+with open(HYPERPARAMS_PATH, 'rb') as f:
+    BEST_PARAMS = pickle.load(f)
+    
+print(f"Loaded optimized hyperparameters: {BEST_PARAMS}")
+
 def process_graph(graph_file, graph_idx, max_iter, n_runs, centrality_weight, seed=42):
     """Process a single graph using centrality-guided Particle Swarm Optimization."""
     print(f"Processing {graph_file}, graph index {graph_idx}")
