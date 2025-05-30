@@ -51,9 +51,4 @@ Thumbs.db
 # Jupyter Notebook
 .ipynb_checkpoints
 
-# Coverage reports
-htmlcov/
-.coverage
-.coverage.*
-coverage.xml
-*.cover
+*Rhistory

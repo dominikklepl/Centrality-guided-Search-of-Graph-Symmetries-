@@ -60,10 +60,11 @@ results <- results %>%
 ```
 
 ### Normalise the S value and penalise fixed points
-```{r}
-S_max <- 0.5
-S_max <- max(results$S)
+Normalised Score = 1 - ((1 - S / S_max) * (1 - FixedPoints / n))
 
+S_max is determined for each individual graph. This should typically be the random search result.
+
+```{r}
 # Define a function to compute the combined score
 compute_symmetry_score <- function(S_value, fixed_points, n, S_max) {
   S_term <- 1 - (S_value / S_max)
