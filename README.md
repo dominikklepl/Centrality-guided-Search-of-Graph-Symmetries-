@@ -3,12 +3,12 @@
 Implementation of algorithms for finding graph symmetries using centrality-based optimization approaches.
 
 ## Optimisation algorithms implemented
-- Simulated Annealing
+- Simulated Annealing (SA) - with and without centrality help
 - Genetic Algorithm
 - Gradient-based Approximate Symmetry Search (GRASS)
+- Quadratic Approximate Symmmetry (QSA)
+- Particle Swarm Optimisation 
 - Random Search (baseline)
-  - run with specified number of iterations
-  - run the same time as another method (TODO)
 
 ## Quick Start
 
@@ -26,13 +26,12 @@ python scripts/hyperopt_kissing.py
 python run_GA.py
 ```
 
+## Evaluation
+For fair comparison of S values but accounting for fixed points we design a normalised score:
 
+Normalised Score = 1 - ((1 - S / S_max) * (1 - FixedPoints / n))
 
-## To-do list
-[ ] Run random for specified time taken from another algorithm's runtimes
-[ ] Script for running annealing on test data
-[ ] Script for running GRASS on test data
-[ ] How to include QSA
+S_max is determined for each individual graph. This should typically be the random search result, so the score is normalised to the relative improvement over baseline value.
 
 ## License
 
