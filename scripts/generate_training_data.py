@@ -176,10 +176,10 @@ def generate_lrm_er_rewired_graphs(num_samples, num_nodes_list, density_list, re
 
 def main():
     # Parameters
-    num_samples = 1
+    num_samples = 3
     num_nodes_list = [20, 50, 100] 
     density_list = [0.15, 0.4] 
-    lrm_num_nodes_list = [50, 100]  # For LRM graphs
+    lrm_num_nodes_list = [20, 50, 100]  # For LRM graphs
     lrm_density_list = [0.15, 0.4]  # For LRM graphs
     rewiring_list = [0, 3]
     base_seed = 42  # For reproducibility

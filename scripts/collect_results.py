@@ -19,7 +19,7 @@ def extract_graph_info(filename):
     # Extract optimization method from the directory structure
     optimization_method = None
     for part in path_parts:
-        if part in ['annealing', 'annealing_no_centrality', 'grass', 'aco', 'pso', 'genetic', 'random']:
+        if part in ['annealing', 'annealing_no_centrality', 'grass', 'aco', 'pso', 'pso_centrality', 'genetic', 'random', 'qsa']:
             optimization_method = part
             break
     

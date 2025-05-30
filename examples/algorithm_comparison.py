@@ -8,6 +8,7 @@ Lateral Random Model (LRM) and applies multiple algorithms to find symmetries:
 - Particle Swarm Optimization (PSO)
 - Ant Colony Optimization (ACO)
 - GRASS (Graph Symmetry with Gradient Descent)
+- QSA (Quadratic Symmetry Approximator)
 
 The results are compared in terms of symmetry score, fixed points, and execution time.
 """
@@ -29,6 +30,8 @@ from src.annealing.sa_eigenvector_two_step import annealing  # noqa: E402
 from src.pso.pso_centrality import optimize_multiple_runs as optimize_pso  # noqa: E402
 from src.aco.aco import optimize_multiple_runs as optimize_aco  # noqa: E402
 from src.grass.opt import GRASS, multi_restart  # noqa: E402
+from src.qsa.opt import QSA  # noqa: E402
+from scipy.optimize import linear_sum_assignment  # noqa: E402
 from src.utils.visualization import (  # noqa: E402
     permutation_matrix_to_vector,
     visualize_multiple_symmetries,
@@ -264,6 +267,64 @@ def main():
     print(f"GRASS score: {score_grass:.6f}")
     print(f"Fixed points: {fixed_points_grass}")
     print(f"Time taken: {grass_time:.4f} seconds")
+
+    # 6. Quadratic Symmetry Approximator (QSA)
+    print("\n6. Running QSA...")
+    start_time = time.time()
+
+    # Initialize the QSA solver
+    qsa = QSA(
+        max_iter=N_ITERS,  # Maximum number of Frank-Wolfe iterations
+        tol=1e-8,         # Convergence tolerance
+        rng=42,           # Random seed for reproducibility
+        verbose=False     # Don't show progress bar
+    )
+    
+    # Set the penalty parameter c for fixed points
+    # Higher values encourage more fixed points
+    c = 10.0  # Penalty value for diagonal elements
+    
+    # Solve the approximate symmetry problem
+    result = qsa.solve(
+        A=A, 
+        c=c,
+        P0="random_doubly_stochastic"  # Initialization method
+    )
+    
+    # Extract the doubly stochastic matrix P
+    P_ds = result["P"]
+    
+    # Convert to a permutation matrix using the Hungarian algorithm
+    row_ind, col_ind = linear_sum_assignment(-P_ds)  # Negative for maximization
+    
+    # Create permutation matrix
+    P_qsa = np.zeros((n, n))
+    P_qsa[row_ind, col_ind] = 1
+    
+    qsa_time = time.time() - start_time
+    
+    # Calculate symmetry score
+    score_qsa = compute_symmetry_score(A, P_qsa)
+    
+    # Count fixed points
+    fixed_points_qsa = np.sum(np.diag(P_qsa))
+    
+    perm_qsa = permutation_matrix_to_vector(P_qsa)
+    
+    results.append(
+        {
+            "algorithm": "QSA",
+            "score": score_qsa,
+            "fixed_points": fixed_points_qsa,
+            "time": qsa_time,
+        }
+    )
+    permutations.append(perm_qsa)
+    titles.append(f"QSA (Score: {score_qsa:.6f})")
+    
+    print(f"QSA score: {score_qsa:.6f}")
+    print(f"Fixed points: {fixed_points_qsa}")
+    print(f"Time taken: {qsa_time:.4f} seconds")
 
     # Display summary
     print("\nSummary of results:")

@@ -43,6 +43,16 @@ def visualize_symmetry(A: np.ndarray,
         pos: Optional node positions dictionary. If None, spring_layout will be used
         figsize: Figure size tuple (width, height)
         seed: Random seed for layout generation if pos is None
+        
+    Note:
+        Node colors in the visualization:
+        - Red: Fixed points (nodes that map to themselves)
+        - Orange: Incorrectly swapped nodes (nodes involved in edge mappings that don't preserve the graph structure)
+        - Light green: Correctly swapped nodes (nodes involved only in valid edge mappings)
+        
+        Edge colors:
+        - Black: Preserved edges (edges that map to existing edges)
+        - Red: Non-preserved edges (edges that map to non-edges)
     """
     # Convert permutation matrix to vector if needed
     if isinstance(permutation, np.ndarray) and permutation.ndim == 2:
@@ -88,16 +98,46 @@ def visualize_symmetry(A: np.ndarray,
     # Compute permuted positions
     perm_pos = {i: pos[permutation[i]] for i in range(n)}
     
-    # Identify fixed points
-    fixed_points = [i for i, p in enumerate(permutation) if i == p]
+    # Prepare node colors: 
+    # - red for fixed points
+    # - orange for incorrectly swapped nodes (nodes involved in incorrect mappings)
+    # - lightgreen for correctly swapped nodes
     
-    # Prepare node colors: red for fixed points, lightgreen for others
-    node_colors = ['red' if i in fixed_points else 'lightgreen' for i in range(n)]
+    # First identify nodes that are part of incorrect edge mappings
+    incorrect_nodes = set()
+    for i in range(n):
+        for j in range(i+1, n):
+            if A[i, j] == 1:  # If edge exists in original graph
+                perm_i, perm_j = permutation[i], permutation[j]
+                if A[perm_i, perm_j] != 1:  # Edge not preserved
+                    incorrect_nodes.add(i)
+                    incorrect_nodes.add(j)
+    
+    # Now assign colors to nodes
+    node_colors = []
+    for i in range(n):
+        if i == permutation[i]:  # Fixed point
+            node_colors.append('red')
+        elif i in incorrect_nodes:  # Part of an incorrect mapping
+            node_colors.append('orange')
+        else:  # Correctly swapped
+            node_colors.append('lightgreen')
     
     # Draw permuted graph
     nx.draw(perm_G, perm_pos, with_labels=True, 
             node_color=node_colors, edge_color=edge_colors,
             node_size=500, font_weight='bold', font_size=12)
+    
+    # Add a legend for node colors
+    from matplotlib.lines import Line2D
+    legend_elements = [
+        Line2D([0], [0], marker='o', color='w', markerfacecolor='red', markersize=10, label='Fixed Points'),
+        Line2D([0], [0], marker='o', color='w', markerfacecolor='orange', markersize=10, label='Incorrectly Swapped'),
+        Line2D([0], [0], marker='o', color='w', markerfacecolor='lightgreen', markersize=10, label='Correctly Swapped'),
+        Line2D([0], [0], color='black', lw=2, label='Preserved Edge'),
+        Line2D([0], [0], color='red', lw=2, label='Non-preserved Edge')
+    ]
+    plt.legend(handles=legend_elements, loc='upper right', bbox_to_anchor=(1.35, 1))
     
     plt.title(f"{title}\nFixed points: {sum(i == p for i, p in enumerate(permutation))}")
     plt.tight_layout()
@@ -121,6 +161,16 @@ def visualize_multiple_symmetries(A: np.ndarray,
         
     Returns:
         The matplotlib figure object
+        
+    Note:
+        Node colors in the visualization:
+        - Red: Fixed points (nodes that map to themselves)
+        - Orange: Incorrectly swapped nodes (nodes involved in edge mappings that don't preserve the graph structure)
+        - Light green: Correctly swapped nodes (nodes involved only in valid edge mappings)
+        
+        Edge colors:
+        - Black: Preserved edges (edges that map to existing edges)
+        - Red: Non-preserved edges (edges that map to non-edges)
     """
     if len(permutations) != len(titles):
         raise ValueError("Number of permutations must match number of titles")
@@ -170,16 +220,47 @@ def visualize_multiple_symmetries(A: np.ndarray,
         # Compute permuted positions
         perm_pos = {j: pos[permutation[j]] for j in range(n)}
         
-        # Identify fixed points
-        fixed_points = [j for j, p in enumerate(permutation) if j == p]
+        # Prepare node colors: 
+        # - red for fixed points
+        # - orange for incorrectly swapped nodes (nodes involved in incorrect mappings)
+        # - lightgreen for correctly swapped nodes
         
-        # Prepare node colors: red for fixed points, lightgreen for others
-        node_colors = ['red' if j in fixed_points else 'lightgreen' for j in range(n)]
+        # First identify nodes that are part of incorrect edge mappings
+        incorrect_nodes = set()
+        for j in range(n):
+            for k in range(j+1, n):
+                if A[j, k] == 1:  # If edge exists in original graph
+                    perm_j, perm_k = permutation[j], permutation[k]
+                    if A[perm_j, perm_k] != 1:  # Edge not preserved
+                        incorrect_nodes.add(j)
+                        incorrect_nodes.add(k)
+        
+        # Now assign colors to nodes
+        node_colors = []
+        for j in range(n):
+            if j == permutation[j]:  # Fixed point
+                node_colors.append('red')
+            elif j in incorrect_nodes:  # Part of an incorrect mapping
+                node_colors.append('orange')
+            else:  # Correctly swapped
+                node_colors.append('lightgreen')
         
         # Draw permuted graph
         nx.draw(perm_G, perm_pos, with_labels=True, 
                 node_color=node_colors, edge_color=edge_colors,
                 node_size=500, font_weight='bold', font_size=12, ax=ax)
+        
+        # Add a legend for node colors if this is the last subplot
+        if i == len(permutations) - 1:
+            from matplotlib.lines import Line2D
+            legend_elements = [
+                Line2D([0], [0], marker='o', color='w', markerfacecolor='red', markersize=10, label='Fixed Points'),
+                Line2D([0], [0], marker='o', color='w', markerfacecolor='orange', markersize=10, label='Incorrectly Swapped'),
+                Line2D([0], [0], marker='o', color='w', markerfacecolor='lightgreen', markersize=10, label='Correctly Swapped'),
+                Line2D([0], [0], color='black', lw=2, label='Preserved Edge'),
+                Line2D([0], [0], color='red', lw=2, label='Non-preserved Edge')
+            ]
+            ax.legend(handles=legend_elements, loc='upper right', bbox_to_anchor=(1.35, 1))
         
         ax.set_title(f"{title}\nFixed points: {sum(j == p for j, p in enumerate(permutation))}")
     
