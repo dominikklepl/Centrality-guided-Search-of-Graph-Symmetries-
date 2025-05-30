@@ -19,11 +19,12 @@ pip install -r requirements.txt
 # Generate training data
 python scripts/generate_training_data.py
 
-# Run hyperparameter optimization for the kissing neural algorithm
-python scripts/hyperopt_kissing.py
-
-# Run search using genetic algorithms
-python run_GA.py
+# Run search using different optimisers
+python run_ga.py
+python run_qsa.py
+python run_grass.py
+python run_random.py
+# etc
 ```
 
 ## Evaluation
