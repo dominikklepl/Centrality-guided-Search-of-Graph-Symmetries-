@@ -26,33 +26,51 @@ from src.utils.experiment_utils import (  # noqa: E402
 # Import GRASS algorithm
 from src.grass.opt import GRASS, multi_restart  # noqa: E402
 
-# Load optimized hyperparameters
-HYPERPARAMS_PATH = os.path.join(PROJECT_ROOT, "hyperparameters/grass_hyperopt/best_params.pkl")
-with open(HYPERPARAMS_PATH, 'rb') as f:
-    BEST_PARAMS = pickle.load(f)
-    
-print(f"Loaded optimized hyperparameters: {BEST_PARAMS}")
+# Load optimized hyperparameters for different node sizes
+HYPERPARAMS_DIR = os.path.join(PROJECT_ROOT, "hyperparameters/grass_hyperopt")
+ALL_PARAMS_PATH = os.path.join(HYPERPARAMS_DIR, "all_best_params.pkl")
 
-# Define hyperparameter configuration
-M_PARAM = BEST_PARAMS.get("m_float", 10) if BEST_PARAMS.get("m_is_ratio", True) else int(BEST_PARAMS.get("m_int", 10))
-GAMMA = BEST_PARAMS.get("gamma", 0.1) if BEST_PARAMS.get("constrain_dstoch", True) else 0.0
-LAMBDA_L2 = BEST_PARAMS.get("lambda_l2", 0.01) if BEST_PARAMS.get("constrain_l2", True) else 0.0
-LAMBDA_ORTHO = BEST_PARAMS.get("lambda_ortho", 0.01) if BEST_PARAMS.get("constrain_ortho", True) else 0.0
-SCHEDULER_FACTOR = BEST_PARAMS.get("scheduler_factor", 0.1) if BEST_PARAMS.get("use_scheduler", True) else None
+try:
+    # Try to load the combined parameters file first
+    with open(ALL_PARAMS_PATH, 'rb') as f:
+        SIZE_SPECIFIC_PARAMS = pickle.load(f)
+    print(f"Loaded size-specific hyperparameters for node sizes: {list(SIZE_SPECIFIC_PARAMS.keys())}")
+except (FileNotFoundError, EOFError):
+    # If that fails, try to load individual files
+    SIZE_SPECIFIC_PARAMS = {}
+    for size in [20, 50, 100]:
+        try:
+            params_path = os.path.join(HYPERPARAMS_DIR, f"best_params_nodes{size}.pkl")
+            with open(params_path, 'rb') as f:
+                SIZE_SPECIFIC_PARAMS[size] = pickle.load(f)
+            print(f"Loaded hyperparameters for {size} nodes")
+        except (FileNotFoundError, EOFError):
+            print(f"Warning: Could not load hyperparameters for {size} nodes")
 
-# Create params dictionary for GRASS optimizer
-CONFIG = {
-    "m": M_PARAM,
-    "gamma": GAMMA,
-    "learning_rate": BEST_PARAMS.get("learning_rate", 0.01),
-    "fixed_point_penalty_weight": BEST_PARAMS.get("fixed_point_penalty_weight", 100.0),
-    "beta": BEST_PARAMS.get("beta", 0.1),
-    "eval_mode": BEST_PARAMS.get("eval_mode", "hungarian"),
-    "lambda_l2": LAMBDA_L2,
-    "lambda_ortho": LAMBDA_ORTHO,
-    "scheduler_factor": SCHEDULER_FACTOR,
-    "scheduler_patience": BEST_PARAMS.get("scheduler_patience", 10) if BEST_PARAMS.get("use_scheduler", True) else 100,
-}
+# If we couldn't load any size-specific parameters, fall back to the old method
+if not SIZE_SPECIFIC_PARAMS:
+    print("Warning: No size-specific parameters found, falling back to default parameters")
+    HYPERPARAMS_PATH = os.path.join(HYPERPARAMS_DIR, "best_params.pkl")
+    try:
+        with open(HYPERPARAMS_PATH, 'rb') as f:
+            DEFAULT_PARAMS = pickle.load(f)
+        SIZE_SPECIFIC_PARAMS = {20: DEFAULT_PARAMS, 50: DEFAULT_PARAMS, 100: DEFAULT_PARAMS}
+    except (FileNotFoundError, EOFError):
+        print("Warning: Could not load default parameters either, using hardcoded defaults")
+        DEFAULT_PARAMS = {}
+        SIZE_SPECIFIC_PARAMS = {20: DEFAULT_PARAMS, 50: DEFAULT_PARAMS, 100: DEFAULT_PARAMS}
+
+# Function to get the best hyperparameters for a given graph size
+def get_best_params_for_size(n_nodes):
+    """Select the appropriate hyperparameters for a graph with n_nodes."""
+    if n_nodes <= 35:
+        return SIZE_SPECIFIC_PARAMS.get(20, {})
+    elif n_nodes <= 75:
+        return SIZE_SPECIFIC_PARAMS.get(50, {})
+    else:
+        return SIZE_SPECIFIC_PARAMS.get(100, {})
+
+# We'll configure the parameters for each graph individually in the process_graph function
 
 def process_graph(graph_file, graph_idx, steps, num_restarts=3, seed=42):
     """Process a single graph using GRASS."""
@@ -64,19 +82,47 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=3, seed=42):
             graphs = pickle.load(f)
             A = graphs[graph_idx]
         
+        # Get graph size to determine which hyperparameters to use
+        n_nodes = A.shape[0]
+        params = get_best_params_for_size(n_nodes)
+        
+        print(f"  Using hyperparameters optimized for graph size {n_nodes} nodes")
+        
+        # Extract parameter values
+        m_param = params.get("m_float", 10) if params.get("m_is_ratio", True) else int(params.get("m_int", 10))
+        gamma = params.get("gamma", 0.1) if params.get("constrain_dstoch", True) else 0.0
+        lambda_l2 = params.get("lambda_l2", 0.01) if params.get("constrain_l2", True) else 0.0
+        lambda_ortho = params.get("lambda_ortho", 0.01) if params.get("constrain_ortho", True) else 0.0
+        scheduler_factor = params.get("scheduler_factor", 0.1) if params.get("use_scheduler", True) else None
+        
+        # Create configuration for this specific graph
+        config = {
+            "m": m_param,
+            "gamma": gamma,
+            "learning_rate": params.get("learning_rate", 0.01),
+            "fixed_point_penalty_weight": params.get("fixed_point_penalty_weight", 100.0),
+            "beta": params.get("beta", 0.1),
+            "eval_mode": params.get("eval_mode", "hungarian"),
+            "lambda_l2": lambda_l2,
+            "lambda_ortho": lambda_ortho,
+            "scheduler_factor": scheduler_factor,
+            "scheduler_patience": params.get("scheduler_patience", 10) if params.get("use_scheduler", True) else 100,
+        }
+        
         # Extract info from filename
         graph_type = os.path.basename(os.path.dirname(graph_file))
         
         # Run GRASS algorithm
         total_start_time = time.time()
         
-        # Initialize GRASS optimizer with optimal hyperparameters
+        # Initialize GRASS optimizer with size-specific hyperparameters
         optimizer = GRASS(
-        A=A,
-        use_GPU=False,
-        max_iter=30000,
-        early_stopping_patience=50,
-        **CONFIG)
+            A=A,
+            use_GPU=False,
+            max_iter=30000,
+            early_stopping_patience=50,
+            **config
+        )
         
         # Run optimization with multiple restarts for better results
         permutation, value, _ = multi_restart(
@@ -120,8 +166,6 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=3, seed=42):
 
 def main():
     """Process all test graphs with GRASS algorithm."""
-    global M_PARAM, GAMMA, LAMBDA_L2, LAMBDA_ORTHO, SCHEDULER_FACTOR
-    
     parser = argparse.ArgumentParser(description="Run GRASS algorithm on test graphs")
     parser.add_argument("--steps", type=int, default=30000, help="Maximum number of iterations (default: 30000)")
     parser.add_argument("--graph-type", type=str, help="Only process specific graph type (BA, ER, LRM_ER_rewired)")
@@ -131,13 +175,9 @@ def main():
     parser.add_argument("--all", action="store_true", help="Process all files in data/test directory")
     parser.add_argument("--restarts", type=int, default=5, help="Number of random restarts (default: 5)")
     args = parser.parse_args()
-        
-    print(f"Using hyperparameters: m={M_PARAM or 'ratio-based'}, gamma={GAMMA}, "
-          f"learning_rate={BEST_PARAMS['learning_rate']}, "
-          f"fixed_point_penalty={BEST_PARAMS['fixed_point_penalty_weight']}, "
-          f"beta={BEST_PARAMS['beta']}, lambda_ortho={LAMBDA_ORTHO}, "
-          f"lambda_l2={LAMBDA_L2}, eval_mode={BEST_PARAMS['eval_mode']}, "
-          f"scheduler_factor={SCHEDULER_FACTOR}")
+    
+    print("Using size-specific hyperparameters from: " + HYPERPARAMS_DIR)
+    print(f"Available node sizes: {list(SIZE_SPECIFIC_PARAMS.keys())}")
     
     # If no arguments are provided or --all is specified, process all files
     if args.all:

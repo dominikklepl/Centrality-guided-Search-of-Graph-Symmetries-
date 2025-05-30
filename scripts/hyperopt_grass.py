@@ -14,14 +14,16 @@ sys.path.append(PROJECT_ROOT)
 from src.grass.opt import GRASS, multi_restart  # noqa: E402
 
 # Number of trials to run
-N_TRIALS = 500
+N_TRIALS = 200
 SEED = 42
 
-def get_all_files(dir="data/training/", specific_type=None):
+def get_all_files(dir="data/training/", specific_type=None, node_size=None):
     """Get all pickle files from the test directory.
 
     Args:
+        dir: Directory to search for data files
         specific_type: Optional string to filter only specific graph types (BA, ER, LRM_ER_rewired)
+        node_size: Optional integer to filter only graphs with a specific node size (20, 50, 100)
     """
     test_dir = os.path.join(PROJECT_ROOT, dir)
 
@@ -48,6 +50,12 @@ def get_all_files(dir="data/training/", specific_type=None):
         ]
 
         for pickle_file in pickles:
+            # Filter by node size if specified
+            if node_size is not None:
+                size_str = f"nNodes{node_size}"
+                if size_str not in pickle_file:
+                    continue
+            
             all_files.append(os.path.join(subdir_path, pickle_file))
 
     return all_files
@@ -69,7 +77,7 @@ def run_one_graph(A, optimiser):
         return S_value
 
 
-def objective(trial):
+def objective(trial, node_size=None):
     params = {
         "m_is_ratio": trial.suggest_categorical("m_is_ratio", [True, False]),
         "constrain_dstoch": trial.suggest_categorical(  # penalty for deviating from double stochasticit matrix
@@ -126,7 +134,12 @@ def objective(trial):
         max_iter=30000
     )
 
-    files = get_all_files(dir="data/training/")
+    files = get_all_files(dir="data/training/", node_size=node_size)
+    
+    # Log the number of files being used for this optimization
+    mlflow.log_metric("num_files", len(files))
+    if node_size:
+        mlflow.log_param("node_size", node_size)
 
     res = []
     for f in files:
@@ -157,94 +170,133 @@ if __name__ == "__main__":
     experiment_name = "grass_optimization"
     mlflow.set_experiment(experiment_name)
 
-    # Create MLflow callback for Optuna
-    mlflow_callback = MLflowCallback(
-        tracking_uri=mlflow.get_tracking_uri(),
-        metric_name="mean_s_value",
-        create_experiment=False,
-        mlflow_kwargs={"nested": True},
-    )
-
-    # Create a study object and optimize the objective function
-    pruner = optuna.pruners.HyperbandPruner()
-    study = optuna.create_study(
-        study_name=experiment_name,
-        direction="minimize",
-        load_if_exists=True,
-        sampler=optuna.samplers.TPESampler(seed=SEED),
-        pruner=pruner,
-    )
-
-    # Run the optimization with MLflow callback and progress bar
-    print(f"Starting optimization with {N_TRIALS} trials...")
-    study.optimize(
-        objective,
-        n_trials=N_TRIALS,
-        callbacks=[mlflow_callback],
-        show_progress_bar=True,
-    )
-
-    # Print the best parameters
-    print("Best trial:")
-    best_trial = study.best_trial
-    print(f"  Value: {best_trial.value}")
-    print("  Params: ")
-    for key, value in best_trial.params.items():
-        print(f"    {key}: {value}")
-
     # Create output directory if it doesn't exist
-    output_dir = os.path.join(PROJECT_ROOT, "hyperparameters", "grass_hyperopt_large")
+    output_dir = os.path.join(PROJECT_ROOT, "hyperparameters", "grass_hyperopt")
     os.makedirs(output_dir, exist_ok=True)
-
-    # Save the best parameters to a file in the output directory
-    best_params = study.best_params
-    best_params_path = os.path.join(output_dir, "best_params.pkl")
-    with open(best_params_path, "wb") as f:
-        pickle.dump(best_params, f)
-    print(f"Best parameters saved to '{best_params_path}'")
-    mlflow.end_run()
-
-    # Start a new MLflow run to log the best model
-    with mlflow.start_run(run_name="best_model"):
-        # Log best parameters
-        for key, value in best_params.items():
-            mlflow.log_param(key, value)
-
-        # Log best value as metric
-        mlflow.log_metric("best_mean_s_value", best_trial.value)
-
-        # Save best parameters as artifact
-        mlflow.log_artifact(best_params_path)
-
-        # Optional: Generate visualizations
-        from optuna.visualization import (
-            plot_optimization_history,
-            plot_param_importances,
+    
+    # Node sizes to run separate optimizations for
+    node_sizes = [20, 50, 100]
+    
+    # Dictionary to store best parameters for each node size
+    all_best_params = {}
+    
+    for node_size in node_sizes:
+        print(f"==== Starting optimization for node size {node_size} ====")
+        
+        # Create MLflow callback for Optuna
+        mlflow_callback = MLflowCallback(
+            tracking_uri=mlflow.get_tracking_uri(),
+            metric_name="mean_s_value",
+            create_experiment=False,
+            mlflow_kwargs={"nested": True},
         )
 
-        # Plot optimization history
-        fig = plot_optimization_history(study)
-        fig_path = os.path.join(output_dir, "optimization_history.png")
-        fig.write_image(fig_path)
-        mlflow.log_artifact(fig_path)
+        # Create a study object and optimize the objective function
+        pruner = optuna.pruners.HyperbandPruner()
+        study = optuna.create_study(
+            study_name=f"{experiment_name}_nodes{node_size}",
+            direction="minimize",
+            load_if_exists=True,
+            sampler=optuna.samplers.TPESampler(seed=SEED),
+            pruner=pruner,
+        )
 
-        # Plot parameter importances
-        fig = plot_param_importances(study)
-        fig_path = os.path.join(output_dir, "param_importances.png")
-        fig.write_image(fig_path)
-        mlflow.log_artifact(fig_path)
+        # Create a function that passes the node_size to the objective
+        def objective_with_size(trial):
+            return objective(trial, node_size=node_size)
 
-        print("Visualization plots saved.")
+        # Run the optimization with MLflow callback and progress bar
+        print(f"Starting optimization with {N_TRIALS} trials for node size {node_size}...")
+        study.optimize(
+            objective_with_size,
+            n_trials=N_TRIALS,
+            callbacks=[mlflow_callback],
+            show_progress_bar=True,
+        )
+
+        # Print the best parameters
+        print(f"Best trial for node size {node_size}:")
+        best_trial = study.best_trial
+        print(f"  Value: {best_trial.value}")
+        print("  Params: ")
+        for key, value in best_trial.params.items():
+            print(f"    {key}: {value}")
+
+        # Save the best parameters to a file in the output directory
+        best_params = study.best_params
+        all_best_params[node_size] = best_params
+        best_params_path = os.path.join(output_dir, f"best_params_nodes{node_size}.pkl")
+        with open(best_params_path, "wb") as f:
+            pickle.dump(best_params, f)
+        print(f"Best parameters saved to '{best_params_path}'")
         
+        # Save all best parameters (including ones from previous iterations)
+        all_params_path = os.path.join(output_dir, "all_best_params.pkl")
+        with open(all_params_path, "wb") as f:
+            pickle.dump(all_best_params, f)
         
-        # simple README for the output directory
-        readme_path = os.path.join(output_dir, "README.md")
-        with open(readme_path, "w") as f:
-            f.write("# GRASS Hyperparameter Optimization Results\n\n")
-            f.write(f"Best trial value: {best_trial.value}\n\n")
-            f.write("## Best Parameters:\n\n")
-            for key, value in best_trial.params.items():
+        # End the current MLflow run
+        mlflow.end_run()
+
+        # Start a new MLflow run to log the best model for this node size
+        with mlflow.start_run(run_name=f"best_model_nodes{node_size}"):
+            # Log node size and best parameters
+            mlflow.log_param("node_size", node_size)
+            for key, value in best_params.items():
+                mlflow.log_param(key, value)
+
+            # Log best value as metric
+            mlflow.log_metric("best_mean_s_value", best_trial.value)
+
+            # Save best parameters as artifact
+            mlflow.log_artifact(best_params_path)
+
+            # Optional: Generate visualizations
+            from optuna.visualization import (
+                plot_optimization_history,
+                plot_param_importances,
+            )
+
+            # Plot optimization history
+            fig = plot_optimization_history(study)
+            fig_path = os.path.join(output_dir, f"optimization_history_nodes{node_size}.png")
+            fig.write_image(fig_path)
+            mlflow.log_artifact(fig_path)
+
+            # Plot parameter importances
+            fig = plot_param_importances(study)
+            fig_path = os.path.join(output_dir, f"param_importances_nodes{node_size}.png")
+            fig.write_image(fig_path)
+            mlflow.log_artifact(fig_path)
+
+            print(f"Visualization plots saved for node size {node_size}.")
+            
+            # simple README for this node size
+            readme_path = os.path.join(output_dir, f"README_nodes{node_size}.md")
+            with open(readme_path, "w") as f:
+                f.write(f"# GRASS Hyperparameter Optimization Results for {node_size} Nodes\n\n")
+                f.write(f"Best trial value: {best_trial.value}\n\n")
+                f.write("## Best Parameters:\n\n")
+                for key, value in best_trial.params.items():
+                    f.write(f"- {key}: {value}\n")
+                f.write("\n\nUse these parameters in the `multi_restarts()` function in `src/grass/opt.py`\n")
+            
+            mlflow.log_artifact(readme_path)
+    
+    # Create a comprehensive README with all node sizes
+    readme_path = os.path.join(output_dir, "README.md")
+    with open(readme_path, "w") as f:
+        f.write("# GRASS Hyperparameter Optimization Results\n\n")
+        f.write("This directory contains optimization results for GRASS algorithm with different graph sizes.\n\n")
+        
+        for node_size in node_sizes:
+            f.write(f"## Node Size: {node_size}\n\n")
+            best_trial = all_best_params[node_size]
+            f.write("### Best Parameters:\n\n")
+            for key, value in best_trial.items():
                 f.write(f"- {key}: {value}\n")
-            f.write("\n\nUse these parameters in the `multi_restarts()` function in `src/grass/opt.py`\n")
+            f.write("\n")
         
-        mlflow.log_artifact(readme_path)
+        f.write("\nUse these parameters in the `multi_restarts()` function in `src/grass/opt.py`\n")
+    
+    print("Complete optimization process finished!")
