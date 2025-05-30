@@ -149,11 +149,10 @@ def objective(trial, node_size=None):
             S_value = run_one_graph(A, optimiser)
             res.append(S_value)
             # Pruning: report intermediate value and check if trial should be pruned
-            if len(res) % 6 == 0:
-                intermediate_value = np.mean(res)
-                trial.report(intermediate_value, len(res))
-                if trial.should_prune():
-                    raise optuna.TrialPruned()
+            intermediate_value = np.mean(res)
+            trial.report(intermediate_value, len(res))
+            if trial.should_prune():
+                raise optuna.TrialPruned()
 
     # Return the average S_value across all graphs
     mean_s_value = np.mean(res)

@@ -1,0 +1,185 @@
+---
+title: "Graph Symmetry Optimization Analysis"
+output:
+  html_document:
+    theme: default
+    toc: true
+    toc_float: true
+---
+
+```{r setup, include=FALSE}
+library(tidyverse)
+library(ggpubr)
+library(ggthemes)
+theme_set(theme_tufte(base_size = 14)+
+            theme(axis.line = element_line(),
+                  plot.title = element_text(hjust = 0.5),
+                  plot.background = element_rect(fill = "white"),
+                  strip.text = element_text(face = "bold"),
+                  axis.title = element_text(face = "bold"),
+                  axis.text = element_text(colour = "black"),
+                  legend.position = "top",
+                  legend.title = element_text(face = "bold"),
+                  panel.spacing = unit(1, "lines")))
+
+setwd("~/Documents/Work/Finding Graph Symmetries")
+```
+
+```{r load-data}
+method_name_mapping <- c(
+    "grass" = "GRASS",
+    "annealing" = "SA-CG",
+    "annealing_no_centrality" = "SA",
+    "random" = "Random",
+    "aco" = "ACO",
+    "pso" = "PSO",
+    "qsa" = "QSA",
+    "genetic" = "GA",
+    "pso_centrality" = "PSO-CG",
+    "aco_centrality" = "ACO-CG"
+)
+
+get_nice_method_name <- function(method) {
+  method_name_mapping[method]
+}
+
+results <- read.csv("results/combined_results.csv") %>%
+  select( -Solution_Time, -Time_Per_Iteration, -Iterations, -source_file) %>%
+  mutate(optimization_method = get_nice_method_name(optimization_method),
+         optimization_method = fct_relevel(optimization_method, "Random", "SA", "SA-CG", "QSA", "GRASS", "PSO", "PSO-CG"),
+         size_density = paste0(size, " nodes, density ", density)) %>%
+  rename(method = optimization_method,
+         S = Value,
+         FPs = Fixed_Points,
+         type = graph_type)
+
+#remove PSO and PSO-CG
+results <- results %>%
+  filter(method %in% c("Random", "SA", "SA-CG", "QSA", "GRASS"))
+
+```
+
+### Normalise the S value and penalise fixed points
+```{r}
+S_max <- 0.5
+S_max <- max(results$S)
+
+# Define a function to compute the combined score
+compute_symmetry_score <- function(S_value, fixed_points, n, S_max) {
+  S_term <- 1 - (S_value / S_max)
+  FP_term <- 1 - (fixed_points / n)
+  return(S_term * FP_term)
+}
+
+compute_symmetry_score <- function(S_value, fixed_points, n, S_max = 0.5) {
+  S_term <- 1 - (S_value / S_max)
+  FP_term <- 1 - (fixed_points / n)
+  combined_score <- S_term * FP_term
+  return(1 - combined_score)  # Invert so lower is better
+}
+
+# Apply to your results dataframe
+results <- results %>%
+  group_by(type, size, density, Graph_Index) %>%
+  mutate(
+    size = as.numeric(size),
+    Score = compute_symmetry_score(S_value = S,
+                                            fixed_points = FPs,
+                                            n = size,
+                                            S_max = max(S))
+  ) %>%
+  ungroup() %>%
+  select(-Graph_Index) %>%
+  filter(method != "Random")
+```
+
+And visualise it how it behaves with respect to original S_value and fixed points
+```{r}
+ggscatter(results, "S", "Score", color="FPs")+
+  scale_color_viridis_c()+
+  theme_get()
+```
+
+Compute statistical comparisons of methods
+```{r}
+library(rstatix)
+stats <- results %>%
+  group_by(type, size, density, rewired) %>%
+  rstatix::wilcox_test(Score ~ method) %>%
+  adjust_pvalue(method = "fdr")
+```
+
+
+
+
+### Erdos Renyi Graphs
+```{r}
+fig1 = results %>%
+  filter(type == "ER") %>%
+  ggboxplot(x = "density", y = "Score", fill = "method")+
+  facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
+  scale_fill_tableau()+
+  theme_get()+
+  labs(title = "Erdos-Renyi Graphs", x = "Density", fill=NULL)+
+  theme(legend.position = "top")
+fig1
+
+ggsave("figures/comparison_ER.png", fig1, width = 7, height = 5)
+```
+
+### Barabasi-Albert Graphs
+```{r}
+fig2 = results %>%
+  filter(type == "BA") %>%
+  ggboxplot(x = "density", y = "Score", fill = "method")+
+  facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
+  scale_fill_tableau()+
+  theme_get()+
+  labs(title = "Barabasi-Albert Graphs", x = "Density", fill=NULL)+
+  theme(legend.position = "top")
+fig2
+
+ggsave("figures/comparison_BA.png", fig2, width = 7, height = 5)
+```
+
+### LRM and LRM-rewired
+```{r}
+fig3 = results %>%
+  filter(type == "LRM_ER_rewired") %>%
+  ggboxplot(x = "rewired", y = "Score", fill = "method")+
+  facet_grid(density~size, axes="all", scales="free", labeller = label_both)+
+  scale_fill_tableau()+
+  theme_get()+
+  labs(title = "LRM Graphs", x = "Rewiring", fill=NULL)+
+  theme(legend.position = "top")
+fig3
+
+ggsave("figures/comparison_LRM.png", fig3, width = 7, height = 7, dpi = 300)
+```
+### Execution Time
+```{r}
+fig4 <- results %>%
+  ggboxplot(x = "method", y = "Total_Time", fill = "method") +
+  facet_grid(size~density, labeller = label_both, scales = "free_y", axes="all") +
+  scale_y_continuous(trans = 'log10') +
+  scale_fill_tableau()+
+  annotation_logticks(sides = "l") +
+  labs(
+    x = NULL,
+    y = "Execution Time (log(s))",
+    fill = NULL
+  ) +
+  theme_get()+
+  theme(
+    strip.text = element_text(face = "bold"),
+    axis.title = element_text(face = "bold"),
+    axis.text = element_text(colour = "black"),
+    legend.position = "none",
+    legend.title = element_text(face = "bold"),
+    panel.spacing = unit(1, "lines")
+  )
+fig4
+
+ggsave("figures/execution_times.png", fig4, width = 7, height = 6, dpi = 300)
+```
+
