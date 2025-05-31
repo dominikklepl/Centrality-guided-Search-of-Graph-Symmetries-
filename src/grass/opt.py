@@ -69,7 +69,7 @@ class GRASS(torch.nn.Module):
     def init_with_adjacency(self, A: np.ndarray) -> None:
         """Initialize parameters and optimizer with the given adjacency matrix."""
         self.A_orig = A.copy()
-        self.A = torch.tensor(A, dtype=torch.float32)
+        self.A = torch.tensor(A, dtype=torch.float32, device=self.device)
         self.n = A.shape[0]
 
         # if m is float, then convert to int as a ratio of n

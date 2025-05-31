@@ -30,9 +30,12 @@ from src.qsa.opt import QSA  # noqa: E402
 # List of initialization methods to try
 INIT_METHODS = ["barycenter", "random_permutation", "random_doubly_stochastic"]
 
-def process_graph(graph_file, graph_idx, steps, seed=42):
-    """Process a single graph using QSA with different initialization methods."""
-    print(f"Processing {graph_file}, graph index {graph_idx}")
+def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
+    """Process a single graph using QSA with different initialization methods.
+    
+    For each initialization method, we run the algorithm multiple times to get more robust results.
+    """
+    print(f"Processing {graph_file}, graph index {graph_idx} with {num_restarts} restarts for each init method")
     
     try:
         # Load graph
@@ -50,88 +53,206 @@ def process_graph(graph_file, graph_idx, steps, seed=42):
         # Set the penalty parameter c for fixed points
         c = 10.0  # Penalty value for diagonal elements
         
-        best_score = float('inf')
-        best_perm_vector = None
-        best_init_method = None
-        best_time = 0
+        # For each initialization method, run multiple times
+        all_scores = {}  # Dictionary: init_method -> list of scores
+        all_perms = {}   # Dictionary: init_method -> list of permutations
+        all_fixed_points = {}  # Dictionary: init_method -> list of fixed points counts
+        all_times = {}   # Dictionary: init_method -> list of run times
         
-        # Try each initialization method
         for init_method in INIT_METHODS:
-            method_start_time = time.time()
+            all_scores[init_method] = []
+            all_perms[init_method] = []
+            all_fixed_points[init_method] = []
+            all_times[init_method] = []
             
-            # Initialize the QSA solver
-            qsa = QSA(
-                max_iter=steps,  # Maximum number of Frank-Wolfe iterations
-                tol=1e-8,        # Convergence tolerance
-                rng=seed,        # Random seed for reproducibility
-                verbose=False    # Don't show progress bar
-            )
+            print(f"  Initialization method: {init_method}")
             
-            # Solve the approximate symmetry problem
-            result = qsa.solve(
-                A=A, 
-                c=c,
-                P0=init_method
-            )
+            for run_idx in range(num_restarts):
+                run_seed = seed + run_idx  # Different seed for each run
+                
+                method_start_time = time.time()
+                
+                # Initialize the QSA solver
+                qsa = QSA(
+                    max_iter=steps,  # Maximum number of Frank-Wolfe iterations
+                    tol=1e-8,        # Convergence tolerance
+                    rng=run_seed,    # Random seed for reproducibility
+                    verbose=False    # Don't show progress bar
+                )
+                
+                # Solve the approximate symmetry problem
+                result = qsa.solve(
+                    A=A, 
+                    c=c,
+                    P0=init_method
+                )
+                
+                # Extract the doubly stochastic matrix P
+                P_ds = result["P"]
+                
+                # Convert to a permutation matrix using the Hungarian algorithm
+                row_ind, col_ind = linear_sum_assignment(-P_ds)  # Negative for maximization
+                
+                # Create permutation matrix
+                P = np.zeros((n, n))
+                P[row_ind, col_ind] = 1
+                
+                # Convert permutation matrix to permutation vector
+                perm_vector = col_ind  # The column indices give the permutation
+                
+                # Calculate symmetry score
+                PAP = P @ A @ P.T
+                symmetry_score = np.linalg.norm(A - PAP, ord="fro") ** 2 / (n * (n - 1))
+                
+                method_time = time.time() - method_start_time
+                
+                # Count fixed points
+                num_fixed_points = sum(i == p for i, p in enumerate(perm_vector))
+                
+                # Store results
+                all_scores[init_method].append(symmetry_score)
+                all_perms[init_method].append(perm_vector)
+                all_fixed_points[init_method].append(num_fixed_points)
+                all_times[init_method].append(method_time)
+                
+                print(f"    Run {run_idx+1}/{num_restarts}: score={symmetry_score:.6f}, fixed_points={num_fixed_points}, time={method_time:.2f}s")
+        
+        # Find the best initialization method based on the average score
+        best_avg_score = float('inf')
+        
+        for method in INIT_METHODS:
+            avg_score = np.mean(all_scores[method])
+            min_score = min(all_scores[method])
+            max_score = max(all_scores[method])
+            min_idx = np.argmin(all_scores[method])
+            max_idx = np.argmax(all_scores[method])
+            avg_fixed = np.mean(all_fixed_points[method])
+            avg_time = np.mean(all_times[method])
             
-            # Extract the doubly stochastic matrix P
-            P_ds = result["P"]
+            print(f"  {method} summary:")
+            print(f"    Min score: {min_score:.6f} with {all_fixed_points[method][min_idx]} fixed points")
+            print(f"    Avg score: {avg_score:.6f} with {avg_fixed:.1f} fixed points (avg)")
+            print(f"    Max score: {max_score:.6f} with {all_fixed_points[method][max_idx]} fixed points")
+            print(f"    Avg time: {avg_time:.2f}s")
             
-            # Convert to a permutation matrix using the Hungarian algorithm
-            row_ind, col_ind = linear_sum_assignment(-P_ds)  # Negative for maximization
-            
-            # Create permutation matrix
-            P = np.zeros((n, n))
-            P[row_ind, col_ind] = 1
-            
-            # Convert permutation matrix to permutation vector
-            perm_vector = col_ind  # The column indices give the permutation
-            
-            # Calculate symmetry score
-            PAP = P @ A @ P.T
-            symmetry_score = np.linalg.norm(A - PAP, ord="fro") ** 2 / (n * (n - 1))
-            
-            method_time = time.time() - method_start_time
-            
-            # Count fixed points
-            num_fixed_points = sum(i == p for i, p in enumerate(perm_vector))
-            
-            print(f"  {init_method}: score={symmetry_score:.6f}, fixed_points={num_fixed_points}, time={method_time:.2f}s")
-            
-            # Keep track of the best solution
-            if symmetry_score < best_score:
-                best_score = symmetry_score
-                best_perm_vector = perm_vector
-                best_init_method = init_method
-                best_time = method_time
+            if avg_score < best_avg_score:
+                best_avg_score = avg_score
+                # best_method = method
+        
+        # Find the overall best permutation
+        overall_best_score = float('inf')
+        overall_best_perm = None
+        overall_best_method = None
+        overall_min_fixed_points = 0
+        
+        for method in INIT_METHODS:
+            min_idx = np.argmin(all_scores[method])
+            if all_scores[method][min_idx] < overall_best_score:
+                overall_best_score = all_scores[method][min_idx]
+                overall_best_perm = all_perms[method][min_idx]
+                overall_best_method = method
+                overall_min_fixed_points = all_fixed_points[method][min_idx]
         
         solution_time = time.time() - total_start_time
         
-        # Count fixed points in the best solution
-        num_fixed_points = sum(i == p for i, p in enumerate(best_perm_vector))
+        print(f"  Overall best solution for graph {graph_idx} using {overall_best_method}: "
+              f"score={overall_best_score:.6f}, fixed_points={overall_min_fixed_points}, "
+              f"total_time={solution_time:.2f}s")
         
-        print(f"  Best solution for graph {graph_idx} using {best_init_method}: "
-              f"score={best_score:.6f}, fixed_points={num_fixed_points}, "
-              f"method_time={best_time:.2f}s, total_time={solution_time:.2f}s")
+        # Gather all scores and fixed points across all methods
+        all_method_scores = []
+        all_method_fixed_points = []
+        
+        for method in INIT_METHODS:
+            all_method_scores.extend(all_scores[method])
+            all_method_fixed_points.extend(all_fixed_points[method])
+        
+        # Calculate overall min, median, max values
+        overall_min_score = min(all_method_scores)
+        overall_median_score = np.median(all_method_scores)
+        overall_max_score = max(all_method_scores)
+        
+        # Find the exact median value index
+        median_score_idx = np.argsort(all_method_scores)[len(all_method_scores) // 2]
+        
+        # Fixed points corresponding to min, median, max scores
+        min_score_idx = np.argmin(all_method_scores)
+        max_score_idx = np.argmax(all_method_scores)
+        min_score_fixed_points = all_method_fixed_points[min_score_idx]
+        median_score_fixed_points = all_method_fixed_points[median_score_idx]
+        max_score_fixed_points = all_method_fixed_points[max_score_idx]
+        
+        print(f"  Summary for graph {graph_idx}:")
+        print(f"    Min score: {overall_min_score:.4f} with {min_score_fixed_points} fixed points")
+        print(f"    Median score: {overall_median_score:.4f} with {median_score_fixed_points} fixed points")
+        print(f"    Max score: {overall_max_score:.4f} with {max_score_fixed_points} fixed points")
+        print(f"    Total time: {solution_time:.2f}s")
         
         # Get output paths and save permutation
         _, _, _, pickle_base_name = get_permutation_output_paths(graph_file, graph_idx, graph_type, "qsa")
-        csv_file = save_permutation_result(best_perm_vector, graph_file, graph_idx, graph_type, "qsa")
         
-        print(f"  Saved permutation to {csv_file}")
+        # Collect all permutations and scores across all methods for saving
+        all_permutations = []
+        all_values = []
+        all_fixed_points_list = []
+        
+        for method in INIT_METHODS:
+            all_permutations.extend(all_perms[method])
+            all_values.extend(all_scores[method])
+            all_fixed_points_list.extend(all_fixed_points[method])
+        
+        # Save all permutations to the same CSV file
+        csv_file = save_permutation_result(
+            overall_best_perm, 
+            graph_file, 
+            graph_idx, 
+            graph_type, 
+            "qsa",
+            all_permutations=all_permutations,
+            all_values=all_values,
+            all_fixed_points=all_fixed_points_list
+        )
+        
+        print(f"  Saved all {len(all_permutations)} permutations to {csv_file}")
+        
+        # Create a list of all permutations to return
+        all_perms_list = []
+        run_idx = 0
+        
+        for method in INIT_METHODS:
+            for i in range(len(all_perms[method])):
+                perm_dict = {
+                    'permutation': all_perms[method][i],
+                    'value': all_scores[method][i],
+                    'fixed_points': all_fixed_points[method][i],
+                    'run': run_idx,
+                    'init_method': method
+                }
+                all_perms_list.append(perm_dict)
+                run_idx += 1
         
         return {
             'file': graph_file,
             'index': graph_idx,
-            'permutation': best_perm_vector,
-            'time': best_time,
+            'permutation': overall_best_perm,
+            'time': np.mean([np.mean(all_times[m]) for m in INIT_METHODS]),  # Average time per run
             'total_time': solution_time,
-            'value': best_score,
+            'value': overall_best_score,
             'graph_type': graph_type,
             'base_name': pickle_base_name,
             'n_iter': steps,
-            'fixed_points': num_fixed_points,
-            'init_method': best_init_method
+            'fixed_points': overall_min_fixed_points,
+            'init_method': overall_best_method,
+            'min_value': overall_min_score,
+            'median_value': overall_median_score,
+            'max_value': overall_max_score,
+            'min_value_fixed_points': min_score_fixed_points,
+            'median_value_fixed_points': median_score_fixed_points,
+            'max_value_fixed_points': max_score_fixed_points,
+            'all_permutations': all_perms_list,  # Store all permutations and their metrics
+            'num_restarts': num_restarts,
+            'restarts': num_restarts,  # Total number of restarts across all methods
+            'num_init_methods': len(INIT_METHODS),
         }
     
     except Exception as e:
@@ -144,7 +265,8 @@ def main():
     
     parser = argparse.ArgumentParser(description="Run QSA algorithm on test graphs")
     parser.add_argument("--steps", type=int, default=30000, help="Maximum number of iterations (default: 30000)")
-    parser.add_argument("--graph-type", type=str, help="Only process specific graph type (BA, ER, LRM_ER_rewired)")
+    parser.add_argument("--restarts", type=int, default=5, help="Number of times to run each initialization method (default: 5)")
+    parser.add_argument("--graph-type", type=str, default="BA", help="Only process specific graph type (BA, ER, LRM_ER_rewired) (default: BA)")
     parser.add_argument("--file", type=str, help="Only process specific file (full path)")
     parser.add_argument("--index", type=int, help="Only process specific graph index")
     parser.add_argument("--parallel", action="store_true", help="Enable parallel processing")
@@ -153,7 +275,7 @@ def main():
     
     print("Running QSA (Quadratic Symmetry Approximator) on test graphs")
     print(f"Testing {len(INIT_METHODS)} initialization methods: {', '.join(INIT_METHODS)}")
-    print(f"Using fixed point penalty c=10.0 and max_iter={args.steps}")
+    print(f"Using fixed point penalty c=10.0 and max_iter={args.steps} with {args.restarts} restarts per method")
     
     # If no arguments are provided or --all is specified, process all files
     if args.all:
@@ -214,7 +336,7 @@ def main():
     
     if use_parallel and len(all_tasks) > 1:
         with multiprocessing.Pool(processes=num_cpus) as pool:
-            process_args = [(file, idx, args.steps, 42 + idx) for file, idx in all_tasks]
+            process_args = [(file, idx, args.steps, args.restarts, 42 + idx) for file, idx in all_tasks]
             
             # Create a progress bar for parallel processing
             with tqdm(total=len(all_tasks), desc="Processing graphs", unit="graph") as pbar:
@@ -228,7 +350,7 @@ def main():
     else:
         # Create a progress bar for sequential processing
         for file, idx in tqdm(all_tasks, desc="Processing graphs", unit="graph"):
-            result = process_graph(file, idx, args.steps, 42 + idx)
+            result = process_graph(file, idx, args.steps, args.restarts, 42 + idx)
             if result:
                 results.append(result)
                 if result['file'] not in file_results:

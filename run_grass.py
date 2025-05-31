@@ -24,7 +24,7 @@ from src.utils.experiment_utils import (  # noqa: E402
 )
 
 # Import GRASS algorithm
-from src.grass.opt import GRASS, multi_restart  # noqa: E402
+from src.grass.opt import GRASS  # noqa: E402
 
 # Load optimized hyperparameters for different node sizes
 HYPERPARAMS_DIR = os.path.join(PROJECT_ROOT, "hyperparameters/grass_hyperopt")
@@ -72,8 +72,16 @@ def get_best_params_for_size(n_nodes):
 
 # We'll configure the parameters for each graph individually in the process_graph function
 
-def process_graph(graph_file, graph_idx, steps, num_restarts=3, seed=42):
-    """Process a single graph using GRASS."""
+def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
+    """Process a single graph using GRASS with multiple restarts.
+    
+    Args:
+        graph_file: path to the pickle file containing graphs
+        graph_idx: index of the graph to process
+        steps: maximum number of iterations
+        num_restarts: number of times to run the algorithm with different seeds
+        seed: base random seed
+    """
     print(f"Processing {graph_file}, graph index {graph_idx}")
     
     try:
@@ -124,39 +132,126 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=3, seed=42):
             **config
         )
         
-        # Run optimization with multiple restarts for better results
-        permutation, value, _ = multi_restart(
-            optimizer=optimizer,
-            num_restarts=num_restarts,
-            verbose=False,
-            seed=seed
-        )
+        # Track all permutations and metrics from multiple runs
+        all_permutations = []
+        all_values = []
+        all_fixed_points = []
+        all_run_times = []
         
-        solution_time = time.time() - total_start_time
+        # Set up random number generator for seeds
+        rng = np.random.default_rng(seed)
+        seeds = rng.integers(0, 2**32, size=num_restarts)
         
-        # Count fixed points (nodes that remain in the same position)
-        perm_vector = np.argmax(permutation, axis=1)
-        num_fixed_points = sum(i == p for i, p in enumerate(perm_vector))
+        # Run optimization with multiple restarts
+        best_permutation = None
+        best_value = float('inf')
+        best_fixed_points = 0
         
-        print(f"  Solution found for graph {graph_idx} in {solution_time:.2f}s (value: {value:.4f}, fixed points: {num_fixed_points})")
+        for i, run_seed in enumerate(seeds):
+            run_start_time = time.time()
+            print(f"  Run {i+1}/{num_restarts} with seed {run_seed}")
+            
+            # Initialize a new optimizer for each run with a different seed
+            optimizer = GRASS(
+                A=A,
+                use_GPU=False,
+                max_iter=30000,
+                early_stopping_patience=50,
+                seed=run_seed,
+                **config
+            )
+            
+            # Run optimization
+            permutation, _, value = optimizer.fit()
+            
+            # Convert permutation matrix to vector
+            perm_vector = np.argmax(permutation, axis=1)
+            
+            # Count fixed points
+            fixed_points = sum(i == p for i, p in enumerate(perm_vector))
+            
+            run_time = time.time() - run_start_time
+            
+            # Store results
+            all_permutations.append(perm_vector)
+            all_values.append(value)
+            all_fixed_points.append(fixed_points)
+            all_run_times.append(run_time)
+            
+            print(f"    Value: {value:.4f}, Fixed points: {fixed_points}, Time: {run_time:.2f}s")
+            
+            # Update best result if needed
+            if value < best_value:
+                best_value = value
+                best_permutation = perm_vector
+                best_fixed_points = fixed_points
+        
+        # Calculate statistics
+        median_value = np.median(all_values)
+        max_value = np.max(all_values)
+        
+        # Find fixed points associated with min, median, and max values
+        min_value_idx = np.argmin(all_values)
+        max_value_idx = np.argmax(all_values)
+        
+        # Find the exact median value index
+        median_value_idx = np.argsort(all_values)[len(all_values) // 2]
+        
+        min_value_fixed_points = all_fixed_points[min_value_idx]
+        median_value_fixed_points = all_fixed_points[median_value_idx]
+        max_value_fixed_points = all_fixed_points[max_value_idx]
+        
+        total_time = time.time() - total_start_time
+        
+        print(f"  Best solution found for graph {graph_idx} with value: {best_value:.4f}, fixed points: {best_fixed_points}")
+        print(f"  Values - min: {best_value:.4f}, median: {median_value:.4f}, max: {max_value:.4f}")
+        print(f"  Fixed points for min/median/max values: {min_value_fixed_points}/{median_value_fixed_points}/{max_value_fixed_points}")
+        print(f"  Total time: {total_time:.2f}s")
         
         # Get output paths and save permutation
         _, _, _, pickle_base_name = get_permutation_output_paths(graph_file, graph_idx, graph_type, "grass")
-        csv_file = save_permutation_result(perm_vector, graph_file, graph_idx, graph_type, "grass")
+        csv_file = save_permutation_result(
+            best_permutation, 
+            graph_file, 
+            graph_idx, 
+            graph_type, 
+            "grass",
+            all_permutations=all_permutations,
+            all_values=all_values,
+            all_fixed_points=all_fixed_points
+        )
         
-        print(f"  Saved permutation to {csv_file}")
+        print(f"  Saved all {num_restarts} permutations to {csv_file}")
+        
+        # Create a list of all permutations to save
+        all_perms = []
+        for i in range(num_restarts):
+            perm_dict = {
+                'permutation': all_permutations[i],
+                'value': all_values[i],
+                'fixed_points': all_fixed_points[i],
+                'run': i
+            }
+            all_perms.append(perm_dict)
         
         return {
             'file': graph_file,
             'index': graph_idx,
-            'permutation': perm_vector,
-            'time': solution_time,
-            'total_time': solution_time,
-            'value': value,
+            'permutation': best_permutation,
+            'time': sum(all_run_times),
+            'total_time': total_time,
+            'value': best_value,
             'graph_type': graph_type,
             'base_name': pickle_base_name,
             'n_iter': steps,
-            'fixed_points': num_fixed_points,
+            'fixed_points': best_fixed_points,
+            'all_permutations': all_perms,
+            'median_value': median_value,
+            'max_value': max_value,
+            'min_value_fixed_points': min_value_fixed_points,
+            'median_value_fixed_points': median_value_fixed_points,
+            'max_value_fixed_points': max_value_fixed_points,
+            'restarts': num_restarts
         }
     
     except Exception as e:
@@ -173,7 +268,7 @@ def main():
     parser.add_argument("--index", type=int, help="Only process specific graph index")
     parser.add_argument("--parallel", action="store_true", help="Enable parallel processing (default: off due to GRASS being computationally heavy)")
     parser.add_argument("--all", action="store_true", help="Process all files in data/test directory")
-    parser.add_argument("--restarts", type=int, default=5, help="Number of random restarts (default: 5)")
+    parser.add_argument("--restarts", type=int, default=5, help="Number of times to run the algorithm with different seeds (default: 5)")
     args = parser.parse_args()
     
     print("Using size-specific hyperparameters from: " + HYPERPARAMS_DIR)

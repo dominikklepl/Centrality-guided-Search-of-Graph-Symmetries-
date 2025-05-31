@@ -18,8 +18,8 @@ from src.utils.experiment_utils import (  # noqa: E402
     get_all_test_files,
     is_already_processed,
     collect_results_for_file,
-    save_permutation_result,
-    get_permutation_output_paths
+    get_permutation_output_paths,
+    save_permutation_result
 )
 
 # Import annealing algorithm
@@ -32,9 +32,20 @@ with open(HYPERPARAMS_PATH, 'rb') as f:
     
 print(f"Loaded optimized hyperparameters: {BEST_PARAMS}")
 
-def process_graph(graph_file, graph_idx, steps, seed=42):
-    """Process a single graph using annealing without centrality."""
-    print(f"Processing {graph_file}, graph index {graph_idx}")
+def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
+    """Process a single graph using annealing without centrality.
+    
+    Args:
+        graph_file: Path to the pickle file containing the graph.
+        graph_idx: Index of the graph in the pickle file.
+        steps: Number of annealing steps.
+        num_restarts: Number of times to run the annealing algorithm.
+        seed: Random seed for reproducibility.
+        
+    Returns:
+        Dictionary containing the results.
+    """
+    print(f"Processing {graph_file}, graph index {graph_idx} with {num_restarts} restarts")
     
     try:
         # Load graph
@@ -42,50 +53,121 @@ def process_graph(graph_file, graph_idx, steps, seed=42):
             graphs = pickle.load(f)
             A = graphs[graph_idx]
         
-        
         # Extract info from filename
         graph_type = os.path.basename(os.path.dirname(graph_file))
         
-        # Run annealing algorithm
-        np.random.seed(seed)  # Set numpy RNG seed for reproducibility
-        
         total_start_time = time.time()
-        permutation, optimizer_value = annealing(
-            A, 
-            steps=steps,
-            temp=BEST_PARAMS['temp']
+        
+        # Run annealing algorithm multiple times
+        all_permutations = []
+        all_values = []
+        all_fixed_points = []
+        all_run_times = []
+        
+        for i in range(num_restarts):
+            run_seed = seed + i  # Use different seed for each run
+            np.random.seed(run_seed)
+            
+            run_start_time = time.time()
+            permutation, optimizer_value = annealing(
+                A, 
+                steps=steps,
+                temp=BEST_PARAMS['temp']
+            )
+            run_time = time.time() - run_start_time
+            
+            # Recompute the symmetry value using Frobenius norm
+            N = A.shape[0]
+            P = np.zeros((N, N))
+            P[np.arange(N), permutation] = 1
+            PAP = P @ A @ P.T
+            value = np.linalg.norm(A - PAP, ord="fro") ** 2 / (N * (N - 1))
+            
+            # Count fixed points (nodes that remain in the same position)
+            num_fixed_points = sum(i == p for i, p in enumerate(permutation))
+            
+            # Store results for this run
+            all_permutations.append(permutation)
+            all_values.append(value)
+            all_fixed_points.append(num_fixed_points)
+            all_run_times.append(run_time)
+            
+            print(f"  Run {i+1}/{num_restarts}: value={value:.4f}, fixed points={num_fixed_points}, time={run_time:.2f}s")
+        
+        total_time = time.time() - total_start_time
+        
+        # Find the best, average, and worst values
+        min_idx = np.argmin(all_values)
+        max_idx = np.argmax(all_values)
+        median_value = np.median(all_values)
+        
+        # Find the exact median value index
+        median_value_idx = np.argsort(all_values)[len(all_values) // 2]
+        
+        # Best permutation is the one with minimum value
+        best_permutation = all_permutations[min_idx]
+        best_value = all_values[min_idx]
+        best_fixed_points = all_fixed_points[min_idx]
+        
+        # Get the fixed points for min, median, max values
+        min_value_fixed_points = all_fixed_points[min_idx]
+        median_value_fixed_points = all_fixed_points[median_value_idx]
+        max_value_fixed_points = all_fixed_points[max_idx]
+        
+        print(f"  Summary for graph {graph_idx}:")
+        print(f"    Min value: {best_value:.4f} with {min_value_fixed_points} fixed points")
+        print(f"    Median value: {median_value:.4f} with {median_value_fixed_points} fixed points")
+        print(f"    Max value: {all_values[max_idx]:.4f} with {max_value_fixed_points} fixed points")
+        print(f"    Total time: {total_time:.2f}s")
+        
+        # Get output paths and save all permutations from multiple runs to a single file
+        output_dir, permutations_dir, base_name, pickle_base_name = get_permutation_output_paths(
+            graph_file, graph_idx, graph_type, "annealing"
         )
-        solution_time = time.time() - total_start_time
         
-        # Recompute the symmetry value using Frobenius norm
-        N = A.shape[0]
-        P = np.zeros((N, N))
-        P[np.arange(N), permutation] = 1
-        PAP = P @ A @ P.T
-        value = np.linalg.norm(A - PAP, ord="fro") ** 2 / (N * (N - 1))
+        # Save all permutations to the same CSV file with run information
+        csv_file = save_permutation_result(
+            best_permutation, 
+            graph_file, 
+            graph_idx, 
+            graph_type, 
+            "annealing",
+            all_permutations=all_permutations,
+            all_values=all_values,
+            all_fixed_points=all_fixed_points
+        )
         
-        # Count fixed points (nodes that remain in the same position)
-        num_fixed_points = sum(i == p for i, p in enumerate(permutation))
+        print(f"  Saved all {num_restarts} permutations to {csv_file}")
         
-        print(f"  Solution found for graph {graph_idx} in {solution_time:.2f}s (value: {value:.4f}, fixed points: {num_fixed_points})")
-        
-        # Get output paths and save permutation
-        _, _, _, pickle_base_name = get_permutation_output_paths(graph_file, graph_idx, graph_type, "annealing_no_centrality")
-        csv_file = save_permutation_result(permutation, graph_file, graph_idx, graph_type, "annealing_no_centrality")
-        
-        print(f"  Saved permutation to {csv_file}")
+        # Create a list of all permutations to save
+        all_perms = []
+        for i in range(num_restarts):
+            perm_dict = {
+                'permutation': all_permutations[i],
+                'value': all_values[i],
+                'fixed_points': all_fixed_points[i],
+                'run': i
+            }
+            all_perms.append(perm_dict)
         
         return {
             'file': graph_file,
             'index': graph_idx,
-            'permutation': permutation,
-            'time': solution_time,
-            'total_time': solution_time,
-            'value': value,
+            'permutation': best_permutation,  # Best permutation
+            'time': np.mean(all_run_times),   # Average runtime per run
+            'total_time': total_time,         # Total time for all runs
+            'value': best_value,              # Best value
             'graph_type': graph_type,
             'base_name': pickle_base_name,
             'n_iter': steps,
-            'fixed_points': num_fixed_points,
+            'fixed_points': best_fixed_points,
+            'all_permutations': all_perms,    # Store all permutations and their metrics
+            'median_value': median_value,
+            'max_value': all_values[max_idx],
+            'min_value_fixed_points': min_value_fixed_points,
+            'median_value_fixed_points': median_value_fixed_points,
+            'max_value_fixed_points': max_value_fixed_points,
+            'restarts': num_restarts,
         }
     
     except Exception as e:
@@ -97,6 +179,7 @@ def main():
     """Process all test graphs with annealing without centrality search."""
     parser = argparse.ArgumentParser(description="Run annealing without centrality search on test graphs")
     parser.add_argument("--steps", type=int, default=30000, help="Number of annealing steps (default: 30000)")
+    parser.add_argument("--restarts", type=int, default=5, help="Number of times to run annealing (default: 5)")
     parser.add_argument("--temp", type=float, help=f"Temperature parameter (default: {BEST_PARAMS['temp']})")
     parser.add_argument("--graph-type", type=str, help="Only process specific graph type (BA, ER, LRM_ER_rewired)")
     parser.add_argument("--file", type=str, help="Only process specific file (full path)")
@@ -151,7 +234,7 @@ def main():
                 for graph_idx in range(num_graphs):
                     if args.index is not None and graph_idx != args.index:
                         continue
-                    if is_already_processed(file, graph_idx, graph_type, algorithm="annealing_no_centrality"):
+                    if is_already_processed(file, graph_idx, graph_type, algorithm="annealing"):
                         print(f"  Skipping already processed graph {graph_idx} in {file}")
                         continue
                     all_tasks.append((file, graph_idx))
@@ -170,7 +253,7 @@ def main():
     
     if use_parallel and len(all_tasks) > 1:
         with multiprocessing.Pool(processes=num_cpus) as pool:
-            process_args = [(file, idx, args.steps, 42 + idx) for file, idx in all_tasks]
+            process_args = [(file, idx, args.steps, args.restarts, 42 + idx) for file, idx in all_tasks]
             for result in pool.starmap(process_graph, process_args):
                 if result:
                     results.append(result)
@@ -179,7 +262,7 @@ def main():
                     file_results[result['file']].append(result)
     else:
         for file, idx in all_tasks:
-            result = process_graph(file, idx, args.steps, 42 + idx)
+            result = process_graph(file, idx, args.steps, args.restarts, 42 + idx)
             if result:
                 results.append(result)
                 if result['file'] not in file_results:
@@ -190,7 +273,7 @@ def main():
     print("\nCollecting results by file...")
     for file, file_result_list in file_results.items():
         if file_result_list:
-            collect_results_for_file(file_result_list, algorithm="annealing_no_centrality")
+            collect_results_for_file(file_result_list, algorithm="annealing")
     
     print(f"Processed {len(results)} graphs in total.")
     print("Done!")

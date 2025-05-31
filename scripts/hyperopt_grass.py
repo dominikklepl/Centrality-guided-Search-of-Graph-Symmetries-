@@ -131,7 +131,8 @@ def objective(trial, node_size=None):
         eval_mode=params.get("eval_mode", "argmax"),
         lambda_l2=params.get("lambda_l2", 0.0),
         lambda_ortho=params.get("lambda_ortho", 0.0),
-        max_iter=30000
+        max_iter=30000,
+        use_GPU=True,
     )
 
     files = get_all_files(dir="data/training/", node_size=node_size)
@@ -179,7 +180,24 @@ if __name__ == "__main__":
     # Dictionary to store best parameters for each node size
     all_best_params = {}
     
+    # Load existing best parameters if they exist
+    all_params_path = os.path.join(output_dir, "all_best_params.pkl")
+    if os.path.exists(all_params_path):
+        try:
+            with open(all_params_path, "rb") as f:
+                all_best_params = pickle.load(f)
+            print(f"Loaded existing best parameters for node sizes: {list(all_best_params.keys())}")
+        except Exception as e:
+            print(f"Error loading existing parameters: {e}")
+            all_best_params = {}
+    
     for node_size in node_sizes:
+        # Check if this node size has already been processed
+        best_params_path = os.path.join(output_dir, f"best_params_nodes{node_size}.pkl")
+        if os.path.exists(best_params_path) and node_size in all_best_params:
+            print(f"==== Skipping optimization for node size {node_size} (already completed) ====")
+            continue
+            
         print(f"==== Starting optimization for node size {node_size} ====")
         
         # Create MLflow callback for Optuna
@@ -288,7 +306,8 @@ if __name__ == "__main__":
         f.write("# GRASS Hyperparameter Optimization Results\n\n")
         f.write("This directory contains optimization results for GRASS algorithm with different graph sizes.\n\n")
         
-        for node_size in node_sizes:
+        # Only include node sizes that have been optimized
+        for node_size in all_best_params.keys():
             f.write(f"## Node Size: {node_size}\n\n")
             best_trial = all_best_params[node_size]
             f.write("### Best Parameters:\n\n")

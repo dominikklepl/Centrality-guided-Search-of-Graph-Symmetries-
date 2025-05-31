@@ -28,8 +28,8 @@ setwd("~/Documents/Work/Finding Graph Symmetries")
 ```{r load-data}
 method_name_mapping <- c(
     "grass" = "GRASS",
-    "annealing" = "SA-CG",
-    "annealing_no_centrality" = "SA",
+    "annealing" = "SA",
+    "annealing_centrality" = "SA-CG",
     "random" = "Random",
     "aco" = "ACO",
     "pso" = "PSO",
@@ -49,8 +49,12 @@ results <- read.csv("results/combined_results.csv") %>%
          optimization_method = fct_relevel(optimization_method, "Random", "SA", "SA-CG", "QSA", "GRASS", "PSO", "PSO-CG"),
          size_density = paste0(size, " nodes, density ", density)) %>%
   rename(method = optimization_method,
-         S = Value,
-         FPs = Fixed_Points,
+         S_min = Min_Value,
+         S_median = Median_Value,
+         S_max = Max_Value,
+         FP_min = Min_Fixed_Points,
+         FP_median = Median_Fixed_Points,
+         FP_max = Max_Fixed_Points,
          type = graph_type)
 
 #remove PSO and PSO-CG
@@ -65,13 +69,6 @@ Normalised Score = 1 - ((1 - S / S_max) * (1 - FixedPoints / n))
 S_max is determined for each individual graph. This should typically be the random search result.
 
 ```{r}
-# Define a function to compute the combined score
-compute_symmetry_score <- function(S_value, fixed_points, n, S_max) {
-  S_term <- 1 - (S_value / S_max)
-  FP_term <- 1 - (fixed_points / n)
-  return(S_term * FP_term)
-}
-
 compute_symmetry_score <- function(S_value, fixed_points, n, S_max = 0.5) {
   S_term <- 1 - (S_value / S_max)
   FP_term <- 1 - (fixed_points / n)
@@ -84,19 +81,27 @@ results <- results %>%
   group_by(type, size, density, Graph_Index) %>%
   mutate(
     size = as.numeric(size),
-    Score = compute_symmetry_score(S_value = S,
-                                            fixed_points = FPs,
+    Score_min = compute_symmetry_score(S_value = S_min,
+                                       fixed_points = FP_min,
+                                       n = size,
+                                       S_max = max(S_min)),
+    Score_median = compute_symmetry_score(S_value = S_median,
+                                            fixed_points = FP_median,
                                             n = size,
-                                            S_max = max(S))
+                                            S_max = max(S_min)),
+    Score_max = compute_symmetry_score(S_value = S_max,
+                                            fixed_points = FP_min,
+                                            n = size,
+                                            S_max = max(S_min))
   ) %>%
   ungroup() %>%
-  select(-Graph_Index) %>%
-  filter(method != "Random")
+  select(-Graph_Index)
+  # filter(method != "Random")
 ```
 
 And visualise it how it behaves with respect to original S_value and fixed points
 ```{r}
-ggscatter(results, "S", "Score", color="FPs")+
+ggscatter(results, "S_min", "Score_min", color="FP_min")+
   scale_color_viridis_c()+
   theme_get()
 ```
@@ -106,7 +111,7 @@ Compute statistical comparisons of methods
 library(rstatix)
 stats <- results %>%
   group_by(type, size, density, rewired) %>%
-  rstatix::wilcox_test(Score ~ method) %>%
+  rstatix::wilcox_test(Score_min ~ method) %>%
   adjust_pvalue(method = "fdr")
 ```
 
@@ -115,51 +120,119 @@ stats <- results %>%
 
 ### Erdos Renyi Graphs
 ```{r}
-fig1 = results %>%
-  filter(type == "ER") %>%
-  ggboxplot(x = "density", y = "Score", fill = "method")+
-  facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
-  scale_fill_tableau()+
-  theme_get()+
-  labs(title = "Erdos-Renyi Graphs", x = "Density", fill=NULL)+
-  theme(legend.position = "top")
-fig1
+measures = c("_min", "_max", "_median")
 
-ggsave("figures/comparison_ER.png", fig1, width = 7, height = 5)
+for (which_measure in measures) {
+  fig_ER_1 = results %>%
+    filter(type == "ER") %>%
+    ggboxplot(x = "density", y = paste0("Score", which_measure), fill = "method")+
+    facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
+    scale_fill_tableau()+
+    theme_get()+
+    labs(title = "Erdos-Renyi Graphs", x = "Density", y = "Normalised Score", fill=NULL)+
+    theme(legend.position = "top")
+  fig_ER_1
+  
+  ggsave(paste0("figures/normalised_ER",which_measure, ".png"), fig_ER_1, width = 7, height = 5)
+  
+  fig_ER_2 = results %>%
+    filter(type == "ER") %>%
+    ggboxplot(x = "density", y = paste0("S", which_measure), fill = "method")+
+    facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
+    scale_fill_tableau()+
+    theme_get()+
+    labs(title = "Erdos-Renyi Graphs", x = "Density", y = "S(A,P)", fill=NULL)+
+    theme(legend.position = "top")
+  fig_ER_2
+  
+  ggsave(paste0("figures/Svalue_ER",which_measure, ".png"), fig_ER_2, width = 7, height = 5)
+}
 ```
 
 ### Barabasi-Albert Graphs
 ```{r}
-fig2 = results %>%
-  filter(type == "BA") %>%
-  ggboxplot(x = "density", y = "Score", fill = "method")+
-  facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
-  scale_fill_tableau()+
-  theme_get()+
-  labs(title = "Barabasi-Albert Graphs", x = "Density", fill=NULL)+
-  theme(legend.position = "top")
-fig2
+measures = c("_min", "_max", "_median")
 
-ggsave("figures/comparison_BA.png", fig2, width = 7, height = 5)
+for (which_measure in measures) {
+  fig_BA_1 = results %>%
+    filter(type == "BA") %>%
+    ggboxplot(x = "density", y = paste0("Score", which_measure), fill = "method")+
+    facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
+    scale_fill_tableau()+
+    theme_get()+
+    labs(title = "Barabasi-Albert Graphs", x = "Density", y = "Normalised Score", fill=NULL)+
+    theme(legend.position = "top")
+  fig_ER_1
+  
+  ggsave(paste0("figures/normalised_BA",which_measure, ".png"), fig_BA_1, width = 7, height = 5)
+  
+  fig_BA_2 = results %>%
+    filter(type == "BA") %>%
+    ggboxplot(x = "density", y = paste0("S", which_measure), fill = "method")+
+    facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
+    scale_fill_tableau()+
+    theme_get()+
+    labs(title = "Barabasi-Albert Graphs", x = "Density", y = "S(A,P)", fill=NULL)+
+    theme(legend.position = "top")
+  fig_BA_2
+  
+  ggsave(paste0("figures/Svalue_BA",which_measure, ".png"), fig_BA_2, width = 7, height = 5)
+}
 ```
 
 ### LRM and LRM-rewired
 ```{r}
-fig3 = results %>%
-  filter(type == "LRM_ER_rewired") %>%
-  ggboxplot(x = "rewired", y = "Score", fill = "method")+
-  facet_grid(density~size, axes="all", scales="free", labeller = label_both)+
-  scale_fill_tableau()+
-  theme_get()+
-  labs(title = "LRM Graphs", x = "Rewiring", fill=NULL)+
-  theme(legend.position = "top")
-fig3
+measures = c("_min", "_max", "_median")
 
-ggsave("figures/comparison_LRM.png", fig3, width = 7, height = 7, dpi = 300)
+for(which_measure in measures){
+  fig_LRM_1 = results %>%
+    filter(type == "LRM_ER_rewired") %>%
+    ggboxplot(x = "rewired", y = paste0("Score", which_measure), fill = "method")+
+    facet_grid(density~size, axes="all", scales="free", labeller = label_both)+
+    scale_fill_tableau()+
+    theme_get()+
+    labs(title = "LRM Graphs", x = "Rewiring", y = "Normalised Score", fill=NULL)+
+    theme(legend.position = "top")
+  fig_LRM_1
+  
+  ggsave(paste0("figures/normalised_LRM",which_measure, ".png"), fig_LRM_1, width = 7, height = 7)
+  
+  fig_LRM_2 = results %>%
+    filter(type == "LRM_ER_rewired") %>%
+    ggboxplot(x = "rewired", y = paste0("S", which_measure), fill = "method")+
+    facet_grid(density~size, axes="all", scales="free", labeller = label_both)+
+    scale_fill_tableau()+
+    theme_get()+
+    labs(title = "LRM Graphs", x = "Rewiring", y = "S(A,P)", fill=NULL)+
+    theme(legend.position = "top")
+  fig_LRM_2
+  
+  ggsave(paste0("figures/Svalue_LRM",which_measure, ".png"), fig_LRM_2, width = 7, height = 7)
+}
 ```
+
+### Stability across runs
+```{r}
+stability = results %>%
+  group_by(method, type, size, density) %>%
+  mutate(S_stability = S_max - S_min,
+         normalised_stability = Score_max - Score_min)
+
+fig_stable = ggboxplot(stability, x = "method", y = "S_stability", fill = "method")+
+  facet_grid(density~type, axes="all", labeller = label_both)+
+  labs(x = NULL, y = "S(A,P)_max - S(A,P)_min", title = "Optimiser Stability")+
+  theme_get()+
+  theme(legend.position = "none")
+fig_stable
+
+ggsave("figures/stability.png", fig_stable, width = 8, height = 5)
+```
+
+
 ### Execution Time
 ```{r}
 fig4 <- results %>%
+  mutate(Total_Time = Total_Time / 5) %>%
   ggboxplot(x = "method", y = "Total_Time", fill = "method") +
   facet_grid(size~density, labeller = label_both, scales = "free_y", axes="all") +
   scale_y_continuous(trans = 'log10') +

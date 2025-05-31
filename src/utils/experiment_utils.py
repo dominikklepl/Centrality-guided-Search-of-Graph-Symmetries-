@@ -101,19 +101,49 @@ def collect_results_for_file(file_results, algorithm="random"):
     # Create timing filename by extracting parts - strip any existing .p extension first
     timing_base_name = base_name.rstrip('.p').replace(f"{algorithm}_", f"{algorithm}_time_")
     timing_file = os.path.join('solutions', algorithm, graph_type, f"{timing_base_name}.csv")
+    
+    os.makedirs(os.path.dirname(timing_file), exist_ok=True)
+    
     with open(timing_file, 'w', newline='') as f:
         writer = csv.writer(f)
-        writer.writerow(['Graph_Index', 'Total_Time', 'Solution_Time', 'Time_Per_Iteration', 'Value', 'Iterations', 'Fixed_Points'])
-        for result in file_results:
+        # Check if we have min/median/max metrics (from multiple restarts)
+        has_multiple_metrics = 'median_value' in file_results[0] and 'max_value' in file_results[0]
+        
+        if has_multiple_metrics:
             writer.writerow([
-                result['index'],
-                result['total_time'],
-                result['time'],
-                result['time'] / result['n_iter'],
-                result['value'],
-                result['n_iter'],
-                result.get('fixed_points', 0)  # Use get() to handle older results without fixed_points
+                'Graph_Index', 'Total_Time', 'Solution_Time', 'Time_Per_Iteration', 
+                'Min_Value', 'Median_Value', 'Max_Value',
+                'Iterations', 'Min_Fixed_Points', 'Median_Fixed_Points', 'Max_Fixed_Points', 'Restarts'
             ])
+        else:
+            writer.writerow(['Graph_Index', 'Total_Time', 'Solution_Time', 'Time_Per_Iteration', 'Value', 'Iterations', 'Fixed_Points'])
+        
+        for result in file_results:
+            if has_multiple_metrics:
+                writer.writerow([
+                    result['index'],
+                    result['total_time'],
+                    result['time'],
+                    result['time'] / result['n_iter'],
+                    result['value'],
+                    result.get('median_value', 0),
+                    result.get('max_value', 0),
+                    result['n_iter'],
+                    result.get('fixed_points', 0),
+                    result.get('median_value_fixed_points', 0),
+                    result.get('max_value_fixed_points', 0),
+                    result.get('restarts', 1)
+                ])
+            else:
+                writer.writerow([
+                    result['index'],
+                    result['total_time'],
+                    result['time'],
+                    result['time'] / result['n_iter'],
+                    result['value'],
+                    result['n_iter'],
+                    result.get('fixed_points', 0)  # Use get() to handle older results without fixed_points
+                ])
     
     print(f"  Saved timing information to {timing_file}")
     
@@ -127,6 +157,9 @@ def collect_results_for_file(file_results, algorithm="random"):
     # Save to pickle without double .p extension
     clean_base_name = base_name.rstrip('.p')
     output_file = os.path.join('solutions', algorithm, graph_type, f"{clean_base_name}.p")
+    
+    os.makedirs(os.path.dirname(output_file), exist_ok=True)
+    
     with open(output_file, 'wb') as f:
         pickle.dump(all_permutations, f)
     
@@ -177,15 +210,19 @@ def get_permutation_output_paths(graph_file, graph_idx, graph_type, algorithm="r
     
     return output_dir, permutations_dir, base_name, pickle_base_name
 
-def save_permutation_result(permutation, graph_file, graph_idx, graph_type, algorithm="random"):
-    """Save a permutation result to CSV.
+def save_permutation_result(permutation, graph_file, graph_idx, graph_type, algorithm="random", 
+                       all_permutations=None, all_values=None, all_fixed_points=None):
+    """Save permutation results to CSV.
     
     Args:
-        permutation: numpy array, the permutation to save
+        permutation: numpy array, the best permutation to save
         graph_file: str, path to the graph file
         graph_idx: int, index of the graph in the file
         graph_type: str, type of the graph
         algorithm: str, algorithm used for processing (default: "random")
+        all_permutations: list of numpy arrays, all permutations from multiple runs (default: None)
+        all_values: list of float, symmetry values for each permutation (default: None)
+        all_fixed_points: list of int, fixed points for each permutation (default: None)
         
     Returns:
         str: path to the saved CSV file
@@ -197,8 +234,21 @@ def save_permutation_result(permutation, graph_file, graph_idx, graph_type, algo
     # Remove any ".p" extension from the base_name to avoid filenames like "name.p.csv"
     clean_base_name = base_name.rstrip('.p')
     csv_file = os.path.join(permutations_dir, f"{clean_base_name}.csv")
-    with open(csv_file, 'w', newline='') as f:
-        writer = csv.writer(f)
-        writer.writerow(permutation)
+    
+    # If we have multiple permutations from different runs, save them all
+    if all_permutations is not None and all_values is not None and all_fixed_points is not None:
+        with open(csv_file, 'w', newline='') as f:
+            writer = csv.writer(f)
+            # Write header row
+            writer.writerow(['Run', 'Value', 'Fixed_Points'] + [f'Node_{i}' for i in range(len(permutation))])
+            
+            # Write each permutation with its statistics
+            for i, (perm, value, fixed_points) in enumerate(zip(all_permutations, all_values, all_fixed_points)):
+                writer.writerow([i, value, fixed_points] + list(perm))
+    else:
+        # Fall back to original behavior for single permutation
+        with open(csv_file, 'w', newline='') as f:
+            writer = csv.writer(f)
+            writer.writerow(permutation)
     
     return csv_file
