@@ -132,7 +132,6 @@ def objective(trial, node_size=None):
         lambda_l2=params.get("lambda_l2", 0.0),
         lambda_ortho=params.get("lambda_ortho", 0.0),
         max_iter=30000,
-        use_GPU=True,
     )
 
     files = get_all_files(dir="data/training/", node_size=node_size)

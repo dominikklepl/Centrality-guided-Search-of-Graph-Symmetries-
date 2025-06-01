@@ -28,7 +28,7 @@ from src.utils.experiment_utils import (  # noqa: E402
 from src.qsa.opt import QSA  # noqa: E402
 
 # List of initialization methods to try
-INIT_METHODS = ["barycenter", "random_permutation", "random_doubly_stochastic"]
+INIT_METHODS = ["barycenter", "random_doubly_stochastic"]
 
 def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
     """Process a single graph using QSA with different initialization methods.
@@ -266,7 +266,7 @@ def main():
     parser = argparse.ArgumentParser(description="Run QSA algorithm on test graphs")
     parser.add_argument("--steps", type=int, default=30000, help="Maximum number of iterations (default: 30000)")
     parser.add_argument("--restarts", type=int, default=5, help="Number of times to run each initialization method (default: 5)")
-    parser.add_argument("--graph-type", type=str, default="BA", help="Only process specific graph type (BA, ER, LRM_ER_rewired) (default: BA)")
+    parser.add_argument("--graph-type", type=str, help="Only process specific graph type (BA, ER, LRM_ER_rewired)")
     parser.add_argument("--file", type=str, help="Only process specific file (full path)")
     parser.add_argument("--index", type=int, help="Only process specific graph index")
     parser.add_argument("--parallel", action="store_true", help="Enable parallel processing")

@@ -22,6 +22,11 @@ theme_set(theme_tufte(base_size = 14)+
                   legend.title = element_text(face = "bold"),
                   panel.spacing = unit(1, "lines")))
 
+dir.create("figures")
+dir.create("figures/min")
+dir.create("figures/max")
+dir.create("figures/median")
+
 setwd("~/Documents/Work/Finding Graph Symmetries")
 ```
 
@@ -112,20 +117,38 @@ library(rstatix)
 stats <- results %>%
   group_by(type, size, density, rewired) %>%
   rstatix::wilcox_test(Score_min ~ method) %>%
-  adjust_pvalue(method = "fdr")
+  adjust_pvalue(method = "fdr") %>%
+  add_significance() %>%
+  mutate(condition = paste(type, density, rewired, sep = ", "))
+
+# Plot: single heatmap
+ggplot(stats, aes(x = size, y = condition, fill = p.adj)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = p.adj.signif), colour = "black", size = 4) +
+  scale_fill_gradientn(
+    colours = c("darkred", "white", "darkblue"),
+    values = scales::rescale(c(0, 0.05, 1)),
+    name = "Adjusted p"
+  ) +
+  theme_minimal(base_size = 13) +
+  labs(
+    x = "Graph Size",
+    y = "Condition (type, density, rewired)",
+    title = "Wilcoxon Test Results (FDR-corrected p-values)"
+  )
 ```
 
 
-
+## Plot boxplots
 
 ### Erdos Renyi Graphs
 ```{r}
-measures = c("_min", "_max", "_median")
+measures = c("min", "max", "median")
 
 for (which_measure in measures) {
   fig_ER_1 = results %>%
     filter(type == "ER") %>%
-    ggboxplot(x = "density", y = paste0("Score", which_measure), fill = "method")+
+    ggboxplot(x = "density", y = paste0("Score_", which_measure), fill = "method")+
     facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
     scale_fill_tableau()+
     theme_get()+
@@ -133,11 +156,11 @@ for (which_measure in measures) {
     theme(legend.position = "top")
   fig_ER_1
   
-  ggsave(paste0("figures/normalised_ER",which_measure, ".png"), fig_ER_1, width = 7, height = 5)
+  ggsave(paste0("figures/", which_measure,"/normalised_ER_boxplot.png"), fig_ER_1, width = 7, height = 5)
   
   fig_ER_2 = results %>%
     filter(type == "ER") %>%
-    ggboxplot(x = "density", y = paste0("S", which_measure), fill = "method")+
+    ggboxplot(x = "density", y = paste0("S_", which_measure), fill = "method")+
     facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
     scale_fill_tableau()+
     theme_get()+
@@ -145,18 +168,17 @@ for (which_measure in measures) {
     theme(legend.position = "top")
   fig_ER_2
   
-  ggsave(paste0("figures/Svalue_ER",which_measure, ".png"), fig_ER_2, width = 7, height = 5)
+  ggsave(paste0("figures/", which_measure,"/S_value_ER_boxplot.png"), fig_ER_2, width = 7, height = 5)
 }
 ```
 
 ### Barabasi-Albert Graphs
 ```{r}
-measures = c("_min", "_max", "_median")
 
 for (which_measure in measures) {
   fig_BA_1 = results %>%
     filter(type == "BA") %>%
-    ggboxplot(x = "density", y = paste0("Score", which_measure), fill = "method")+
+    ggboxplot(x = "density", y = paste0("Score_", which_measure), fill = "method")+
     facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
     scale_fill_tableau()+
     theme_get()+
@@ -164,11 +186,11 @@ for (which_measure in measures) {
     theme(legend.position = "top")
   fig_ER_1
   
-  ggsave(paste0("figures/normalised_BA",which_measure, ".png"), fig_BA_1, width = 7, height = 5)
+  ggsave(paste0("figures/", which_measure, "/normalised_BA_boxplot.png"), fig_BA_1, width = 7, height = 5)
   
   fig_BA_2 = results %>%
     filter(type == "BA") %>%
-    ggboxplot(x = "density", y = paste0("S", which_measure), fill = "method")+
+    ggboxplot(x = "density", y = paste0("S_", which_measure), fill = "method")+
     facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
     scale_fill_tableau()+
     theme_get()+
@@ -176,18 +198,17 @@ for (which_measure in measures) {
     theme(legend.position = "top")
   fig_BA_2
   
-  ggsave(paste0("figures/Svalue_BA",which_measure, ".png"), fig_BA_2, width = 7, height = 5)
+  ggsave(paste0("figures/", which_measure, "/Svalue_BA_boxplot.png"), fig_BA_2, width = 7, height = 5)
 }
 ```
 
 ### LRM and LRM-rewired
 ```{r}
-measures = c("_min", "_max", "_median")
 
 for(which_measure in measures){
   fig_LRM_1 = results %>%
     filter(type == "LRM_ER_rewired") %>%
-    ggboxplot(x = "rewired", y = paste0("Score", which_measure), fill = "method")+
+    ggboxplot(x = "rewired", y = paste0("Score_", which_measure), fill = "method")+
     facet_grid(density~size, axes="all", scales="free", labeller = label_both)+
     scale_fill_tableau()+
     theme_get()+
@@ -195,11 +216,11 @@ for(which_measure in measures){
     theme(legend.position = "top")
   fig_LRM_1
   
-  ggsave(paste0("figures/normalised_LRM",which_measure, ".png"), fig_LRM_1, width = 7, height = 7)
+  ggsave(paste0("figures/", which_measure, "/normalised_LRM_boxplot.png"), fig_LRM_1, width = 7, height = 7)
   
   fig_LRM_2 = results %>%
     filter(type == "LRM_ER_rewired") %>%
-    ggboxplot(x = "rewired", y = paste0("S", which_measure), fill = "method")+
+    ggboxplot(x = "rewired", y = paste0("S_", which_measure), fill = "method")+
     facet_grid(density~size, axes="all", scales="free", labeller = label_both)+
     scale_fill_tableau()+
     theme_get()+
@@ -207,9 +228,104 @@ for(which_measure in measures){
     theme(legend.position = "top")
   fig_LRM_2
   
-  ggsave(paste0("figures/Svalue_LRM",which_measure, ".png"), fig_LRM_2, width = 7, height = 7)
+  ggsave(paste0("figures/", which_measure, "/Svalue_LRM_boxplot.png"), fig_LRM_2, width = 7, height = 7)
 }
 ```
+
+
+## Plot violins
+### Erdos Renyi Graphs
+```{r}
+measures = c("min", "max", "median")
+
+for (which_measure in measures) {
+  fig_ER_1 = results %>%
+    filter(type == "ER") %>%
+    ggviolin(x = "density", y = paste0("Score_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
+    facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
+    scale_fill_tableau()+
+    theme_get()+
+    labs(title = "Erdos-Renyi Graphs", x = "Density", y = "Normalised Score", fill=NULL)+
+    theme(legend.position = "top")
+  fig_ER_1
+  
+  ggsave(paste0("figures/", which_measure,"/normalised_ER_violin.png"), fig_ER_1, width = 7, height = 5)
+  
+  fig_ER_2 = results %>%
+    filter(type == "ER") %>%
+    ggviolin(x = "density", y = paste0("S_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
+    facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
+    scale_fill_tableau()+
+    theme_get()+
+    labs(title = "Erdos-Renyi Graphs", x = "Density", y = "S(A,P)", fill=NULL)+
+    theme(legend.position = "top")
+  fig_ER_2
+  
+  ggsave(paste0("figures/", which_measure,"/S_value_ER_violin.png"), fig_ER_2, width = 7, height = 5)
+}
+```
+
+### Barabasi-Albert Graphs
+```{r}
+
+for (which_measure in measures) {
+  fig_BA_1 = results %>%
+    filter(type == "BA") %>%
+    ggviolin(x = "density", y = paste0("Score_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
+    facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
+    scale_fill_tableau()+
+    theme_get()+
+    labs(title = "Barabasi-Albert Graphs", x = "Density", y = "Normalised Score", fill=NULL)+
+    theme(legend.position = "top")
+  fig_ER_1
+  
+  ggsave(paste0("figures/", which_measure, "/normalised_BA_violin.png"), fig_BA_1, width = 7, height = 5)
+  
+  fig_BA_2 = results %>%
+    filter(type == "BA") %>%
+    ggviolin(x = "density", y = paste0("S_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
+    facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
+    scale_fill_tableau()+
+    theme_get()+
+    labs(title = "Barabasi-Albert Graphs", x = "Density", y = "S(A,P)", fill=NULL)+
+    theme(legend.position = "top")
+  fig_BA_2
+  
+  ggsave(paste0("figures/", which_measure, "/Svalue_BA_violin.png"), fig_BA_2, width = 7, height = 5)
+}
+```
+
+### LRM and LRM-rewired
+```{r}
+
+for(which_measure in measures){
+  fig_LRM_1 = results %>%
+    filter(type == "LRM_ER_rewired") %>%
+    ggviolin(x = "rewired", y = paste0("Score_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
+    facet_grid(density~size, axes="all", scales="free", labeller = label_both)+
+    scale_fill_tableau()+
+    theme_get()+
+    labs(title = "LRM Graphs", x = "Rewiring", y = "Normalised Score", fill=NULL)+
+    theme(legend.position = "top")
+  fig_LRM_1
+  
+  ggsave(paste0("figures/", which_measure, "/normalised_LRM_violin.png"), fig_LRM_1, width = 7, height = 7)
+  
+  fig_LRM_2 = results %>%
+    filter(type == "LRM_ER_rewired") %>%
+    ggviolin(x = "rewired", y = paste0("S_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
+    facet_grid(density~size, axes="all", scales="free", labeller = label_both)+
+    scale_fill_tableau()+
+    theme_get()+
+    labs(title = "LRM Graphs", x = "Rewiring", y = "S(A,P)", fill=NULL)+
+    theme(legend.position = "top")
+  fig_LRM_2
+  
+  ggsave(paste0("figures/", which_measure, "/Svalue_LRM_violin.png"), fig_LRM_2, width = 7, height = 7)
+}
+```
+
+
 
 ### Stability across runs
 ```{r}
@@ -218,7 +334,7 @@ stability = results %>%
   mutate(S_stability = S_max - S_min,
          normalised_stability = Score_max - Score_min)
 
-fig_stable = ggboxplot(stability, x = "method", y = "S_stability", fill = "method")+
+fig_stable = ggviolin(stability, x = "method", y = "S_stability", fill = "method", trim = T, draw_quantiles = 0.5)+
   facet_grid(density~type, axes="all", labeller = label_both)+
   labs(x = NULL, y = "S(A,P)_max - S(A,P)_min", title = "Optimiser Stability")+
   theme_get()+
@@ -233,7 +349,7 @@ ggsave("figures/stability.png", fig_stable, width = 8, height = 5)
 ```{r}
 fig4 <- results %>%
   mutate(Total_Time = Total_Time / 5) %>%
-  ggboxplot(x = "method", y = "Total_Time", fill = "method") +
+  ggviolin(x = "method", y = "Total_Time", fill = "method", trim = T, draw_quantiles = 0.5) +
   facet_grid(size~density, labeller = label_both, scales = "free_y", axes="all") +
   scale_y_continuous(trans = 'log10') +
   scale_fill_tableau()+
