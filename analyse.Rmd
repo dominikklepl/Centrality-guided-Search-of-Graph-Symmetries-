@@ -39,7 +39,7 @@ method_name_mapping <- c(
     "aco" = "ACO",
     "pso" = "PSO",
     "qsa" = "QSA",
-    "genetic" = "GA",
+    "GA" = "GA",
     "ga_cg" = "GA-CG",
     "pso_centrality" = "PSO-CG",
     "aco_centrality" = "ACO-CG"
@@ -52,7 +52,7 @@ get_nice_method_name <- function(method) {
 results <- read.csv("results/combined_results.csv") %>%
   select( -Solution_Time, -Time_Per_Iteration, -Iterations, -source_file) %>%
   mutate(optimization_method = get_nice_method_name(optimization_method),
-         optimization_method = fct_relevel(optimization_method, "Random", "SA", "SA-CG", "QSA", "GA-CG", "GRASS", "PSO", "PSO-CG"),
+         optimization_method = fct_relevel(optimization_method, "Random", "SA", "SA-CG", "QSA", "GA", "GA-CG", "GRASS", "PSO", "PSO-CG"),
          size_density = paste0(size, " nodes, density ", density)) %>%
   rename(method = optimization_method,
          S_min = Min_Value,
@@ -65,7 +65,7 @@ results <- read.csv("results/combined_results.csv") %>%
 
 #remove PSO and PSO-CG
 results <- results %>%
-  filter(method %in% c("Random", "SA", "SA-CG", "QSA", "GRASS", "GA-CG"))
+  filter(method %in% c("Random", "SA", "SA-CG", "QSA", "GRASS", "GA", "GA-CG"))
 ```
 
 ### Re-normalise the S value and penalise fixed points
