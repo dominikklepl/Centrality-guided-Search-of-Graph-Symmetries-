@@ -26,7 +26,6 @@ ENV/
 .ropeproject
 
 # Data files
-*.pkl
 *.npz
 *.npy
 data/training/*
@@ -42,7 +41,6 @@ mlflow.db
 # Logs and outputs
 *.log
 logs/
-!kissing_hyperopt/.gitkeep
 
 # OS specific
 .DS_Store
@@ -52,3 +50,4 @@ Thumbs.db
 .ipynb_checkpoints
 
 *Rhistory
+process_ga_cg_solutions.py

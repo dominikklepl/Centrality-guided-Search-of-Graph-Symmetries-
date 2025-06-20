@@ -7,13 +7,18 @@ import numpy as np
 import time
 import argparse
 import traceback
+import multiprocessing
+from tqdm import tqdm
+import io
+import contextlib
+from concurrent.futures import ProcessPoolExecutor, as_completed
 
 # Add project root to path for importing from src
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(PROJECT_ROOT)
 
 # Import utility functions and genetic algorithm
-from src.genetic_algorithm.genetic import islands  # noqa: E402
+from src.genetic_algorithm.genetic_nocg import islands  # noqa: E402
 from src.utils.experiment_utils import (  # noqa: E402
     get_all_test_files,
     is_already_processed,
@@ -22,19 +27,35 @@ from src.utils.experiment_utils import (  # noqa: E402
     get_permutation_output_paths
 )
 
-def process_graph(graph_file, graph_idx, seed=42):
-    """Process a single graph using genetic algorithm search."""
-    print(f"Processing {graph_file}, graph index {graph_idx}")
+def run_single_restart(args):
+    """Run a single restart of the genetic algorithm.
+    
+    This function is designed to be used with ProcessPoolExecutor for parallel processing.
+    
+    Args:
+        args (tuple): (graph_file, graph_idx, run_idx, base_seed, verbose)
+    
+    Returns:
+        dict: Result of a single restart including score, permutation, time, etc.
+    """
+    graph_file, graph_idx, run_idx, base_seed, verbose = args
+    run_seed = base_seed + run_idx
     
     try:
-        # Extract info from filename
-        graph_type = os.path.basename(os.path.dirname(graph_file))
-        
-        # Run the genetic algorithm
-        # Note: islands function loads the file and graph internally
-        total_start_time = time.time()
-        solution_time, permutation = islands(graph_file, graph_idx, np.random.default_rng(seed))
-        total_time = time.time() - total_start_time
+        # Capture stdout to silence the genetic algorithm
+        if not verbose:
+            f = io.StringIO()
+            with contextlib.redirect_stdout(f):
+                # Run the genetic algorithm
+                run_start_time = time.time()
+                solution_time, permutation = islands(graph_file, graph_idx, np.random.default_rng(run_seed))
+                run_time = time.time() - run_start_time
+        else:
+            # Run with normal output
+            print(f"  Run {run_idx+1}: seed={run_seed}")
+            run_start_time = time.time()
+            solution_time, permutation = islands(graph_file, graph_idx, np.random.default_rng(run_seed))
+            run_time = time.time() - run_start_time
         
         # Load graph to compute symmetry value
         with open(graph_file, 'rb') as f:
@@ -51,26 +72,156 @@ def process_graph(graph_file, graph_idx, seed=42):
         # Count fixed points (nodes that remain in the same position)
         num_fixed_points = sum(i == p for i, p in enumerate(permutation))
         
-        print(f"  Solution found for graph {graph_idx} in {solution_time:.2f}s (value: {value:.4f}, fixed points: {num_fixed_points})")
+        # Return the results from this restart
+        return {
+            'permutation': permutation,
+            'value': value,
+            'fixed_points': num_fixed_points,
+            'time': run_time,
+            'solution_time': solution_time,
+            'run_idx': run_idx,
+            'seed': run_seed
+        }
+    
+    except Exception as e:
+        print(f"Error in restart {run_idx} (seed {run_seed}) for {graph_file}, graph {graph_idx}: {e}")
+        traceback.print_exc()
+        return None
+
+def process_graph(graph_file, graph_idx, num_restarts=3, seed=42, verbose=False, parallel=False):
+    """Process a single graph using genetic algorithm search without centrality guidance.
+    
+    Run the algorithm multiple times to get more robust results.
+    """
+    if verbose:
+        print(f"Processing {graph_file}, graph index {graph_idx} with {num_restarts} restarts")
+    
+    try:
+        # Extract info from filename
+        graph_type = os.path.basename(os.path.dirname(graph_file))
+        
+        # For multiple restarts
+        all_scores = []  # List of symmetry scores
+        all_perms = []   # List of permutations
+        all_fixed_points = []  # List of fixed points counts
+        all_times = []   # List of run times
+        all_solution_times = []  # List of solution times
+        
+        # Run multiple times with different seeds
+        total_start_time = time.time()
+        
+        if parallel and num_restarts > 1:
+            # Prepare arguments for parallel execution
+            restart_args = [(graph_file, graph_idx, run_idx, seed, verbose) for run_idx in range(num_restarts)]
+            
+            # Use ProcessPoolExecutor for parallel processing
+            max_workers = min(num_restarts, multiprocessing.cpu_count())
+            with ProcessPoolExecutor(max_workers=max_workers) as executor:
+                # Submit all tasks
+                futures = [executor.submit(run_single_restart, args) for args in restart_args]
+                
+                # Process results as they complete
+                for future in tqdm(as_completed(futures), total=num_restarts, desc="Running restarts", disable=not verbose):
+                    result = future.result()
+                    if result:
+                        all_perms.append(result['permutation'])
+                        all_scores.append(result['value'])
+                        all_fixed_points.append(result['fixed_points'])
+                        all_times.append(result['time'])
+                        all_solution_times.append(result['solution_time'])
+                        
+                        if verbose:
+                            run_idx = result['run_idx']
+                            print(f"    Run {run_idx+1}/{num_restarts}: Score: {result['value']:.6f}, "
+                                  f"fixed points: {result['fixed_points']}, time: {result['time']:.2f}s")
+        else:
+            # Sequential processing
+            for run_idx in range(num_restarts):
+                result = run_single_restart((graph_file, graph_idx, run_idx, seed, verbose))
+                if result:
+                    all_perms.append(result['permutation'])
+                    all_scores.append(result['value'])
+                    all_fixed_points.append(result['fixed_points'])
+                    all_times.append(result['time'])
+                    all_solution_times.append(result['solution_time'])
+                    
+                    if verbose:
+                        print(f"    Run {run_idx+1}/{num_restarts}: Score: {result['value']:.6f}, "
+                              f"fixed points: {result['fixed_points']}, time: {result['time']:.2f}s")
+        
+        total_time = time.time() - total_start_time
+        
+        # Find the best permutation (minimum score)
+        best_idx = np.argmin(all_scores)
+        best_perm = all_perms[best_idx]
+        best_score = all_scores[best_idx]
+        best_fixed_points = all_fixed_points[best_idx]
+        
+        # Calculate median and max values
+        median_idx = np.argsort(all_scores)[len(all_scores) // 2]
+        max_idx = np.argmax(all_scores)
+        
+        median_score = all_scores[median_idx]
+        max_score = all_scores[max_idx]
+        
+        median_fixed_points = all_fixed_points[median_idx]
+        max_fixed_points = all_fixed_points[max_idx]
+        
+        if verbose:
+            print(f"  Summary for graph {graph_idx}:")
+            print(f"    Min score: {best_score:.6f} with {best_fixed_points} fixed points")
+            print(f"    Median score: {median_score:.6f} with {median_fixed_points} fixed points")
+            print(f"    Max score: {max_score:.6f} with {max_fixed_points} fixed points")
+            print(f"    Total time: {total_time:.2f}s")
         
         # Get output paths and save permutation
         _, _, _, pickle_base_name = get_permutation_output_paths(graph_file, graph_idx, graph_type, "GA")
-        csv_file = save_permutation_result(permutation, graph_file, graph_idx, graph_type, "GA")
+        csv_file = save_permutation_result(
+            best_perm, 
+            graph_file, 
+            graph_idx, 
+            graph_type, 
+            "GA",
+            all_permutations=all_perms,
+            all_values=all_scores,
+            all_fixed_points=all_fixed_points
+        )
         
-        print(f"  Saved permutation to {csv_file}")
+        if verbose:
+            print(f"  Saved all {len(all_perms)} permutations to {csv_file}")
+        
+        # Create a list of all permutations to return
+        all_perms_list = []
+        for i in range(len(all_perms)):
+            perm_dict = {
+                'permutation': all_perms[i],
+                'value': all_scores[i],
+                'fixed_points': all_fixed_points[i],
+                'run': i,
+            }
+            all_perms_list.append(perm_dict)
         
         # Return the result for later collection
         return {
             'file': graph_file,
             'index': graph_idx,
-            'permutation': permutation,
-            'time': solution_time,
+            'permutation': best_perm,
+            'time': np.mean(all_solution_times),  # Average time per run
             'total_time': total_time,
-            'value': value,  # Using the recomputed symmetry value
+            'value': best_score,
             'graph_type': graph_type,
             'base_name': pickle_base_name,
             'n_iter': 1,  # GA doesn't use n_iter like random search
-            'fixed_points': num_fixed_points
+            'fixed_points': best_fixed_points,
+            'min_value': best_score,
+            'median_value': median_score,
+            'max_value': max_score,
+            'min_value_fixed_points': best_fixed_points,
+            'median_value_fixed_points': median_fixed_points,
+            'max_value_fixed_points': max_fixed_points,
+            'all_permutations': all_perms_list,  # Store all permutations and their metrics
+            'num_restarts': num_restarts,
+            'restarts': num_restarts,
         }
     
     except Exception as e:
@@ -79,12 +230,15 @@ def process_graph(graph_file, graph_idx, seed=42):
         return None
 
 def main():
-    """Process all test graphs with genetic algorithm search."""
+    """Process all test graphs with genetic algorithm search without centrality guidance."""
     parser = argparse.ArgumentParser(description="Run genetic algorithm search on test graphs")
     parser.add_argument("--graph-type", type=str, help="Only process specific graph type (BA, ER, LRM_ER_rewired)")
     parser.add_argument("--file", type=str, help="Only process specific file (full path)")
     parser.add_argument("--index", type=int, help="Only process specific graph index")
     parser.add_argument("--all", action="store_true", help="Process all files in data/test directory")
+    parser.add_argument("--verbose", action="store_true", help="Display detailed output from the genetic algorithm")
+    parser.add_argument("--restarts", type=int, default=3, help="Number of times to run the algorithm (default: 3)")
+    parser.add_argument("--parallel", action="store_true", help="Enable parallel processing for multiple restarts")
     args = parser.parse_args()
     
     # If no arguments are provided or --all is specified, process all files
@@ -138,8 +292,12 @@ def main():
     
     # No parallelization as GA uses multiprocessing internally
     print("Running in single-process mode (GA uses parallelization internally)")
-    for file, idx in all_tasks:
-        result = process_graph(file, idx, 42 + idx)
+    print(f"Using {args.restarts} restarts per graph for more robust results")
+    if args.parallel:
+        print(f"Parallel processing for restarts enabled (max workers: {min(args.restarts, multiprocessing.cpu_count())})")
+    
+    for file, idx in tqdm(all_tasks, desc="Processing graphs", unit="graph", disable=args.verbose):
+        result = process_graph(file, idx, num_restarts=args.restarts, seed=42 + idx, verbose=args.verbose, parallel=args.parallel)
         if result:
             results.append(result)
             if result['file'] not in file_results:

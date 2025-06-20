@@ -40,6 +40,7 @@ method_name_mapping <- c(
     "pso" = "PSO",
     "qsa" = "QSA",
     "genetic" = "GA",
+    "ga_cg" = "GA-CG",
     "pso_centrality" = "PSO-CG",
     "aco_centrality" = "ACO-CG"
 )
@@ -51,7 +52,7 @@ get_nice_method_name <- function(method) {
 results <- read.csv("results/combined_results.csv") %>%
   select( -Solution_Time, -Time_Per_Iteration, -Iterations, -source_file) %>%
   mutate(optimization_method = get_nice_method_name(optimization_method),
-         optimization_method = fct_relevel(optimization_method, "Random", "SA", "SA-CG", "QSA", "GRASS", "PSO", "PSO-CG"),
+         optimization_method = fct_relevel(optimization_method, "Random", "SA", "SA-CG", "QSA", "GA-CG", "GRASS", "PSO", "PSO-CG"),
          size_density = paste0(size, " nodes, density ", density)) %>%
   rename(method = optimization_method,
          S_min = Min_Value,
@@ -64,78 +65,66 @@ results <- read.csv("results/combined_results.csv") %>%
 
 #remove PSO and PSO-CG
 results <- results %>%
-  filter(method %in% c("Random", "SA", "SA-CG", "QSA", "GRASS"))
-
+  filter(method %in% c("Random", "SA", "SA-CG", "QSA", "GRASS", "GA-CG"))
 ```
 
-### Normalise the S value and penalise fixed points
-Normalised Score = 1 - ((1 - S / S_max) * (1 - FixedPoints / n))
-
-S_max is determined for each individual graph. This should typically be the random search result.
-
+### Re-normalise the S value and penalise fixed points
 ```{r}
-compute_symmetry_score <- function(S_value, fixed_points, n, S_max = 0.5) {
-  S_term <- 1 - (S_value / S_max)
-  FP_term <- 1 - (fixed_points / n)
-  combined_score <- S_term * FP_term
-  return(1 - combined_score)  # Invert so lower is better
+compute_symmetry_score <- function(S_value, fixed_points, n) {
+  S_raw = S_value * (n*(n-1))
+  denominator = (n*(n-1)) - 2*fixed_points*(fixed_points-1)
+  return(S_raw/denominator)
 }
 
-# Apply to your results dataframe
+
 results <- results %>%
   group_by(type, size, density, Graph_Index) %>%
   mutate(
     size = as.numeric(size),
     Score_min = compute_symmetry_score(S_value = S_min,
                                        fixed_points = FP_min,
-                                       n = size,
-                                       S_max = max(S_min)),
+                                       n = size),
     Score_median = compute_symmetry_score(S_value = S_median,
                                             fixed_points = FP_median,
-                                            n = size,
-                                            S_max = max(S_min)),
+                                            n = size),
     Score_max = compute_symmetry_score(S_value = S_max,
-                                            fixed_points = FP_min,
-                                            n = size,
-                                            S_max = max(S_min))
+                                            fixed_points = FP_max,
+                                            n = size)
   ) %>%
+  mutate(Score_min = Score_min / max(Score_min),
+         Score_median = Score_median / max(Score_median),
+         Score_max = Score_max / max(Score_max)) %>%
   ungroup() %>%
-  select(-Graph_Index)
-  # filter(method != "Random")
-```
-
-And visualise it how it behaves with respect to original S_value and fixed points
-```{r}
-ggscatter(results, "S_min", "Score_min", color="FP_min")+
-  scale_color_viridis_c()+
-  theme_get()
+  select(-Graph_Index) %>%
+  filter(method != "Random")
 ```
 
 Compute statistical comparisons of methods
 ```{r}
-library(rstatix)
-stats <- results %>%
-  group_by(type, size, density, rewired) %>%
-  rstatix::wilcox_test(Score_min ~ method) %>%
-  adjust_pvalue(method = "fdr") %>%
-  add_significance() %>%
-  mutate(condition = paste(type, density, rewired, sep = ", "))
-
-# Plot: single heatmap
-ggplot(stats, aes(x = size, y = condition, fill = p.adj)) +
-  geom_tile(color = "white") +
-  geom_text(aes(label = p.adj.signif), colour = "black", size = 4) +
-  scale_fill_gradientn(
-    colours = c("darkred", "white", "darkblue"),
-    values = scales::rescale(c(0, 0.05, 1)),
-    name = "Adjusted p"
-  ) +
-  theme_minimal(base_size = 13) +
-  labs(
-    x = "Graph Size",
-    y = "Condition (type, density, rewired)",
-    title = "Wilcoxon Test Results (FDR-corrected p-values)"
-  )
+# library(rstatix)
+# stats <- results %>%
+#   group_by(type, size, density, rewired) %>%
+#   rstatix::wilcox_test(Score_min ~ method) %>%
+#   adjust_pvalue(method = "fdr") %>%
+#   add_significance() %>%
+#   mutate(condition = paste(type, density, rewired, sep = ", "))
+# 
+# # Plot: single heatmap
+# ggplot(stats, aes(x = size, y = condition, fill = p.adj)) +
+#   geom_tile(color = "white") +
+#   geom_text(aes(label = p.adj.signif), colour = "black", size = 4) +
+#   facet_wrap(group1~group2)+
+#   scale_fill_gradientn(
+#     colours = c("darkred", "white", "darkblue"),
+#     values = scales::rescale(c(0, 0.05, 1)),
+#     name = "Adjusted p"
+#   ) +
+#   theme_minimal(base_size = 13) +
+#   labs(
+#     x = "Graph Size",
+#     y = "Condition (type, density, rewired)",
+#     title = "Wilcoxon Test Results (FDR-corrected p-values)"
+#   )
 ```
 
 
@@ -202,6 +191,8 @@ for (which_measure in measures) {
 }
 ```
 
+
+
 ### LRM and LRM-rewired
 ```{r}
 
@@ -236,8 +227,6 @@ for(which_measure in measures){
 ## Plot violins
 ### Erdos Renyi Graphs
 ```{r}
-measures = c("min", "max", "median")
-
 for (which_measure in measures) {
   fig_ER_1 = results %>%
     filter(type == "ER") %>%
@@ -325,20 +314,43 @@ for(which_measure in measures){
 }
 ```
 
+### Look at fixed points to S-value distributions
+We'll use just rewired LRM - we know there is some symmetry but not perfect
+```{r}
+fig = results %>%
+  filter(type == "LRM_ER_rewired") %>%
+  filter(rewired > 0) %>%
+  filter(method != "Random") %>%
+  mutate(FP_min = FP_min / size,
+         density = as.factor(density)) %>%
+  ggscatter(x="S_min", y="FP_min", color="method", shape = "density")+
+  scale_color_tableau()+
+  facet_grid(size~rewired, axes="all", labeller = "label_both")+
+  theme_get()
+  
+fig
+```
+
+
 
 
 ### Stability across runs
 ```{r}
 stability = results %>%
   group_by(method, type, size, density) %>%
-  mutate(S_stability = S_max - S_min,
-         normalised_stability = Score_max - Score_min)
+  mutate(S_stability = abs(S_max - S_median),
+         stability = abs(Score_max - Score_median))
 
 fig_stable = ggviolin(stability, x = "method", y = "S_stability", fill = "method", trim = T, draw_quantiles = 0.5)+
-  facet_grid(density~type, axes="all", labeller = label_both)+
+  facet_grid(density~type, axes="all", labeller = label_both, scales="free")+
+  # geom_hline(aes(yintercept = 1e-5))+
+  # scale_y_continuous(trans = 'log10') +
+  scale_fill_tableau()+
+  # annotation_logticks(sides = "l") +
   labs(x = NULL, y = "S(A,P)_max - S(A,P)_min", title = "Optimiser Stability")+
   theme_get()+
-  theme(legend.position = "none")
+  theme(legend.position = "none",
+        axis.text.x = element_text(angle = 45, hjust = 1))
 fig_stable
 
 ggsave("figures/stability.png", fig_stable, width = 8, height = 5)
@@ -348,28 +360,22 @@ ggsave("figures/stability.png", fig_stable, width = 8, height = 5)
 ### Execution Time
 ```{r}
 fig4 <- results %>%
-  mutate(Total_Time = Total_Time / 5) %>%
-  ggviolin(x = "method", y = "Total_Time", fill = "method", trim = T, draw_quantiles = 0.5) +
-  facet_grid(size~density, labeller = label_both, scales = "free_y", axes="all") +
+  filter(type == "LRM_ER_rewired") %>%
+  mutate(Total_Time = Total_Time / Restarts) %>%
+  ggboxplot(x = "method", y = "Total_Time", fill = "method") +
+  facet_grid(size~rewired, labeller = label_both, scales = "free_y", axes="all") +
   scale_y_continuous(trans = 'log10') +
   scale_fill_tableau()+
   annotation_logticks(sides = "l") +
   labs(
     x = NULL,
-    y = "Execution Time (log(s))",
+    y = "Average Execution Time (log(s))",
     fill = NULL
   ) +
   theme_get()+
-  theme(
-    strip.text = element_text(face = "bold"),
-    axis.title = element_text(face = "bold"),
-    axis.text = element_text(colour = "black"),
-    legend.position = "none",
-    legend.title = element_text(face = "bold"),
-    panel.spacing = unit(1, "lines")
-  )
+  theme(legend.position = "none")
 fig4
 
-ggsave("figures/execution_times.png", fig4, width = 7, height = 6, dpi = 300)
+ggsave("figures/execution_times.png", fig4, width = 15, height = 6, dpi = 300)
 ```
 

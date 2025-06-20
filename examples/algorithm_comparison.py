@@ -225,18 +225,18 @@ def main():
     # GRASS parameters
     opt = GRASS(
         A=np.zeros((1, 1)),  # Placeholder, will be reset below
-        m=366,
+        m=4000,
         gamma=0.0501103393315655,
         learning_rate=0.0019081066374075036,
         fixed_point_penalty_weight=389.6027008716783,
         beta=5.356129271916843,
         max_iter=N_ITERS,
         early_stopping_patience=100,
-        eval_mode="argmax",
+        eval_mode="hungarian",
         lambda_l2=0.0,
         lambda_ortho=0.0,
-        use_GPU=False,
-        verbose=False,
+        use_GPU=True,
+        verbose=True,
     )
     opt.reset(A)
 

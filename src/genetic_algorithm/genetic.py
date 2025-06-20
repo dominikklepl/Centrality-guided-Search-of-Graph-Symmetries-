@@ -77,7 +77,7 @@ def islands(sourcename, sim, rng):
     fitnesses = [ind.fitness for ind in pop.population]
     print(max(fitnesses), np.mean(fitnesses))
 
-    pool = multiprocessing.Pool(5)
+    pool = multiprocessing.Pool(10)
     gen = 0
     last_best = None
     best_ind = None

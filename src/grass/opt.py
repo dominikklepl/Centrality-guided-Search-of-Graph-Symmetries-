@@ -53,8 +53,8 @@ class GRASS(torch.nn.Module):
         self.device = torch.device("cuda" if use_GPU else "cpu")
         self.scheduler_patience = scheduler_patience
         self.scheduler_factor = scheduler_factor
-        self.lambda_l2 = 0.0
-        self.lambda_ortho = 0.0
+        self.lambda_l2 = lambda_l2
+        self.lambda_ortho = lambda_ortho
         self.verbose = verbose
         self.seed = seed
 
@@ -92,8 +92,17 @@ class GRASS(torch.nn.Module):
             np.random.seed(self.seed)
             
         if self.init_method == "random":
-            self.S = torch.nn.Parameter(torch.rand((self.n, self.m)))
-            self.T = torch.nn.Parameter(torch.rand((self.n, self.m)))
+            S = torch.rand((self.n, self.m), device=self.device)
+            T = torch.rand((self.n, self.m), device=self.device)
+            self.S = torch.nn.Parameter(S / torch.norm(S, dim=1, keepdim=True))
+            self.T = torch.nn.Parameter(T/ torch.norm(T, dim=1, keepdim=True))
+        elif self.init_method == "barycenter":
+            self.S = torch.nn.Parameter(
+                torch.ones((self.n, self.m), device=self.device) / self.n
+            )
+            self.T = torch.nn.Parameter(
+                torch.ones((self.n, self.m), device=self.device) / self.n
+            )
         elif self.init_method == "spectral":
             S_init = spectral_initialisation(self.A_orig, self.m)
             self.S = torch.nn.Parameter(torch.tensor(S_init))
@@ -163,15 +172,14 @@ class GRASS(torch.nn.Module):
         """Compute the total loss for the GRASS optimization."""
         PA = P_soft @ A
         PAPt = PA @ P_soft.T
-        symmetry_loss = torch.norm(A - PAPt, p="fro") ** 2 / (self.n * (self.n - 1))
-
+        
         diag = torch.diagonal(P_soft)
-        fixed_point_count = torch.sum(diag)
-        fixed_point_penalty = torch.sum(diag**2)
-        if fixed_point_count > self.n / 2:
-            fixed_point_penalty += self.fixed_point_penalty_weight * (
-                fixed_point_count - self.n / 2
-            )
+        FP = torch.sum(diag**2)
+        denominator = (self.n * (self.n - 1)) - (2*FP*(FP-1))
+        symmetry_loss = torch.norm(A - PAPt, p="fro") ** 2 / denominator
+        
+        fixed_point_penalty = torch.sum(diag**2) / self.n
+        fixed_point_penalty = self.fixed_point_penalty_weight * fixed_point_penalty
 
         if centrality_vector is not None:
             if centrality_vector.ndim == 1:
@@ -282,33 +290,37 @@ class GRASS(torch.nn.Module):
         """
         P_soft_np = P_soft.detach().cpu().numpy()
 
-        # Convert to hard permutation based on evaluation mode
-        if not hasattr(self, "eval_mode") or self.eval_mode == "hungarian":
-            # Hungarian algorithm for optimal assignment
-            row_idx, col_idx = linear_sum_assignment(P_soft_np, maximize=True)
-            P_hard = np.zeros_like(P_soft_np)
-            P_hard[row_idx, col_idx] = 1
-        elif self.eval_mode == "argmax":
-            # Greedy argmax to ensure a valid permutation matrix
-            P_hard = np.zeros_like(P_soft_np)
-            # Make a copy to modify values as we assign
-            scores = P_soft_np.copy()
-            for _ in range(P_soft_np.shape[0]):
-                # Find max value in the entire matrix
-                i, j = np.unravel_index(np.argmax(scores), scores.shape)
-                P_hard[i, j] = 1
-                # Zero out the corresponding row and column to avoid reusing
-                scores[i, :] = -1
-                scores[:, j] = -1
+        # Hungarina method
+        row_idx, col_idx = linear_sum_assignment(P_soft_np, maximize=True)
+        P_hard_hungarian = np.zeros_like(P_soft_np)
+        P_hard_hungarian[row_idx, col_idx] = 1
+        
+        A_P = P_hard_hungarian @ A_orig @ P_hard_hungarian.T
+        loss_hungarian = np.linalg.norm(A_orig - A_P, ord="fro") ** 2 / (self.n * (self.n - 1))
+            
+        # Greddy argmax method
+        P_hard_argmax = np.zeros_like(P_soft_np)
+        # Make a copy to modify values as we assign
+        scores = P_soft_np.copy()
+        for _ in range(P_soft_np.shape[0]):
+            # Find max value in the entire matrix
+            i, j = np.unravel_index(np.argmax(scores), scores.shape)
+            P_hard_argmax[i, j] = 1
+            scores[i, :] = -1
+            scores[:, j] = -1
+
+        A_P = P_hard_argmax @ A_orig @ P_hard_argmax.T
+        loss_argmax = np.linalg.norm(A_orig - A_P, ord="fro") ** 2 / (self.n * (self.n - 1))
+
+
+        # Choose the best method based on the loss
+        if loss_hungarian < loss_argmax:
+            P_hard = P_hard_hungarian
+            loss = loss_hungarian
         else:
-            raise ValueError(
-                f"Unknown eval_mode: {self.eval_mode}. Use 'hungarian' or 'argmax'"
-            )
-
-        # Compute symmetry loss
-        A_P = P_hard @ A_orig @ P_hard.T
-        loss = np.linalg.norm(A_orig - A_P, ord="fro") ** 2 / (self.n * (self.n - 1))
-
+            P_hard = P_hard_argmax
+            loss = loss_argmax
+        
         return P_hard, P_soft_np, loss
 
 

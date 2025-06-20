@@ -39,17 +39,18 @@ def main():
     start = time.time()
     opt = GRASS(
         A=np.zeros((10, 10)), 
-        m=200,
+        m=400,
         gamma=0.016,
         learning_rate=0.007,
         fixed_point_penalty_weight=600,
         beta=30,
-        max_iter=1000,
+        max_iter=30000,
         early_stopping_patience=100,
-        eval_mode="argmax",
+        eval_mode="hungarian",
         lambda_l2=0.0,
-        lambda_ortho=1e-2,
+        lambda_ortho=0.0,
         verbose=True,
+        use_GPU=True
     )
     opt.reset(A)
     

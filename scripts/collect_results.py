@@ -19,7 +19,7 @@ def extract_graph_info(filename):
     # Extract optimization method from the directory structure
     optimization_method = None
     for part in path_parts:
-        if part in ['annealing', 'annealing_centrality', 'grass', 'aco', 'pso', 'pso_centrality', 'genetic', 'random', 'qsa']:
+        if part in ['annealing', 'annealing_centrality', 'grass', 'aco', 'pso', 'pso_centrality', 'ga_cg', 'random', 'qsa']:
             optimization_method = part
             break
     
@@ -75,7 +75,7 @@ def collect_results(base_dir, output_file):
                 
             # Skip files that contain "Permutations" in their path
             if "Permutations" in file_path:
-                print(f"Skipping permutation file: {file_path}")
+                # print(f"Skipping permutation file: {file_path}")
                 continue
                 
             # Read the CSV file
