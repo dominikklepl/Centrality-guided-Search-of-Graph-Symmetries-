@@ -378,13 +378,15 @@ fig
 ### Stability across runs
 ```{r}
 stability = results %>%
-  group_by(method, type, size, density) %>%
-  mutate(S_stability = abs(S_max - S_median),
-         stability = abs(Score_max - Score_median))
+  filter(type == "LRM_ER_rewired") %>%
+  mutate(S_stability = abs(S_max - S_min),
+         stability = abs(Score_max - Score_min)) %>%
+  group_by(density, rewired)
+  # mutate(S_stability = scale(S_stability))
+  
 
-fig_stable = ggviolin(stability, x = "method", y = "S_stability", fill = "method", trim = T, draw_quantiles = 0.5)+
-  facet_grid(density~type, axes="all", labeller = label_both, scales="free")+
-  # geom_hline(aes(yintercept = 1e-5))+
+fig_stable = ggboxplot(stability, x = "method", y = "S_stability", fill = "method")+
+  facet_grid(density ~ rewired, axes="all", labeller = label_both, scales="free_y")+
   # scale_y_continuous(trans = 'log10') +
   scale_fill_tableau()+
   # annotation_logticks(sides = "l") +
@@ -394,13 +396,13 @@ fig_stable = ggviolin(stability, x = "method", y = "S_stability", fill = "method
         axis.text.x = element_text(angle = 45, hjust = 1))
 fig_stable
 
-ggsave("figures/stability.png", fig_stable, width = 8, height = 5)
+ggsave("figures/stability.png", fig_stable, width = 15, height = 6)
 ```
 
 
 ### Execution Time
 ```{r}
-fig4 <- results %>%
+fig_time <- results %>%
   filter(type == "LRM_ER_rewired") %>%
   mutate(Total_Time = Total_Time / Restarts) %>%
   ggboxplot(x = "method", y = "Total_Time", fill = "method") +
@@ -414,9 +416,10 @@ fig4 <- results %>%
     fill = NULL
   ) +
   theme_get()+
-  theme(legend.position = "none")
-fig4
+  theme(legend.position = "none",
+        axis.text.x = element_text(angle = 45, hjust = 1))
+fig_time
 
-ggsave("figures/execution_times.png", fig4, width = 15, height = 6, dpi = 300)
+ggsave("figures/execution_times.png", fig_time, width = 15, height = 6, dpi = 300)
 ```
 

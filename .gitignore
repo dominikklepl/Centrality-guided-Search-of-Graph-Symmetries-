@@ -32,7 +32,7 @@ data/training/*
 data/test/*
 !data/training/.gitkeep
 !data/test/.gitkeep
-solutions/
+# solutions/
 
 # MLflow
 mlruns/
