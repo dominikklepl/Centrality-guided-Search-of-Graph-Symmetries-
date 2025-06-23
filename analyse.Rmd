@@ -11,10 +11,12 @@ output:
 library(tidyverse)
 library(ggpubr)
 library(ggthemes)
-theme_set(theme_tufte(base_size = 14)+
+library(patchwork)
+
+theme_set(theme_tufte(base_size = 15)+
             theme(axis.line = element_line(),
                   plot.title = element_text(hjust = 0.5),
-                  plot.background = element_rect(fill = "white"),
+                  plot.background = element_rect(fill = "white", colour = "white"),
                   strip.text = element_text(face = "bold"),
                   axis.title = element_text(face = "bold"),
                   axis.text = element_text(colour = "black"),
@@ -52,7 +54,7 @@ get_nice_method_name <- function(method) {
 results <- read.csv("results/combined_results.csv") %>%
   select( -Solution_Time, -Time_Per_Iteration, -Iterations, -source_file) %>%
   mutate(optimization_method = get_nice_method_name(optimization_method),
-         optimization_method = fct_relevel(optimization_method, "Random", "SA", "SA-CG", "QSA", "GA", "GA-CG", "GRASS", "PSO", "PSO-CG"),
+         optimization_method = fct_relevel(optimization_method, "Random", "SA", "SA-CG", "QSA", "GA", "GA-CG", "GRASS"),
          size_density = paste0(size, " nodes, density ", density)) %>%
   rename(method = optimization_method,
          S_min = Min_Value,
@@ -64,8 +66,8 @@ results <- read.csv("results/combined_results.csv") %>%
          type = graph_type)
 
 #remove PSO and PSO-CG
-results <- results %>%
-  filter(method %in% c("Random", "SA", "SA-CG", "QSA", "GRASS", "GA", "GA-CG"))
+# results <- results %>%
+#   filter(method %in% c("Random", "SA", "SA-CG", "QSA", "GRASS", "GA", "GA-CG"))
 ```
 
 ### Re-normalise the S value and penalise fixed points
@@ -99,36 +101,78 @@ results <- results %>%
   filter(method != "Random")
 ```
 
-Compute statistical comparisons of methods
+## Does centrality help
 ```{r}
-# library(rstatix)
-# stats <- results %>%
-#   group_by(type, size, density, rewired) %>%
-#   rstatix::wilcox_test(Score_min ~ method) %>%
-#   adjust_pvalue(method = "fdr") %>%
-#   add_significance() %>%
-#   mutate(condition = paste(type, density, rewired, sep = ", "))
-# 
-# # Plot: single heatmap
-# ggplot(stats, aes(x = size, y = condition, fill = p.adj)) +
-#   geom_tile(color = "white") +
-#   geom_text(aes(label = p.adj.signif), colour = "black", size = 4) +
-#   facet_wrap(group1~group2)+
-#   scale_fill_gradientn(
-#     colours = c("darkred", "white", "darkblue"),
-#     values = scales::rescale(c(0, 0.05, 1)),
-#     name = "Adjusted p"
-#   ) +
-#   theme_minimal(base_size = 13) +
-#   labs(
-#     x = "Graph Size",
-#     y = "Condition (type, density, rewired)",
-#     title = "Wilcoxon Test Results (FDR-corrected p-values)"
-#   )
+centrality = results %>%
+  filter(method %in% c("SA", "SA-CG", "GA", "GA-CG")) %>%
+  mutate(centrality = ifelse(grepl("CG", method), "Centrality Guided", "Unguided"),
+         centrality = as.factor(centrality))
+```
+
+### Simulated annealing
+```{r}
+sa = centrality %>%
+  filter(method %in% c("SA", "SA-CG"))
+
+
+sa_er_ba_plot = sa %>%
+  filter(type != "LRM_ER_rewired") %>%
+  ggboxplot("type", "Score_min", fill = "centrality")+
+  facet_grid(density ~ size, scales="free", axes="all", labeller = "label_both")+
+  theme_get()+
+  labs(fill=NULL, title = "Erdos-Renyi and Barabasi-Albert", x = "Graph type", y="FP-normalised S(A)")+
+  scale_fill_tableau()
+
+sa_lrm_plot = sa %>%
+  filter(type == "LRM_ER_rewired") %>%
+  ggboxplot("rewired", "Score_min", fill = "centrality")+
+  facet_grid(density ~ size, scales="free", axes="all", labeller = "label_both")+
+  theme_get()+
+  labs(fill=NULL, title = "LRM-ER Rewired", x = "Rewiring", y="FP-normalised S(A)")+
+  scale_fill_tableau()
+centrality_gain_SA = sa_lrm_plot + sa_er_ba_plot + plot_annotation(tag_levels = "A", title = "Simulated Annealing") + plot_layout(guides="collect") & theme(legend.position = "bottom")
+# centrality_gain_SA
+
+ggsave("figures/centrality_gain_SA.png", centrality_gain_SA, width = 16, height = 6.5)
+```
+
+### Genetic Algorithm
+```{r}
+ga = centrality %>%
+  filter(method %in% c("GA", "GA-CG"))
+
+
+ga_er_ba_plot = ga %>%
+  filter(type != "LRM_ER_rewired") %>%
+  ggboxplot("type", "Score_min", fill = "centrality")+
+  facet_grid(density ~ size, scales="free", axes="all", labeller = "label_both")+
+  theme_get()+
+  labs(fill=NULL, title = "Erdos-Renyi and Barabasi-Albert", x = "Graph type", y="FP-normalised S(A)")+
+  scale_fill_tableau()
+
+ga_lrm_plot = ga %>%
+  filter(type == "LRM_ER_rewired") %>%
+  ggboxplot("rewired", "Score_min", fill = "centrality")+
+  facet_grid(density ~ size, scales="free", axes="all", labeller = "label_both")+
+  theme_get()+
+  labs(fill=NULL, title = "LRM-ER Rewired", x = "Rewiring", y="FP-normalised S(A)")+
+  scale_fill_tableau()
+
+centrality_gain_GA = ga_lrm_plot + ga_er_ba_plot + plot_annotation(tag_levels = "A", title = "Genetic Algorithms") + plot_layout(guides="collect") & theme(legend.position = "bottom")
+# centrality_gain_GA
+
+ggsave("figures/centrality_gain_GA.png", centrality_gain_GA, width = 16, height = 6.5)
 ```
 
 
+
+
 ## Plot boxplots
+```{r}
+results <- results %>%
+  filter(method %in% c("SA-CG", "QSA", "GRASS", "GA-CG"))
+```
+
 
 ### Erdos Renyi Graphs
 ```{r}
@@ -227,91 +271,89 @@ for(which_measure in measures){
 ## Plot violins
 ### Erdos Renyi Graphs
 ```{r}
-for (which_measure in measures) {
-  fig_ER_1 = results %>%
-    filter(type == "ER") %>%
-    ggviolin(x = "density", y = paste0("Score_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
-    facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
-    scale_fill_tableau()+
-    theme_get()+
-    labs(title = "Erdos-Renyi Graphs", x = "Density", y = "Normalised Score", fill=NULL)+
-    theme(legend.position = "top")
-  fig_ER_1
-  
-  ggsave(paste0("figures/", which_measure,"/normalised_ER_violin.png"), fig_ER_1, width = 7, height = 5)
-  
-  fig_ER_2 = results %>%
-    filter(type == "ER") %>%
-    ggviolin(x = "density", y = paste0("S_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
-    facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
-    scale_fill_tableau()+
-    theme_get()+
-    labs(title = "Erdos-Renyi Graphs", x = "Density", y = "S(A,P)", fill=NULL)+
-    theme(legend.position = "top")
-  fig_ER_2
-  
-  ggsave(paste0("figures/", which_measure,"/S_value_ER_violin.png"), fig_ER_2, width = 7, height = 5)
-}
+# for (which_measure in measures) {
+#   fig_ER_1 = results %>%
+#     filter(type == "ER") %>%
+#     ggviolin(x = "density", y = paste0("Score_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
+#     facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
+#     scale_fill_tableau()+
+#     theme_get()+
+#     labs(title = "Erdos-Renyi Graphs", x = "Density", y = "Normalised Score", fill=NULL)+
+#     theme(legend.position = "top")
+#   fig_ER_1
+#   
+#   ggsave(paste0("figures/", which_measure,"/normalised_ER_violin.png"), fig_ER_1, width = 7, height = 5)
+#   
+#   fig_ER_2 = results %>%
+#     filter(type == "ER") %>%
+#     ggviolin(x = "density", y = paste0("S_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
+#     facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
+#     scale_fill_tableau()+
+#     theme_get()+
+#     labs(title = "Erdos-Renyi Graphs", x = "Density", y = "S(A,P)", fill=NULL)+
+#     theme(legend.position = "top")
+#   fig_ER_2
+#   
+#   ggsave(paste0("figures/", which_measure,"/S_value_ER_violin.png"), fig_ER_2, width = 7, height = 5)
+# }
 ```
 
 ### Barabasi-Albert Graphs
 ```{r}
-
-for (which_measure in measures) {
-  fig_BA_1 = results %>%
-    filter(type == "BA") %>%
-    ggviolin(x = "density", y = paste0("Score_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
-    facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
-    scale_fill_tableau()+
-    theme_get()+
-    labs(title = "Barabasi-Albert Graphs", x = "Density", y = "Normalised Score", fill=NULL)+
-    theme(legend.position = "top")
-  fig_ER_1
-  
-  ggsave(paste0("figures/", which_measure, "/normalised_BA_violin.png"), fig_BA_1, width = 7, height = 5)
-  
-  fig_BA_2 = results %>%
-    filter(type == "BA") %>%
-    ggviolin(x = "density", y = paste0("S_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
-    facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
-    scale_fill_tableau()+
-    theme_get()+
-    labs(title = "Barabasi-Albert Graphs", x = "Density", y = "S(A,P)", fill=NULL)+
-    theme(legend.position = "top")
-  fig_BA_2
-  
-  ggsave(paste0("figures/", which_measure, "/Svalue_BA_violin.png"), fig_BA_2, width = 7, height = 5)
-}
+# for (which_measure in measures) {
+#   fig_BA_1 = results %>%
+#     filter(type == "BA") %>%
+#     ggviolin(x = "density", y = paste0("Score_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
+#     facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
+#     scale_fill_tableau()+
+#     theme_get()+
+#     labs(title = "Barabasi-Albert Graphs", x = "Density", y = "Normalised Score", fill=NULL)+
+#     theme(legend.position = "top")
+#   fig_ER_1
+#   
+#   ggsave(paste0("figures/", which_measure, "/normalised_BA_violin.png"), fig_BA_1, width = 7, height = 5)
+#   
+#   fig_BA_2 = results %>%
+#     filter(type == "BA") %>%
+#     ggviolin(x = "density", y = paste0("S_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
+#     facet_wrap(~size, axes="all", scales="free", labeller = label_both)+
+#     scale_fill_tableau()+
+#     theme_get()+
+#     labs(title = "Barabasi-Albert Graphs", x = "Density", y = "S(A,P)", fill=NULL)+
+#     theme(legend.position = "top")
+#   fig_BA_2
+#   
+#   ggsave(paste0("figures/", which_measure, "/Svalue_BA_violin.png"), fig_BA_2, width = 7, height = 5)
+# }
 ```
 
 ### LRM and LRM-rewired
 ```{r}
-
-for(which_measure in measures){
-  fig_LRM_1 = results %>%
-    filter(type == "LRM_ER_rewired") %>%
-    ggviolin(x = "rewired", y = paste0("Score_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
-    facet_grid(density~size, axes="all", scales="free", labeller = label_both)+
-    scale_fill_tableau()+
-    theme_get()+
-    labs(title = "LRM Graphs", x = "Rewiring", y = "Normalised Score", fill=NULL)+
-    theme(legend.position = "top")
-  fig_LRM_1
-  
-  ggsave(paste0("figures/", which_measure, "/normalised_LRM_violin.png"), fig_LRM_1, width = 7, height = 7)
-  
-  fig_LRM_2 = results %>%
-    filter(type == "LRM_ER_rewired") %>%
-    ggviolin(x = "rewired", y = paste0("S_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
-    facet_grid(density~size, axes="all", scales="free", labeller = label_both)+
-    scale_fill_tableau()+
-    theme_get()+
-    labs(title = "LRM Graphs", x = "Rewiring", y = "S(A,P)", fill=NULL)+
-    theme(legend.position = "top")
-  fig_LRM_2
-  
-  ggsave(paste0("figures/", which_measure, "/Svalue_LRM_violin.png"), fig_LRM_2, width = 7, height = 7)
-}
+# for(which_measure in measures){
+#   fig_LRM_1 = results %>%
+#     filter(type == "LRM_ER_rewired") %>%
+#     ggviolin(x = "rewired", y = paste0("Score_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
+#     facet_grid(density~size, axes="all", scales="free", labeller = label_both)+
+#     scale_fill_tableau()+
+#     theme_get()+
+#     labs(title = "LRM Graphs", x = "Rewiring", y = "Normalised Score", fill=NULL)+
+#     theme(legend.position = "top")
+#   fig_LRM_1
+#   
+#   ggsave(paste0("figures/", which_measure, "/normalised_LRM_violin.png"), fig_LRM_1, width = 7, height = 7)
+#   
+#   fig_LRM_2 = results %>%
+#     filter(type == "LRM_ER_rewired") %>%
+#     ggviolin(x = "rewired", y = paste0("S_", which_measure), fill = "method", trim = T, draw_quantiles = 0.5)+
+#     facet_grid(density~size, axes="all", scales="free", labeller = label_both)+
+#     scale_fill_tableau()+
+#     theme_get()+
+#     labs(title = "LRM Graphs", x = "Rewiring", y = "S(A,P)", fill=NULL)+
+#     theme(legend.position = "top")
+#   fig_LRM_2
+#   
+#   ggsave(paste0("figures/", which_measure, "/Svalue_LRM_violin.png"), fig_LRM_2, width = 7, height = 7)
+# }
 ```
 
 ### Look at fixed points to S-value distributions
@@ -319,8 +361,7 @@ We'll use just rewired LRM - we know there is some symmetry but not perfect
 ```{r}
 fig = results %>%
   filter(type == "LRM_ER_rewired") %>%
-  filter(rewired > 0) %>%
-  filter(method != "Random") %>%
+  # filter(rewired > 0) %>%
   mutate(FP_min = FP_min / size,
          density = as.factor(density)) %>%
   ggscatter(x="S_min", y="FP_min", color="method", shape = "density")+
