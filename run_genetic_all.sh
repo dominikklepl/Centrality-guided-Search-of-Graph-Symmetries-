@@ -33,7 +33,7 @@ echo "Processing nNodes=100 graphs..."
 # python run_genetic.py --file /home/dominikklepl/Documents/Work/Finding\ Graph\ Symmetries/data/test/ER/ER_nNodes100_density15.p --restarts 5 --parallel
 # python run_genetic.py --file /home/dominikklepl/Documents/Work/Finding\ Graph\ Symmetries/data/test/ER/ER_nNodes100_density40.p --restarts 5 --parallel
 # python run_genetic.py --file /home/dominikklepl/Documents/Work/Finding\ Graph\ Symmetries/data/test/LRM_ER_rewired/LRM_ER_nNodes100_density15_rew0.p --restarts 5 --parallel
-python run_genetic.py --file /home/dominikklepl/Documents/Work/Finding\ Graph\ Symmetries/data/test/LRM_ER_rewired/LRM_ER_nNodes100_density15_rew1.p --restarts 5 --parallel
+# python run_genetic.py --file /home/dominikklepl/Documents/Work/Finding\ Graph\ Symmetries/data/test/LRM_ER_rewired/LRM_ER_nNodes100_density15_rew1.p --restarts 5 --parallel
 python run_genetic.py --file /home/dominikklepl/Documents/Work/Finding\ Graph\ Symmetries/data/test/LRM_ER_rewired/LRM_ER_nNodes100_density15_rew2.p --restarts 5 --parallel
 python run_genetic.py --file /home/dominikklepl/Documents/Work/Finding\ Graph\ Symmetries/data/test/LRM_ER_rewired/LRM_ER_nNodes100_density15_rew3.p --restarts 5 --parallel
 python run_genetic.py --file /home/dominikklepl/Documents/Work/Finding\ Graph\ Symmetries/data/test/LRM_ER_rewired/LRM_ER_nNodes100_density40_rew1.p --restarts 5 --parallel
