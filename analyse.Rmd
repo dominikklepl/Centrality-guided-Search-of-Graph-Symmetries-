@@ -34,7 +34,7 @@ setwd("~/Documents/Work/Finding Graph Symmetries")
 
 ```{r load-data}
 method_name_mapping <- c(
-    "grass" = "GRASS",
+    "grass" = "BASIN",
     "annealing" = "SA",
     "annealing_centrality" = "SA-CG",
     "random" = "Random",
@@ -54,7 +54,7 @@ get_nice_method_name <- function(method) {
 results <- read.csv("results/combined_results.csv") %>%
   select( -Solution_Time, -Time_Per_Iteration, -Iterations, -source_file) %>%
   mutate(optimization_method = get_nice_method_name(optimization_method),
-         optimization_method = fct_relevel(optimization_method, "Random", "SA", "SA-CG", "QSA", "GA", "GA-CG", "GRASS"),
+         optimization_method = fct_relevel(optimization_method, "Random", "SA", "SA-CG", "QSA", "GA", "GA-CG", "BASIN"),
          size_density = paste0(size, " nodes, density ", density)) %>%
   rename(method = optimization_method,
          S_min = Min_Value,
@@ -170,7 +170,7 @@ ggsave("figures/centrality_gain_GA.png", centrality_gain_GA, width = 16, height 
 ## Plot boxplots
 ```{r}
 results <- results %>%
-  filter(method %in% c("SA-CG", "QSA", "GRASS", "GA-CG"))
+  filter(method %in% c("SA-CG", "QSA", "BASIN", "GA-CG"))
 ```
 
 
