@@ -121,7 +121,8 @@ sa_er_ba_plot = sa %>%
   facet_grid(density ~ size, scales="free", axes="all", labeller = "label_both")+
   theme_get()+
   labs(fill=NULL, title = "Erdos-Renyi and Barabasi-Albert", x = "Graph type", y="FP-normalised S(A)")+
-  scale_fill_tableau()
+  scale_fill_tableau()+
+  stat_compare_means(aes(group = centrality), method = "wilcox.test", label = "p.signif", hide.ns = T, label.y.npc = "bottom")
 
 sa_lrm_plot = sa %>%
   filter(type == "LRM_ER_rewired") %>%
@@ -129,7 +130,9 @@ sa_lrm_plot = sa %>%
   facet_grid(density ~ size, scales="free", axes="all", labeller = "label_both")+
   theme_get()+
   labs(fill=NULL, title = "LRM-ER Rewired", x = "Rewiring", y="FP-normalised S(A)")+
-  scale_fill_tableau()
+  scale_fill_tableau()+
+  stat_compare_means(aes(group = centrality), method = "wilcox.test", label = "p.signif", hide.ns = T, label.y.npc = "bottom")
+
 centrality_gain_SA = sa_lrm_plot + sa_er_ba_plot + plot_annotation(tag_levels = "A", title = "Simulated Annealing") + plot_layout(guides="collect") & theme(legend.position = "bottom")
 # centrality_gain_SA
 
@@ -138,9 +141,16 @@ ggsave("figures/centrality_gain_SA.png", centrality_gain_SA, width = 16, height 
 
 ### Genetic Algorithm
 ```{r}
+library(rstatix)
+
 ga = centrality %>%
   filter(method %in% c("GA", "GA-CG"))
 
+stats_ga =  ga %>%
+  group_by(type, density, size, rewired) %>%
+  wilcox_test(Score_min ~ centrality) %>%
+  adjust_pvalue(method = "fdr") %>%
+  add_significance()
 
 ga_er_ba_plot = ga %>%
   filter(type != "LRM_ER_rewired") %>%
@@ -148,7 +158,9 @@ ga_er_ba_plot = ga %>%
   facet_grid(density ~ size, scales="free", axes="all", labeller = "label_both")+
   theme_get()+
   labs(fill=NULL, title = "Erdos-Renyi and Barabasi-Albert", x = "Graph type", y="FP-normalised S(A)")+
-  scale_fill_tableau()
+  scale_fill_tableau()+
+  stat_compare_means(aes(group = centrality), method = "wilcox.test", label = "p.signif", hide.ns = T, label.y.npc = "bottom")
+ga_er_ba_plot
 
 ga_lrm_plot = ga %>%
   filter(type == "LRM_ER_rewired") %>%
@@ -156,7 +168,8 @@ ga_lrm_plot = ga %>%
   facet_grid(density ~ size, scales="free", axes="all", labeller = "label_both")+
   theme_get()+
   labs(fill=NULL, title = "LRM-ER Rewired", x = "Rewiring", y="FP-normalised S(A)")+
-  scale_fill_tableau()
+  scale_fill_tableau()+
+  stat_compare_means(aes(group = centrality), method = "wilcox.test", label = "p.signif", hide.ns = T, label.y.npc = "bottom")
 
 centrality_gain_GA = ga_lrm_plot + ga_er_ba_plot + plot_annotation(tag_levels = "A", title = "Genetic Algorithms") + plot_layout(guides="collect") & theme(legend.position = "bottom")
 # centrality_gain_GA
