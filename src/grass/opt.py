@@ -90,12 +90,12 @@ class GRASS(torch.nn.Module):
         if self.seed is not None:
             torch.manual_seed(self.seed)
             np.random.seed(self.seed)
-            
+
         if self.init_method == "random":
             S = torch.rand((self.n, self.m), device=self.device)
             T = torch.rand((self.n, self.m), device=self.device)
             self.S = torch.nn.Parameter(S / torch.norm(S, dim=1, keepdim=True))
-            self.T = torch.nn.Parameter(T/ torch.norm(T, dim=1, keepdim=True))
+            self.T = torch.nn.Parameter(T / torch.norm(T, dim=1, keepdim=True))
         elif self.init_method == "barycenter":
             self.S = torch.nn.Parameter(
                 torch.ones((self.n, self.m), device=self.device) / self.n
@@ -145,7 +145,7 @@ class GRASS(torch.nn.Module):
         if self.seed is not None:
             torch.manual_seed(self.seed)
             np.random.seed(self.seed)
-            
+
         if A is not None:
             self.init_with_adjacency(A)
         else:
@@ -172,12 +172,12 @@ class GRASS(torch.nn.Module):
         """Compute the total loss for the GRASS optimization."""
         PA = P_soft @ A
         PAPt = PA @ P_soft.T
-        
+
         diag = torch.diagonal(P_soft)
         FP = torch.sum(diag**2)
-        denominator = (self.n * (self.n - 1)) - (2*FP*(FP-1))
+        denominator = (self.n * (self.n - 1)) - (2 * FP * (FP - 1))
         symmetry_loss = torch.norm(A - PAPt, p="fro") ** 2 / denominator
-        
+
         fixed_point_penalty = torch.sum(diag**2) / self.n
         fixed_point_penalty = self.fixed_point_penalty_weight * fixed_point_penalty
 
@@ -195,7 +195,6 @@ class GRASS(torch.nn.Module):
                 )
         else:
             centrality_loss = 0.0
-
 
         if self.gamma > 0:
             row_sum = torch.sum(P_soft, dim=1)
@@ -258,10 +257,10 @@ class GRASS(torch.nn.Module):
             self.optimizer.step()
 
             if self.scheduler is not None:
-                self.scheduler.step(loss)
+                self.scheduler.step(loss.detach())
 
-            if loss.item() < best_loss:
-                best_loss = loss.item()
+            if loss.detach().item() < best_loss:
+                best_loss = loss.detach().item()
                 P_best = P_soft.clone().detach()
                 patience_counter = 0
             else:
@@ -294,10 +293,12 @@ class GRASS(torch.nn.Module):
         row_idx, col_idx = linear_sum_assignment(P_soft_np, maximize=True)
         P_hard_hungarian = np.zeros_like(P_soft_np)
         P_hard_hungarian[row_idx, col_idx] = 1
-        
+
         A_P = P_hard_hungarian @ A_orig @ P_hard_hungarian.T
-        loss_hungarian = np.linalg.norm(A_orig - A_P, ord="fro") ** 2 / (self.n * (self.n - 1))
-            
+        loss_hungarian = np.linalg.norm(A_orig - A_P, ord="fro") ** 2 / (
+            self.n * (self.n - 1)
+        )
+
         # Greddy argmax method
         P_hard_argmax = np.zeros_like(P_soft_np)
         # Make a copy to modify values as we assign
@@ -310,8 +311,9 @@ class GRASS(torch.nn.Module):
             scores[:, j] = -1
 
         A_P = P_hard_argmax @ A_orig @ P_hard_argmax.T
-        loss_argmax = np.linalg.norm(A_orig - A_P, ord="fro") ** 2 / (self.n * (self.n - 1))
-
+        loss_argmax = np.linalg.norm(A_orig - A_P, ord="fro") ** 2 / (
+            self.n * (self.n - 1)
+        )
 
         # Choose the best method based on the loss
         if loss_hungarian < loss_argmax:
@@ -320,7 +322,7 @@ class GRASS(torch.nn.Module):
         else:
             P_hard = P_hard_argmax
             loss = loss_argmax
-        
+
         return P_hard, P_soft_np, loss
 
 
@@ -346,7 +348,7 @@ def multi_restart(
     best_final_loss = float("inf")
     best_result = None
     all_runs = []
-    
+
     # Set seed if provided for reproducible restarts
     if seed is not None:
         np.random.seed(seed)
@@ -358,7 +360,7 @@ def multi_restart(
         # If seed was provided, use a different derived seed for each restart
         if restart_seed is not None:
             optimizer.seed = restart_seed
-            
+
         optimizer.reset()
 
         # Run optimization

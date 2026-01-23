@@ -184,6 +184,14 @@ def main():
     rewiring_list = [0, 3]
     base_seed = 42  # For reproducibility
     
+    #print how many grahs will be generated in total
+    total_graphs = (
+        len(num_nodes_list) * len(density_list) * num_samples +  # ER
+        len(num_nodes_list) * len(density_list) * num_samples +  # BA
+        len(lrm_num_nodes_list) * len(lrm_density_list) * len(rewiring_list) * num_samples  # LRM_ER_rewired
+    )
+    print(f"Generating a total of {total_graphs} graphs...")
+    
     # Output directory
     output_dir = "data/training"
     os.makedirs(output_dir, exist_ok=True)

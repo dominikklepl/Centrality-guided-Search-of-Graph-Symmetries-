@@ -5,6 +5,8 @@ import pickle
 
 import numpy as np
 import optuna
+from optuna.integration.mlflow import MLflowCallback
+import mlflow
 # from optuna.integration.mlflow import MLflowCallback
 
 # Define project root relative to this script's location
@@ -64,12 +66,10 @@ def get_all_files(dir="data/training/", specific_type=None, node_size=None):
 def run_one_graph(A, optimiser):
     optimiser.reset(A)
     P, S_value, _ = multi_restart(
-        optimizer=optimiser, num_restarts=3, seed=SEED, verbose=False
+        optimizer=optimiser, num_restarts=1, seed=SEED, verbose=False
     )
 
     fixed_points = np.sum(np.diag(P))
-
-    print(f"Fixed points: {fixed_points}, S_value: {S_value}")
 
     if fixed_points > P.shape[0] / 2:
         return 1000
@@ -79,7 +79,7 @@ def run_one_graph(A, optimiser):
 
 def objective(trial):
     params = {
-        "m_is_ratio": trial.suggest_categorical("m_is_ratio", [True, False]),
+        "m_is_ratio": trial.suggest_categorical("m_is_ratio", [False]),
         "constrain_dstoch": trial.suggest_categorical(  # penalty for deviating from double stochasticit matrix
             "constrain_dstoch", [True, False]
         ),
@@ -170,7 +170,7 @@ def objective(trial):
 if __name__ == "__main__":
     # Set up MLflow experiment
     experiment_name = "grass_optimization"
-    # mlflow.set_experiment(experiment_name)
+    mlflow.set_experiment(experiment_name)
 
     # Create output directory if it doesn't exist
     output_dir = os.path.join(PROJECT_ROOT, "hyperparameters", "grass_hyperopt")
@@ -179,12 +179,12 @@ if __name__ == "__main__":
     print("==== Starting GRASS hyperparameter optimization ====")
 
     # Create MLflow callback for Optuna
-    # mlflow_callback = MLflowCallback(
-    #     tracking_uri=mlflow.get_tracking_uri(),
-    #     metric_name="mean_s_value",
-    #     create_experiment=False,
-    #     mlflow_kwargs={"nested": True},
-    # )
+    mlflow_callback = MLflowCallback(
+        tracking_uri=mlflow.get_tracking_uri(),
+        metric_name="mean_s_value",
+        create_experiment=False,
+        mlflow_kwargs={"nested": True},
+    )
 
     # Create a study object and optimize the objective function
     pruner = optuna.pruners.HyperbandPruner()
@@ -201,7 +201,7 @@ if __name__ == "__main__":
     study.optimize(
         objective,
         n_trials=N_TRIALS,
-        # callbacks=[mlflow_callback],
+        callbacks=[mlflow_callback],
         show_progress_bar=True,
     )
 
@@ -221,39 +221,20 @@ if __name__ == "__main__":
     print(f"Best parameters saved to '{best_params_path}'")
 
     # End the current MLflow run
-    # mlflow.end_run()
+    mlflow.end_run()
 
     # Start a new MLflow run to log the best model
-    # with mlflow.start_run(run_name="best_grass_model"):
-    #     # Log best parameters
-    #     for key, value in best_params.items():
-    #         mlflow.log_param(key, value)
+    with mlflow.start_run(run_name="best_grass_model"):
+        # Log best parameters
+        for key, value in best_params.items():
+            mlflow.log_param(key, value)
 
-    #     # Log best value as metric
-    #     mlflow.log_metric("best_mean_s_value", best_trial.value)
+        # Log best value as metric
+        mlflow.log_metric("best_mean_s_value", best_trial.value)
 
-    #     # Save best parameters as artifact
-    #     mlflow.log_artifact(best_params_path)
+        # Save best parameters as artifact
+        mlflow.log_artifact(best_params_path)
 
-    # Optional: Generate visualizations
-    from optuna.visualization import (
-        plot_optimization_history,
-        plot_param_importances,
-    )
-
-    # Plot optimization history
-    fig = plot_optimization_history(study)
-    fig_path = os.path.join(output_dir, "optimization_history.png")
-    fig.write_image(fig_path)
-    # mlflow.log_artifact(fig_path)
-
-    # Plot parameter importances
-    fig = plot_param_importances(study)
-    fig_path = os.path.join(output_dir, "param_importances.png")
-    fig.write_image(fig_path)
-    # mlflow.log_artifact(fig_path)
-
-    print("Visualization plots saved.")
 
     # Create a README for the optimization results
     readme_path = os.path.join(output_dir, "README.md")
@@ -267,6 +248,6 @@ if __name__ == "__main__":
             "\n\nUse these parameters in the `multi_restarts()` function in `src/grass/opt.py`\n"
         )
 
-        # mlflow.log_artifact(readme_path)
+        mlflow.log_artifact(readme_path)
 
     print("Optimization process finished!")

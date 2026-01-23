@@ -1,10 +1,10 @@
 # Simulated Annealing Hyperparameter Optimization Results
 
-Best trial value: 0.14456986622400156
+Best trial value: 0.14595459789444754
 
 ## Best Parameters:
 
-- temp: 1.9063571821788408
+- temp: 1.99056923578501
 
 
 Use these parameters in the `annealing()` function in `src/annealing/sa.py`

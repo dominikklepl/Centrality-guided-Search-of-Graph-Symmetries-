@@ -46,17 +46,13 @@ def get_params():
 
 # We'll configure the parameters for each graph individually in the process_graph function
 
-def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
+def process_graph(args_tuple):
     """Process a single graph using GRASS with multiple restarts.
     
     Args:
-        graph_file: path to the pickle file containing graphs
-        graph_idx: index of the graph to process
-        steps: maximum number of iterations
-        num_restarts: number of times to run the algorithm with different seeds
-        seed: base random seed
+        args_tuple: Tuple of (graph_file, graph_idx, steps, num_restarts, seed)
     """
-    print(f"Processing {graph_file}, graph index {graph_idx}")
+    graph_file, graph_idx, steps, num_restarts, seed = args_tuple
     
     try:
         # Load graph
@@ -111,12 +107,11 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
         
         for i, run_seed in enumerate(seeds):
             run_start_time = time.time()
-            print(f"  Run {i+1}/{num_restarts} with seed {run_seed}")
             
             # Initialize a new optimizer for each run with a different seed
             optimizer = GRASS(
                 A=A,
-                use_GPU=False,
+                use_GPU=True,
                 max_iter=2000,
                 seed=run_seed,
                 **config
@@ -138,8 +133,6 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
             all_values.append(value)
             all_fixed_points.append(fixed_points)
             all_run_times.append(run_time)
-            
-            print(f"    Value: {value:.4f}, Fixed points: {fixed_points}, Time: {run_time:.2f}s")
             
             # Update best result if needed
             if value < best_value:
@@ -164,14 +157,9 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
         
         total_time = time.time() - total_start_time
         
-        print(f"  Best solution found for graph {graph_idx} with value: {best_value:.4f}, fixed points: {best_fixed_points}")
-        print(f"  Values - min: {best_value:.4f}, median: {median_value:.4f}, max: {max_value:.4f}")
-        print(f"  Fixed points for min/median/max values: {min_value_fixed_points}/{median_value_fixed_points}/{max_value_fixed_points}")
-        print(f"  Total time: {total_time:.2f}s")
-        
         # Get output paths and save permutation
         _, _, _, pickle_base_name = get_permutation_output_paths(graph_file, graph_idx, graph_type, "grass")
-        csv_file = save_permutation_result(
+        _ = save_permutation_result(
             best_permutation, 
             graph_file, 
             graph_idx, 
@@ -181,8 +169,6 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
             all_values=all_values,
             all_fixed_points=all_fixed_points
         )
-        
-        print(f"  Saved all {num_restarts} permutations to {csv_file}")
         
         # Create a list of all permutations to save
         all_perms = []
@@ -216,9 +202,14 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
         }
     
     except Exception as e:
-        print(f"Error processing {graph_file}, graph {graph_idx}: {e}")
-        traceback.print_exc()
-        return None
+        # Return error info instead of printing
+        return {
+            'error': True,
+            'file': graph_file,
+            'index': graph_idx,
+            'exception': str(e),
+            'traceback': traceback.format_exc()
+        }
 
 def main():
     """Process all test graphs with GRASS algorithm."""
@@ -227,7 +218,7 @@ def main():
     parser.add_argument("--graph-type", type=str, help="Only process specific graph type (BA, ER, LRM_ER_rewired)")
     parser.add_argument("--file", type=str, help="Only process specific file (full path)")
     parser.add_argument("--index", type=int, help="Only process specific graph index")
-    parser.add_argument("--parallel", action="store_true", help="Enable parallel processing (default: off due to GRASS being computationally heavy)")
+    parser.add_argument("--parallel", action="store_true", help="Enable parallel processing (may be unreliable with GRASS/PyTorch)")
     parser.add_argument("--all", action="store_true", help="Process all files in data/test directory")
     parser.add_argument("--restarts", type=int, default=5, help="Number of times to run the algorithm with different seeds (default: 5)")
     args = parser.parse_args()
@@ -250,7 +241,7 @@ def main():
     
     print(f"Found {sum(len(files) for files in all_files.values())} test files across {len(all_files)} graph types")
     
-    # Determine parallelism
+    # Determine parallelism (default: disabled due to PyTorch/GRASS multiprocessing issues)
     use_parallel = args.parallel
     if use_parallel:
         num_cpus = max(1, multiprocessing.cpu_count() - 1)
@@ -292,27 +283,39 @@ def main():
     file_results = {}
     
     if use_parallel and len(all_tasks) > 1:
+        # Disable PyTorch threading to avoid conflicts
+        import torch
+        torch.set_num_threads(1)
+        
         with multiprocessing.Pool(processes=num_cpus) as pool:
             process_args = [(file, idx, args.steps, args.restarts, 42 + idx) for file, idx in all_tasks]
             
-            # Create a progress bar for parallel processing
-            with tqdm(total=len(all_tasks), desc="Processing graphs", unit="graph") as pbar:
-                for result in pool.starmap(process_graph, process_args):
+            # Use imap_unordered for better progress tracking with tqdm
+            with tqdm(total=len(all_tasks), desc="Processing graphs", unit="graph", position=0, leave=True) as pbar:
+                for result in pool.imap_unordered(process_graph, process_args, chunksize=1):
                     if result:
-                        results.append(result)
-                        if result['file'] not in file_results:
-                            file_results[result['file']] = []
-                        file_results[result['file']].append(result)
+                        if result.get('error'):
+                            tqdm.write(f"Error processing {result['file']}, graph {result['index']}: {result['exception']}")
+                        else:
+                            results.append(result)
+                            if result['file'] not in file_results:
+                                file_results[result['file']] = []
+                            file_results[result['file']].append(result)
                     pbar.update(1)
     else:
         # Create a progress bar for sequential processing
         for file, idx in tqdm(all_tasks, desc="Processing graphs", unit="graph"):
-            result = process_graph(file, idx, args.steps, args.restarts, 42 + idx)
+            result = process_graph((file, idx, args.steps, args.restarts, 42 + idx))
             if result:
-                results.append(result)
-                if result['file'] not in file_results:
-                    file_results[result['file']] = []
-                file_results[result['file']].append(result)
+                if result.get('error'):
+                    print(f"\nError processing {result['file']}, graph {result['index']}: {result['exception']}")
+                    if result.get('traceback'):
+                        print(result['traceback'])
+                else:
+                    results.append(result)
+                    if result['file'] not in file_results:
+                        file_results[result['file']] = []
+                    file_results[result['file']].append(result)
     
     # Collect and save results
     print("\nCollecting results by file...")

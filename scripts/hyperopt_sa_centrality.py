@@ -7,7 +7,7 @@ import numpy as np
 import optuna
 from optuna.integration.mlflow import MLflowCallback
 import time
-from optuna.visualization import plot_optimization_history, plot_param_importances
+# from optuna.visualization import plot_optimization_history, plot_param_importances
 
 # Define project root relative to this script's location
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -17,7 +17,7 @@ sys.path.append(PROJECT_ROOT)
 from src.annealing.sa_eigenvector_two_step import annealing  # noqa: E402
 
 # Number of trials to run
-N_TRIALS = 200
+N_TRIALS = 500
 SEED = 42
 
 def get_all_files(dir="data/training/", specific_type=None):
@@ -157,7 +157,7 @@ if __name__ == "__main__":
     # Create MLflow callback for Optuna
     mlflow_callback = MLflowCallback(
         tracking_uri=mlflow.get_tracking_uri(),
-        metric_name="mean_energy",
+        metric_name="mean_s_value",
         create_experiment=False,
         mlflow_kwargs={"nested": True},
     )
@@ -212,21 +212,6 @@ if __name__ == "__main__":
 
         # Save best parameters as artifact
         mlflow.log_artifact(best_params_path)
-
-        # Generate visualizations
-        # Plot optimization history
-        fig = plot_optimization_history(study)
-        fig_path = os.path.join(output_dir, "optimization_history.png")
-        fig.write_image(fig_path)
-        mlflow.log_artifact(fig_path)
-
-        # Plot parameter importances
-        fig = plot_param_importances(study)
-        fig_path = os.path.join(output_dir, "param_importances.png")
-        fig.write_image(fig_path)
-        mlflow.log_artifact(fig_path)
-
-        print("Visualization plots saved.")
         
         # Create a simple README for the output directory
         readme_path = os.path.join(output_dir, "README.md")
