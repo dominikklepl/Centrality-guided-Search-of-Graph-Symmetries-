@@ -63,6 +63,7 @@ def run_one_graph(A, params):
     # Extract parameters
     temp = params.get("temp", 1.0)
     division_constant = params.get("division_constant", 1.0)
+    probability_constant = params.get("probability_constant", 1.0)
     centrality_type = params.get("centrality_type", "eigenvector")
     
     # Run annealing
@@ -72,6 +73,7 @@ def run_one_graph(A, params):
         temp=temp,
         steps=30000,
         division_constant=division_constant,
+        probability_constant=probability_constant,
         centrality_type=centrality_type
     )
     
@@ -101,9 +103,10 @@ def objective(trial):
     """Objective function for hyperparameter optimization."""
     # Define the hyperparameters to optimize
     params = {
-        "temp": trial.suggest_float("temp", 0.1, 2.0),
-        "division_constant": trial.suggest_float("division_constant", 0.1, 2.0),
-        "centrality_type": trial.suggest_categorical("centrality_type", ["eigenvector", "betweenness", "degree", "clustering"]),
+        "temp": trial.suggest_float("temp", 0.1, 10.0),
+        "division_constant": trial.suggest_float("division_constant", 0.001, 10.0, log=True),
+        "probability_constant": trial.suggest_float("probability_constant", 0.001, 10.0, log=True),
+        "centrality_type": "all" #trial.suggest_categorical("centrality_type", ["eigenvector", "betweenness", "degree", "clustering"]),
     }
 
     # Get all training files

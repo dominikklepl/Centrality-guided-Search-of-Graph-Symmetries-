@@ -74,7 +74,8 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
                 steps=steps,
                 temp=BEST_PARAMS['temp'],
                 division_constant=BEST_PARAMS['division_constant'],
-                centrality_type=BEST_PARAMS['centrality_type']
+                probability_constant=BEST_PARAMS["probability_constant"],
+                centrality_type= "all" #BEST_PARAMS['centrality_type']
             )
             run_time = time.time() - run_start_time
             
@@ -183,8 +184,8 @@ def main():
     parser.add_argument("--temp", type=float, help=f"Temperature parameter (default: {BEST_PARAMS['temp']})")
     parser.add_argument("--division-constant", type=float, 
                         help=f"Division constant for similarity matrix (default: {BEST_PARAMS['division_constant']})")
-    parser.add_argument("--centrality-type", type=str, choices=["eigenvector", "betweenness", "degree", "clustering"],
-                        help=f"Centrality type (default: {BEST_PARAMS['centrality_type']})")
+    # parser.add_argument("--centrality-type", type=str, choices=["eigenvector", "betweenness", "degree", "clustering"],
+    #                     help=f"Centrality type (default: {BEST_PARAMS['centrality_type']})")
     parser.add_argument("--graph-type", type=str, help="Only process specific graph type (BA, ER, LRM_ER_rewired)")
     parser.add_argument("--file", type=str, help="Only process specific file (full path)")
     parser.add_argument("--index", type=int, help="Only process specific graph index")
@@ -197,8 +198,8 @@ def main():
         BEST_PARAMS['temp'] = args.temp
     if args.division_constant is not None:
         BEST_PARAMS['division_constant'] = args.division_constant
-    if args.centrality_type is not None:
-        BEST_PARAMS['centrality_type'] = args.centrality_type
+    # if args.centrality_type is not None:
+    #     BEST_PARAMS['centrality_type'] = args.centrality_type
         
     print(f"Using hyperparameters: {BEST_PARAMS}")
     

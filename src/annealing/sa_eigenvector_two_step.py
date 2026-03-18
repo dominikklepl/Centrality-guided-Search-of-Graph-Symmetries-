@@ -19,13 +19,23 @@ def count_fp(perm):
             count += 1
     return count
 
+
 class SymmetryAproximator(Annealer):
-    def __init__(self, state, A, B, mfp=float(math.inf), probability_constant=0.01, division_constant=1, centrality_type="eigenvector"):
+    def __init__(
+        self,
+        state,
+        A,
+        B,
+        mfp=float(math.inf),
+        probability_constant=0.01,
+        division_constant=1,
+        centrality_type="eigenvector",
+    ):
         """
-        state - initial permutation, 
-        A - adjacency matrix of a graph, 
-        B - in this case just A, 
-        mfp - maximum fixed points, 
+        state - initial permutation,
+        A - adjacency matrix of a graph,
+        B - in this case just A,
+        mfp - maximum fixed points,
         probability_constant, division_constant - constants used when working with similarities
         centrality_type - type of centrality to use ("eigenvector", "betweenness", "degree", or "clustering")
         """
@@ -40,32 +50,30 @@ class SymmetryAproximator(Annealer):
         for i in range(self.N):
             neigh = set()
             for j in range(self.N):
-                if A[j,i] == 1 and i != j:
+                if A[j, i] == 1 and i != j:
                     neigh.add(j)
             self.iNeighbor.append(neigh)
-                    
 
         # compute the similarity matrix. If two vertices have similar degree, they will have a higher value in this matrix
-        self.similarity_matrix = self.compute_similarity_matrix(self.A, division_constant=self.division_constant)
-        
-        
+        self.similarity_matrix = self.compute_similarity_matrix(
+            self.A, division_constant=self.division_constant
+        )
+
         for i, s in enumerate(state):
             neigh = []
             for j in range(self.N):
-                if self.B[j,i] == 1:
+                if self.B[j, i] == 1:
                     neigh.append(j)
                     self.dNeighbor[s].add(state[j])
-        
-        super(SymmetryAproximator, self).__init__(state) 
+
+        super(SymmetryAproximator, self).__init__(state)
 
     # compute dE for vertex swap
     def diff(self, a, aN, b, bN):
         c = len(self.iNeighbor[a].symmetric_difference(aN))
         d = len(self.iNeighbor[b].symmetric_difference(bN))
-        return c+d
-    
-    
-    
+        return c + d
+
     @override
     def anneal(self):
         """Minimizes the energy of a system by simulated annealing.
@@ -81,8 +89,10 @@ class SymmetryAproximator(Annealer):
 
         # Precompute factor for exponential cooling from Tmax to Tmin
         if self.Tmin <= 0.0:
-            raise Exception('Exponential cooling requires a minimum "\
-                "temperature greater than zero.')
+            raise Exception(
+                'Exponential cooling requires a minimum "\
+                "temperature greater than zero.'
+            )
         # Tfactor = -math.log(self.Tmax / self.Tmin)
 
         # Note initial state
@@ -102,26 +112,26 @@ class SymmetryAproximator(Annealer):
         while step < self.steps and not self.user_exit:
             step += 1
             # T = self.Tmax * math.exp(Tfactor * step / self.steps)
-            T = self.Tmax / (np.log(5+step))
+            T = self.Tmax / (np.log(5 + step))
             dE, a, b = self.move()
-            
-            
+
             if dE is None:
                 E = self.energy()
                 dE = E - prevEnergy
             else:
                 E += dE
             trials += 1
-            
-            
-            
 
-            # Work with the new definition of Symmetry taking into account the number of fixed points. 
-            E = E * (self.N * (self.N - 1) - self.lfp * (self.lfp - 1)) / (self.N * (self.N - 1) - self.fp * (self.fp - 1))
-            
+            # Work with the new definition of Symmetry taking into account the number of fixed points.
+            E = (
+                E
+                * (self.N * (self.N - 1) - self.lfp * (self.lfp - 1))
+                / (self.N * (self.N - 1) - self.fp * (self.fp - 1))
+            )
+
             if dE > 0.0 and math.exp(-dE / T) < random.random():
                 # Restore previous state
-                self.rewire(a,b, True)
+                self.rewire(a, b, True)
                 self.state = self.copy_state(prevState)
                 E = prevEnergy
             else:
@@ -149,20 +159,21 @@ class SymmetryAproximator(Annealer):
 
         # Return best state and energy
         return self.best_state, self.best_energy
-    
 
     def compute_similarity_matrix(self, A, division_constant):
         """
-        Input: A - adjacency matrix of a graph. 
+        Input: A - adjacency matrix of a graph.
         Output: a similarity matrix based on the selected centrality measure of the graph.
         """
-        
+
         G = nx.from_numpy_array(A)
-        
+
         # Calculate centrality based on selected method
         if self.centrality_type == "eigenvector":
             try:
-                centrality = nx.eigenvector_centrality(G, max_iter=1000)  # 100 iterations might not be sufficient
+                centrality = nx.eigenvector_centrality(
+                    G, max_iter=1000
+                )  # 100 iterations might not be sufficient
             except nx.PowerIterationFailedConvergence:
                 # Fallback to numpy implementation if the standard one fails
                 centrality = nx.eigenvector_centrality_numpy(G)
@@ -174,26 +185,27 @@ class SymmetryAproximator(Annealer):
             centrality = nx.clustering(G)
         else:
             # Default to eigenvector centrality if invalid type is specified
-            print(f"Warning: Invalid centrality type '{self.centrality_type}'. Using eigenvector centrality.")
+            print(
+                f"Warning: Invalid centrality type '{self.centrality_type}'. Using eigenvector centrality."
+            )
             try:
                 centrality = nx.eigenvector_centrality(G, max_iter=1000)
             except nx.PowerIterationFailedConvergence:
                 centrality = nx.eigenvector_centrality_numpy(G)
-        
+
         n = len(centrality)
         diff_matrix = np.zeros((n, n))
-        
+
         # Fill the difference matrix with absolute differences of centralities
         for i in range(n):
             for j in range(n):
                 diff_matrix[i, j] = abs(centrality[i] - centrality[j])
-        
+
         # compute the inverse of the distance matrix - create a form of similariy measure.
         # Add a constant to avoid division by zero. The higher the constant, the more even the choices will be
-        similarity_matrix = 1./(division_constant + diff_matrix)
-        
+        similarity_matrix = 1.0 / (division_constant + diff_matrix)
+
         return similarity_matrix
-        
 
     # compute 1/4 ||A - pAp^T|| for given p, A
     def energy(self):
@@ -203,10 +215,9 @@ class SymmetryAproximator(Annealer):
         for r in range(n):
             v = self.state[r]
             for c in range(m):
-                diff += abs(B[v,c] - self.A[r,c])
-                
-        return diff/ 4
-    
+                diff += abs(B[v, c] - self.A[r, c])
+
+        return diff / 4
 
     def rewire(self, a, b, reset):
         if reset:
@@ -228,8 +239,10 @@ class SymmetryAproximator(Annealer):
             self.dNeighbor[n].add(ida)
 
         # fix swapped vertices
-        self.dNeighbor[ida], self.dNeighbor[idb] = \
-            self.dNeighbor[idb], self.dNeighbor[ida]
+        self.dNeighbor[ida], self.dNeighbor[idb] = (
+            self.dNeighbor[idb],
+            self.dNeighbor[ida],
+        )
 
         if ida in self.dNeighbor[ida]:
             self.dNeighbor[ida].remove(ida)
@@ -251,66 +264,72 @@ class SymmetryAproximator(Annealer):
             temp += 1
         if self.state[b] == a:
             temp += 1
-        #if temp > self.mfp: will not happen in new S(A) definition
-        #    return False 
+        # if temp > self.mfp: will not happen in new S(A) definition
+        #    return False
         self.lfp = self.fp
         self.fp = temp
         return True
-  
-        
 
     def move(self):
-        a = random.randint(0, len(self.state) - 1) #random choice works significantly better then a choice based on how "bad" the vertex and its image are
-        
-        
-        # choose the vertex to swap images with:
+        a = random.randint(
+            0, len(self.state) - 1
+        )  # random choice works significantly better then a choice based on how "bad" the vertex and its image are
 
+        # choose the vertex to swap images with:
 
         # list of energy differences for each possible swap. Start with zeros
         energy_diffs = np.zeros(len(self.state))
-        image_a = self.state[a] 
-        
-        sim_a = self.similarity_matrix.item(a,image_a) # similarity of a -> image of a
-        
+        image_a = self.state[a]
+
+        sim_a = self.similarity_matrix.item(a, image_a)  # similarity of a -> image of a
+
         for b in range(len(self.state)):
             image_b = self.state[b]
 
             # if the swap would create a fixed point, let the energy difference stay at 0 (it will be normalized later)
-            if (not (a == image_b or b == image_a or a == b)):
-                sim_b = self.similarity_matrix.item(b,image_b) # similarity of b -> image of b
-            
-                sim_a_new = self.similarity_matrix.item(a,image_b) # similarity of a -> image of b
-                sim_b_new = self.similarity_matrix.item(b,image_a) # similarity of b -> image of a
-           
-            
+            if not (a == image_b or b == image_a or a == b):
+                sim_b = self.similarity_matrix.item(
+                    b, image_b
+                )  # similarity of b -> image of b
+
+                sim_a_new = self.similarity_matrix.item(
+                    a, image_b
+                )  # similarity of a -> image of b
+                sim_b_new = self.similarity_matrix.item(
+                    b, image_a
+                )  # similarity of b -> image of a
+
                 # Calculate energy difference. We want this value to be as large as possible
                 energy_diff = sim_a_new + sim_b_new - sim_a - sim_b
                 energy_diffs[b] = energy_diff
-                
+
         # choose the second vertex b that will swap images with a using the energy differences as a probability distribution.
         # probability constant is used to avoid division by zero. Also, the higher it is, the more even the choices will be
-        energy_diffs = [max(self.probability_constant, energy_diff) for energy_diff in energy_diffs]
+        energy_diffs = [
+            max(self.probability_constant, energy_diff) for energy_diff in energy_diffs
+        ]
         # Normalize to create a probability distribution
         energy_diffs_probs = np.array(energy_diffs) / sum(energy_diffs)
-        
+
         # Choose b based on energy differences as probability distribution
-        b = np.random.choice(range(len(self.state)), p = energy_diffs_probs)
-            
-        if self.check_fp(a,b):
+        b = np.random.choice(range(len(self.state)), p=energy_diffs_probs)
+
+        if self.check_fp(a, b):
             ida, idb = self.state[a], self.state[b]
             aN, bN = self.dNeighbor[ida], self.dNeighbor[idb]
-            
+
             # compute initial energy
-            initial = self.diff(ida, aN, idb, bN) 
-            self.rewire(a,b,False)
+            initial = self.diff(ida, aN, idb, bN)
+            self.rewire(a, b, False)
             # update permutation
             self.state[a], self.state[b] = self.state[b], self.state[a]
             aN, bN = self.dNeighbor[ida], self.dNeighbor[idb]
-            
+
             # compute new energy
             after = self.diff(ida, aN, idb, bN)
-            return (after-initial)/2, a, b
+            return (after - initial) / 2, a, b
         return 0, a, b
+
 
 def check(perm):
     """Check if a permutation has a fixed point"""
@@ -320,29 +339,67 @@ def check(perm):
     return False
 
 
-def annealing(a, b=None, temp=1, steps=30000, runs=1, fp=float(math.inf), division_constant=1, probability_constant=0.01, centrality_type="eigenvector"):
-    best_state, best_energy = None, None
+def annealing(
+    a,
+    b=None,
+    temp=1,
+    steps=30000,
+    runs=1,
+    fp=float(math.inf),
+    division_constant=1,
+    probability_constant=0.01,
+    centrality_type="eigenvector",
+):
     N = len(a)
-    for _ in range(runs): 
-        perm = np.random.permutation(N)
-        while check(perm):
+
+    # Determine which centrality types to use
+    centrality_types = (
+        ["eigenvector", "betweenness", "degree", "clustering"]
+        if centrality_type == "all"
+        else [centrality_type]
+    )
+
+    # Store best results for each centrality type
+    centrality_results = []
+
+    for cent_type in centrality_types:
+        best_state_for_centrality, best_energy_for_centrality = None, None
+
+        for _ in range(runs):
             perm = np.random.permutation(N)
-            
-        SA = SymmetryAproximator(list(perm), a, b, fp, division_constant=division_constant, 
-                               probability_constant=probability_constant, centrality_type=centrality_type)
-        SA.Tmax = temp
-        SA.Tmin = 0.01
-        SA.steps = steps
-        SA.copy_strategy = 'slice'
-        state, _ = SA.anneal()
-        
-        fps_in_best_state = count_fp(state)
-        
-        e = 4 * SA.energy() / (( N * ( N - 1 )) - (fps_in_best_state * (fps_in_best_state - 1)))
-        if best_energy is None or e < best_energy:
-            best_state, best_energy = state, e
-            
+            while check(perm):
+                perm = np.random.permutation(N)
+
+            SA = SymmetryAproximator(
+                list(perm),
+                a,
+                b,
+                fp,
+                division_constant=division_constant,
+                probability_constant=probability_constant,
+                centrality_type=cent_type,
+            )
+            SA.Tmax = temp
+            SA.Tmin = 0.01
+            SA.steps = steps
+            SA.copy_strategy = "slice"
+            state, _ = SA.anneal()
+
+            fps_in_best_state = count_fp(state)
+
+            e = (
+                4
+                * SA.energy()
+                / ((N * (N - 1)) - (fps_in_best_state * (fps_in_best_state - 1)))
+            )
+            if best_energy_for_centrality is None or e < best_energy_for_centrality:
+                best_state_for_centrality, best_energy_for_centrality = state, e
+
+        centrality_results.append(
+            (best_state_for_centrality, best_energy_for_centrality)
+        )
+
+    # Select the overall best solution across all centralities
+    best_state, best_energy = min(centrality_results, key=lambda x: x[1])
+
     return best_state, best_energy
-
-
-
