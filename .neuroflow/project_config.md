@@ -28,10 +28,11 @@ revision_markup: >
   produces a clean copy for the final version.
 
 manuscript_variants: >
-  `REVISION/approx_sym_ga_ann.tex` (sn-mathphys-ay) and
-  `REVISION/approx_sym_ga_ann_numlit.tex` (sn-mathphys-num) are byte-identical apart
-  from the `\documentclass` line. Every edit must be applied to both — the numeric
-  variant is regenerated from the author-year one.
+  `REVISION/approx_sym_ga_ann.tex` (sn-mathphys-ay) is the **only** file edited during
+  the revision. `REVISION/approx_sym_ga_ann_numlit.tex` (sn-mathphys-num) differs from
+  it solely in the `\documentclass` line, so it is deliberately left at the V1 body and
+  will have the body copied over once the revision is final. Do not edit it in the
+  meantime.
   Note: the manuscript cannot be compiled locally (`algorithm.sty` is missing from the
   system TeX install); compilation is checked on Overleaf.
 
