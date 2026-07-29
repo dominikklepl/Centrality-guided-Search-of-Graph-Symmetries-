@@ -5,62 +5,28 @@ import pickle
 
 import numpy as np
 import optuna
-from optuna.integration.mlflow import MLflowCallback
-import mlflow
-# from optuna.integration.mlflow import MLflowCallback
 
 # Define project root relative to this script's location
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from src.basin.opt import BASIN, multi_restart  # noqa: E402
+
+import hyperopt_common as hc  # noqa: E402
+
+# Set from the CLI in __main__; module level so objective() can read them.
+# Defaults reproduce the V1 behaviour (tune against the raw score S).
+METRIC = "s"
+DATA_DIR = "data/training/"
+
+# get_all_files lives in hyperopt_common so all four searches enumerate the
+# training graphs in the same deterministic order.
+get_all_files = hc.get_all_files
+
 
 # Number of trials to run
 N_TRIALS = 500
 SEED = 42
-
-
-def get_all_files(dir="data/training/", specific_type=None, node_size=None):
-    """Get all pickle files from the test directory.
-
-    Args:
-        dir: Directory to search for data files
-        specific_type: Optional string to filter only specific graph types (BA, ER, LRM_ER_rewired)
-        node_size: Optional integer to filter only graphs with a specific node size (20, 50, 100)
-    """
-    test_dir = os.path.join(PROJECT_ROOT, dir)
-
-    # Get all subdirectories
-    subdirs = [
-        d for d in os.listdir(test_dir) if os.path.isdir(os.path.join(test_dir, d))
-    ]
-    if specific_type:
-        if specific_type in subdirs:
-            subdirs = [specific_type]
-        else:
-            print(f"Warning: Graph type '{specific_type}' not found in test directory")
-            return {}
-
-    all_files = []
-    for subdir in subdirs:
-        subdir_path = os.path.join(test_dir, subdir)
-
-        # Get all pickle files that don't end with _allInfo.p
-        pickles = [
-            f
-            for f in os.listdir(subdir_path)
-            if f.endswith(".p") and not f.endswith("_allInfo.p")
-        ]
-
-        for pickle_file in pickles:
-            # Filter by node size if specified
-            if node_size is not None:
-                size_str = f"nNodes{node_size}"
-                if size_str not in pickle_file:
-                    continue
-
-            all_files.append(os.path.join(subdir_path, pickle_file))
-
-    return all_files
 
 
 def run_one_graph(A, optimiser):
@@ -69,12 +35,9 @@ def run_one_graph(A, optimiser):
         optimizer=optimiser, num_restarts=1, seed=SEED, verbose=False
     )
 
-    fixed_points = np.sum(np.diag(P))
-
-    if fixed_points > P.shape[0] / 2:
-        return 1000
-    else:
-        return S_value
+    # multi_restart already returns S, but rescoring here keeps the objective
+    # selectable (S vs S') and applies the V1 >n/2 fixed-point rejection.
+    return hc.objective_score(A, P, metric=METRIC)
 
 
 def objective(trial):
@@ -136,13 +99,13 @@ def objective(trial):
         lambda_ortho=params.get("lambda_ortho", 0.0),
         init_method=params.get("init_method", "random"),
         max_iter=1000,
-        use_GPU=True,
+        # umbriel has no GPU nodes (pbsnodes reports ngpus 0/0), so this is
+        # opt-in via the environment rather than hard-coded on.
+        use_GPU=os.environ.get("BASIN_USE_GPU", "0") == "1",
     )
 
-    files = get_all_files(dir="data/training/")
+    files = get_all_files(dir=DATA_DIR)
 
-    # Log the number of files being used for this optimization
-    # mlflow.log_metric("num_files", len(files))
 
     res = []
     for f in files:
@@ -160,94 +123,31 @@ def objective(trial):
     # Return the average S_value across all graphs
     mean_s_value = np.mean(res)
 
-    # Log metrics for current trial
-    # mlflow.log_metric("mean_s_value", mean_s_value)
 
     return mean_s_value
 
 
 # Main execution when script is run directly
 if __name__ == "__main__":
-    # Set up MLflow experiment
-    experiment_name = "basin_optimization"
-    mlflow.set_experiment(experiment_name)
+    cfg = hc.parse_args("basin", default_trials=N_TRIALS, default_seed=SEED)
+    METRIC = cfg.metric
+    DATA_DIR = cfg.data_dir
+    SEED = cfg.seed
 
-    # Create output directory if it doesn't exist
-    output_dir = os.path.join(PROJECT_ROOT, "hyperparameters", "basin_hyperopt")
-    os.makedirs(output_dir, exist_ok=True)
+    print(f"==== {cfg.method} hyperparameter search ====")
+    print(f"  objective : {cfg.metric}")
+    print(f"  trials    : {cfg.trials}")
+    print(f"  storage   : {cfg.storage or 'in-memory'}")
+    print(f"  output    : {cfg.output_dir}")
 
-    print("==== Starting BASIN hyperparameter optimization ====")
+    study = hc.build_study(cfg)
 
-    # Create MLflow callback for Optuna
-    mlflow_callback = MLflowCallback(
-        tracking_uri=mlflow.get_tracking_uri(),
-        metric_name="mean_s_value",
-        create_experiment=False,
-        mlflow_kwargs={"nested": True},
-    )
-
-    # Create a study object and optimize the objective function
-    pruner = optuna.pruners.HyperbandPruner()
-    study = optuna.create_study(
-        study_name=experiment_name,
-        direction="minimize",
-        load_if_exists=True,
-        sampler=optuna.samplers.TPESampler(seed=SEED),
-        pruner=pruner,
-    )
-
-    # Run the optimization with MLflow callback and progress bar
-    print(f"Starting optimization with {N_TRIALS} trials...")
     study.optimize(
         objective,
-        n_trials=N_TRIALS,
-        callbacks=[mlflow_callback],
-        show_progress_bar=True,
+        n_trials=cfg.trials,
+        n_jobs=cfg.n_jobs,
+        show_progress_bar=cfg.n_jobs == 1,
     )
 
-    # Print the best parameters
-    print("Best trial:")
-    best_trial = study.best_trial
-    print(f"  Value: {best_trial.value}")
-    print("  Params: ")
-    for key, value in best_trial.params.items():
-        print(f"    {key}: {value}")
-
-    # Save the best parameters to a file in the output directory
-    best_params = study.best_params
-    best_params_path = os.path.join(output_dir, "best_params.pkl")
-    with open(best_params_path, "wb") as f:
-        pickle.dump(best_params, f)
-    print(f"Best parameters saved to '{best_params_path}'")
-
-    # End the current MLflow run
-    mlflow.end_run()
-
-    # Start a new MLflow run to log the best model
-    with mlflow.start_run(run_name="best_basin_model"):
-        # Log best parameters
-        for key, value in best_params.items():
-            mlflow.log_param(key, value)
-
-        # Log best value as metric
-        mlflow.log_metric("best_mean_s_value", best_trial.value)
-
-        # Save best parameters as artifact
-        mlflow.log_artifact(best_params_path)
-
-
-    # Create a README for the optimization results
-    readme_path = os.path.join(output_dir, "README.md")
-    with open(readme_path, "w") as f:
-        f.write("# BASIN Hyperparameter Optimization Results\n\n")
-        f.write(f"Best trial value: {best_trial.value}\n\n")
-        f.write("## Best Parameters:\n\n")
-        for key, value in best_trial.params.items():
-            f.write(f"- {key}: {value}\n")
-        f.write(
-            "\n\nUse these parameters in the `multi_restarts()` function in `src/basin/opt.py`\n"
-        )
-
-        mlflow.log_artifact(readme_path)
-
-    print("Optimization process finished!")
+    hc.save_best(cfg, study, notes="umbriel has no GPU nodes, so use_GPU is taken from the BASIN_USE_GPU environment variable (default off).")
+    print("Optimization complete!")

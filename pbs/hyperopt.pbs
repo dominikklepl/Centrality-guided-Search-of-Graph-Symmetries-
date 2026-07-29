@@ -1,0 +1,73 @@
+#!/bin/bash
+#PBS -N symhyp
+#PBS -q qlong
+#PBS -l select=1:ncpus=32:mem=120gb
+#PBS -l walltime=120:00:00
+#PBS -j oe
+
+# Hyperparameter search for one method against one tuning objective.
+#
+# One worker process per allocated core, all sharing a single Optuna journal
+# file, so the TPE sampler still learns across every trial while they run in
+# parallel. Each worker is pinned to one BLAS thread by pbs/env.sh, so the job
+# sits at exactly the 32 cores it asked for.
+#
+# The per-user cap on umbriel counts chunks (12 server-wide, 10 in qlong), not
+# cores, so asking for a whole node costs the same as asking for 8 cores and
+# does 4x the work. Hence select=1:ncpus=32.
+#
+# Submit with:
+#   qsub -v METHOD=basin,METRIC=sprime pbs/hyperopt.pbs
+#   qsub -v METHOD=sa,METRIC=sprime,TRIALS=500 pbs/hyperopt.pbs
+#
+# Variables (all optional except METHOD):
+#   METHOD  sa | sa_centrality | qsa | basin        (required)
+#   METRIC  s | sprime                             (default sprime)
+#   TRIALS  total trials across all workers        (default 500)
+#   WORKERS worker processes                       (default $NCPUS)
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+METHOD="${METHOD:?set METHOD=sa|sa_centrality|qsa|basin}"
+METRIC="${METRIC:-sprime}"
+TRIALS="${TRIALS:-500}"
+WORKERS="${WORKERS:-$CORES}"
+
+TAG="hyperopt_${METHOD}_${METRIC}"
+exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
+
+# Ceiling division, so the total is never short of TRIALS.
+PER_WORKER=$(( (TRIALS + WORKERS - 1) / WORKERS ))
+
+JOURNAL="$PROJECT_DIR/runs/optuna/${METHOD}_${METRIC}.journal"
+LOGDIR="$PROJECT_DIR/logs/${TAG}"
+mkdir -p "$LOGDIR"
+
+echo "method     : $METHOD"
+echo "metric     : $METRIC"
+echo "trials     : $TRIALS  ($WORKERS workers x $PER_WORKER)"
+echo "journal    : $JOURNAL"
+
+for i in $(seq 1 "$WORKERS"); do
+    OPTUNA_WORKER_ID="$i" \
+    python "scripts/hyperopt_${METHOD}.py" \
+        --metric "$METRIC" \
+        --trials "$PER_WORKER" \
+        --storage "$JOURNAL" \
+        > "$LOGDIR/worker_${i}.log" 2>&1 &
+done
+
+# Fail the job if any worker fails, rather than silently finalising a partial
+# search.
+failed=0
+for _ in $(seq 1 "$WORKERS"); do
+    wait -n || failed=$((failed + 1))
+done
+echo "workers finished, $failed failed"
+
+python scripts/hyperopt_finalize.py "$METHOD" \
+    --metric "$METRIC" \
+    --storage "$JOURNAL"
+
+echo "finished   : $(date -Is)"
+exit $(( failed > 0 ? 1 : 0 ))

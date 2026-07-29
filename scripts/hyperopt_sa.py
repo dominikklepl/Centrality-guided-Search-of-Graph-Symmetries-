@@ -2,58 +2,34 @@
 import os
 import sys
 import pickle
-import mlflow
 import numpy as np
 import optuna
-from optuna.integration.mlflow import MLflowCallback
 import time
 # from optuna.visualization import plot_optimization_history, plot_param_importances
 
 # Define project root relative to this script's location
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 # Import the annealing algorithm and utilities
 from src.annealing.sa import annealing  # noqa: E402
 
+import hyperopt_common as hc  # noqa: E402
+
+# Set from the CLI in __main__; module level so objective() can read them.
+# Defaults reproduce the V1 behaviour (tune against the raw score S).
+METRIC = "s"
+DATA_DIR = "data/training/"
+
+# get_all_files lives in hyperopt_common so all four searches enumerate the
+# training graphs in the same deterministic order.
+get_all_files = hc.get_all_files
+
+
 # Number of trials to run
 N_TRIALS = 500
 SEED = 42
-
-def get_all_files(dir="data/training/", specific_type=None):
-    """Get all pickle files from the training directory.
-
-    Args:
-        specific_type: Optional string to filter only specific graph types (BA, ER, LRM_ER_rewired)
-    """
-    training_dir = os.path.join(PROJECT_ROOT, dir)
-
-    # Get all subdirectories
-    subdirs = [
-        d for d in os.listdir(training_dir) if os.path.isdir(os.path.join(training_dir, d))
-    ]
-    if specific_type:
-        if specific_type in subdirs:
-            subdirs = [specific_type]
-        else:
-            print(f"Warning: Graph type '{specific_type}' not found in training directory")
-            return {}
-
-    all_files = []
-    for subdir in subdirs:
-        subdir_path = os.path.join(training_dir, subdir)
-
-        # Get all pickle files that don't end with _allInfo.p
-        pickles = [
-            f
-            for f in os.listdir(subdir_path)
-            if f.endswith(".p") and not f.endswith("_allInfo.p")
-        ]
-
-        for pickle_file in pickles:
-            all_files.append(os.path.join(subdir_path, pickle_file))
-
-    return all_files
 
 
 def run_one_graph(A, params):
@@ -71,26 +47,12 @@ def run_one_graph(A, params):
         steps=30000,
     )
     
-    # Calculate number of fixed points in the solution
-    fixed_points = sum(i == p for i, p in enumerate(best_state))
-    
-    # Convert best_state to permutation matrix P
-    n = A.shape[0]
-    P = np.zeros((n, n))
-    for i, p in enumerate(best_state):
-        P[i, p] = 1
-    
-    # Recompute S_value (Frobenius norm)
-    PAP = P @ A @ P.T
-    S_value = np.linalg.norm(A - PAP, 'fro') ** 2 / (n * (n - 1))
-    
+    # Score against the configured objective (S or S'); the >n/2 fixed-point
+    # rejection of V1 is applied inside objective_score_from_perm.
+    score = hc.objective_score_from_perm(A, best_state, metric=METRIC)
     run_time = time.time() - start_time
-    
-    # Penalize solutions with too many fixed points
-    if fixed_points > P.shape[0] / 2:
-        return 1000, run_time
-    else:
-        return S_value, run_time
+
+    return score, run_time
 
 
 def objective(trial):
@@ -101,7 +63,7 @@ def objective(trial):
     }
 
     # Get all training files
-    files = get_all_files(dir="data/training/")
+    files = get_all_files(dir=DATA_DIR)
     
     if not files:
         raise ValueError("No training files found. Make sure data/training/ directory exists and contains graph data.")
@@ -134,89 +96,31 @@ def objective(trial):
     mean_S_value = np.mean(res)
     mean_time = np.mean(run_times)
     
-    # Log metrics for current trial
-    mlflow.log_metric("mean_s_value", mean_S_value)
-    mlflow.log_metric("mean_time", mean_time)
 
     return mean_S_value
 
 
-
 # Main execution when script is run directly
 if __name__ == "__main__":
-    # Set up MLflow experiment
-    experiment_name = "sa_optimization"
-    mlflow.set_experiment(experiment_name)
+    cfg = hc.parse_args("sa", default_trials=N_TRIALS, default_seed=SEED)
+    METRIC = cfg.metric
+    DATA_DIR = cfg.data_dir
+    SEED = cfg.seed
 
-    # Create MLflow callback for Optuna
-    mlflow_callback = MLflowCallback(
-        tracking_uri=mlflow.get_tracking_uri(),
-        metric_name="mean_s_value",
-        create_experiment=False,
-        mlflow_kwargs={"nested": True},
-    )
+    print(f"==== {cfg.method} hyperparameter search ====")
+    print(f"  objective : {cfg.metric}")
+    print(f"  trials    : {cfg.trials}")
+    print(f"  storage   : {cfg.storage or 'in-memory'}")
+    print(f"  output    : {cfg.output_dir}")
 
-    # Create a study object and optimize the objective function
-    pruner = optuna.pruners.HyperbandPruner()
-    study = optuna.create_study(
-        study_name=experiment_name,
-        direction="minimize",
-        load_if_exists=True,
-        sampler=optuna.samplers.TPESampler(seed=SEED),
-        pruner=pruner,
-    )
+    study = hc.build_study(cfg)
 
-    # Run the optimization with MLflow callback and progress bar
-    print(f"Starting optimization with {N_TRIALS} trials...")
     study.optimize(
         objective,
-        n_trials=N_TRIALS,
-        callbacks=[mlflow_callback],
-        show_progress_bar=True,
+        n_trials=cfg.trials,
+        n_jobs=cfg.n_jobs,
+        show_progress_bar=cfg.n_jobs == 1,
     )
 
-    # Print the best parameters
-    print("Best trial:")
-    best_trial = study.best_trial
-    print(f"  Value: {best_trial.value}")
-    print("  Params: ")
-    for key, value in best_trial.params.items():
-        print(f"    {key}: {value}")
-
-    # Create output directory if it doesn't exist
-    output_dir = os.path.join(PROJECT_ROOT, "hyperparameters", "sa_hyperopt")
-    os.makedirs(output_dir, exist_ok=True)
-
-    # Save the best parameters to a file in the output directory
-    best_params = study.best_params
-    best_params_path = os.path.join(output_dir, "best_params.pkl")
-    with open(best_params_path, "wb") as f:
-        pickle.dump(best_params, f)
-    print(f"Best parameters saved to '{best_params_path}'")
-    mlflow.end_run()
-
-    # Start a new MLflow run to log the best model
-    with mlflow.start_run(run_name="best_model"):
-        # Log best parameters
-        for key, value in best_params.items():
-            mlflow.log_param(key, value)
-
-        # Log best value as metric
-        mlflow.log_metric("mean_s_value", best_trial.value)
-
-        # Save best parameters as artifact
-        mlflow.log_artifact(best_params_path)
-        
-        # Create a simple README for the output directory
-        readme_path = os.path.join(output_dir, "README.md")
-        with open(readme_path, "w") as f:
-            f.write("# Simulated Annealing Hyperparameter Optimization Results\n\n")
-            f.write(f"Best trial value: {best_trial.value}\n\n")
-            f.write("## Best Parameters:\n\n")
-            for key, value in best_trial.params.items():
-                f.write(f"- {key}: {value}\n")
-            f.write("\n\nUse these parameters in the `annealing()` function in `src/annealing/sa.py`\n")
-        
-        mlflow.log_artifact(readme_path)
-        
+    hc.save_best(cfg, study, notes="Run with `--metric sprime` to tune against the fixed-point-normalised score.")
     print("Optimization complete!")
