@@ -6,6 +6,7 @@ import pickle
 
 # Try using relative imports if these modules are in the same package
 from .population import Population
+from ..utils.cluster import available_cores
 
 # Genetic algorithm parameters
 N = 90  # size of populations
@@ -92,8 +93,9 @@ def islands(sourcename, sim, rng):
     fitnesses = [ind.fitness for ind in populations[0].population]
     print(f"Initial population - Max fitness: {max(fitnesses)}, Mean fitness: {np.mean(fitnesses)}")
 
-    # Create multiprocessing pool
-    pool = multiprocessing.Pool(10)
+    # Create multiprocessing pool: one worker per island, capped at the cores
+    # we actually hold (cpu_count() reports 64 on umbriel whatever we asked for)
+    pool = multiprocessing.Pool(min(k, available_cores()))
     gen = 0
     last_best = None
     best_ind = None

@@ -28,6 +28,7 @@ from src.utils.experiment_utils import (  # noqa: E402
 
 # Import ACO algorithm
 from src.aco.aco import optimize_multiple_runs  # noqa: E402
+from src.utils.cluster import available_cores
 
 def process_graph(graph_file, graph_idx, max_iter, n_runs, seed=42):
     """Process a single graph using Ant Colony Optimization."""
@@ -131,7 +132,7 @@ def main():
     # Determine parallelism
     use_parallel = not args.no_parallel
     if use_parallel:
-        num_cpus = max(1, multiprocessing.cpu_count() - 1)
+        num_cpus = available_cores(reserve=1)
         print(f"Using {num_cpus} CPU cores for parallel processing")
     else:
         print("Running in single-process mode (no parallelism)")

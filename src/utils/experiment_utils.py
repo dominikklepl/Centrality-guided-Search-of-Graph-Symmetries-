@@ -8,6 +8,12 @@ import numpy as np
 # Add project root to path for importing from src
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# Where per-run permutations, pickles and timings are written. Overridable so a
+# secondary experiment (e.g. the budget-matched runs, which use non-default
+# step/restart counts) can be kept out of the published solutions/ tree instead
+# of overwriting it.
+SOLUTIONS_DIR = os.environ.get("SOLUTIONS_DIR", "solutions")
+
 def get_all_test_files(specific_type=None):
     """Get all pickle files from the test directory.
     
@@ -70,7 +76,7 @@ def is_already_processed(graph_file, graph_idx, graph_type, algorithm="random"):
         density_part = density_part.rstrip('.p')  # Remove .p extension if present
         base_name = f"{algorithm}_permutations_{graph_type}_{nodes_part}_{density_part}_sim{graph_idx}"
     
-    csv_file = os.path.join('solutions', algorithm, graph_type, 'Permutations', f"{base_name}.csv")
+    csv_file = os.path.join(SOLUTIONS_DIR, algorithm, graph_type, 'Permutations', f"{base_name}.csv")
     return os.path.exists(csv_file)
 
 def collect_results_for_file(file_results, algorithm="random"):
@@ -100,7 +106,7 @@ def collect_results_for_file(file_results, algorithm="random"):
     
     # Create timing filename by extracting parts - strip any existing .p extension first
     timing_base_name = base_name.rstrip('.p').replace(f"{algorithm}_", f"{algorithm}_time_")
-    timing_file = os.path.join('solutions', algorithm, graph_type, f"{timing_base_name}.csv")
+    timing_file = os.path.join(SOLUTIONS_DIR, algorithm, graph_type, f"{timing_base_name}.csv")
     
     os.makedirs(os.path.dirname(timing_file), exist_ok=True)
     
@@ -156,7 +162,7 @@ def collect_results_for_file(file_results, algorithm="random"):
     
     # Save to pickle without double .p extension
     clean_base_name = base_name.rstrip('.p')
-    output_file = os.path.join('solutions', algorithm, graph_type, f"{clean_base_name}.p")
+    output_file = os.path.join(SOLUTIONS_DIR, algorithm, graph_type, f"{clean_base_name}.p")
     
     os.makedirs(os.path.dirname(output_file), exist_ok=True)
     
@@ -183,7 +189,7 @@ def get_permutation_output_paths(graph_file, graph_idx, graph_type, algorithm="r
     file_basename = os.path.basename(graph_file)
     
     # Prepare output directories
-    output_dir = os.path.join('solutions', algorithm, graph_type)
+    output_dir = os.path.join(SOLUTIONS_DIR, algorithm, graph_type)
     permutations_dir = os.path.join(output_dir, 'Permutations')
     
     if create_dirs:

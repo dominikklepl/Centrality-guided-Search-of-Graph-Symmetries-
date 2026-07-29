@@ -18,7 +18,8 @@ PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(PROJECT_ROOT)
 
 # Import utility functions and genetic algorithm
-from src.genetic_algorithm.genetic import islands  # noqa: E402
+from src.genetic_algorithm.genetic import islands, k as NUM_ISLANDS  # noqa: E402
+from src.utils.cluster import available_cores  # noqa: E402
 from src.utils.experiment_utils import (  # noqa: E402
     get_all_test_files,
     is_already_processed,
@@ -26,6 +27,17 @@ from src.utils.experiment_utils import (  # noqa: E402
     save_permutation_result,
     get_permutation_output_paths
 )
+
+def restart_workers(num_restarts):
+    """How many restarts to run at once.
+
+    Each restart calls islands(), which opens its own pool of NUM_ISLANDS
+    workers, so the true core cost is restarts x NUM_ISLANDS. Budget against
+    that rather than against the restart count, and take the core count from
+    $NCPUS -- cpu_count() reports 64 on umbriel whatever the job asked for.
+    """
+    return max(1, min(num_restarts, available_cores() // NUM_ISLANDS))
+
 
 def run_single_restart(args):
     """Run a single restart of the genetic algorithm with centrality guidance.
@@ -115,7 +127,7 @@ def process_graph(graph_file, graph_idx, num_restarts=3, seed=42, verbose=False,
             restart_args = [(graph_file, graph_idx, run_idx, seed, verbose) for run_idx in range(num_restarts)]
             
             # Use ProcessPoolExecutor for parallel processing
-            max_workers = min(num_restarts, multiprocessing.cpu_count())
+            max_workers = restart_workers(num_restarts)
             with ProcessPoolExecutor(max_workers=max_workers) as executor:
                 # Submit all tasks
                 futures = [executor.submit(run_single_restart, args) for args in restart_args]
@@ -234,13 +246,20 @@ def main():
     parser = argparse.ArgumentParser(description="Run genetic algorithm search on test graphs")
     parser.add_argument("--graph-type", type=str, help="Only process specific graph type (BA, ER, LRM_ER_rewired)")
     parser.add_argument("--file", type=str, help="Only process specific file (full path)")
-    parser.add_argument("--index", type=int, help="Only process specific graph index")
+    parser.add_argument("--index", type=int, help="Only process specific graph index (within every file)")
+    parser.add_argument("--num-tasks", type=int, default=1,
+                        help="Split the whole workload into this many shards (for PBS array jobs)")
+    parser.add_argument("--task-index", type=int, default=0,
+                        help="Which shard this process runs, 0-based (see --num-tasks)")
     parser.add_argument("--all", action="store_true", help="Process all files in data/test directory")
     parser.add_argument("--verbose", action="store_true", help="Display detailed output from the genetic algorithm")
     parser.add_argument("--restarts", type=int, default=3, help="Number of times to run the algorithm (default: 3)")
     parser.add_argument("--parallel", action="store_true", help="Enable parallel processing for multiple restarts")
     args = parser.parse_args()
-    
+
+    if not 0 <= args.task_index < args.num_tasks:
+        parser.error(f"--task-index must be in [0, {args.num_tasks}) for --num-tasks {args.num_tasks}")
+
     # If no arguments are provided or --all is specified, process all files
     if args.all:
         print("Processing all files in data/test directory")
@@ -260,18 +279,27 @@ def main():
     # Collect tasks
     all_tasks = []
     file_results = {}
-    
-    for graph_type, files in all_files.items():
+
+    # Global position of each (file, graph_idx) pair across all graph types.
+    # Sharding uses this counter rather than the position in all_tasks, so a
+    # graph always belongs to the same shard no matter how many graphs have
+    # already been completed by earlier jobs.
+    global_pos = 0
+
+    for graph_type, files in sorted(all_files.items()):
         print(f"Scheduling {graph_type} graphs...")
-        for file in files:
+        for file in sorted(files):
             try:
                 with open(file, 'rb') as f:
                     data = pickle.load(f)
                 num_graphs = len(data)
                 print(f"  {file}: {num_graphs} graphs")
-                
+
                 for graph_idx in range(num_graphs):
+                    pos, global_pos = global_pos, global_pos + 1
                     if args.index is not None and graph_idx != args.index:
+                        continue
+                    if args.num_tasks > 1 and pos % args.num_tasks != args.task_index:
                         continue
                     if is_already_processed(file, graph_idx, graph_type, algorithm="GA-CG"):
                         print(f"  Skipping already processed graph {graph_idx} in {file}")
@@ -280,7 +308,10 @@ def main():
             except Exception as e:
                 print(f"  Error loading {file}: {e}")
                 traceback.print_exc()
-    
+
+    if args.num_tasks > 1:
+        print(f"Shard {args.task_index}/{args.num_tasks} of {global_pos} graphs")
+
     print(f"Scheduled {len(all_tasks)} total graph processing tasks")
     if not all_tasks:
         print("No tasks to run. Exiting.")
@@ -294,7 +325,7 @@ def main():
     print("Running in single-process mode (GA uses parallelization internally)")
     print(f"Using {args.restarts} restarts per graph for more robust results")
     if args.parallel:
-        print(f"Parallel processing for restarts enabled (max workers: {min(args.restarts, multiprocessing.cpu_count())})")
+        print(f"Parallel processing for restarts enabled (max workers: {restart_workers(args.restarts)})")
     
     for file, idx in tqdm(all_tasks, desc="Processing graphs", unit="graph", disable=args.verbose):
         result = process_graph(file, idx, num_restarts=args.restarts, seed=42 + idx, verbose=args.verbose, parallel=args.parallel)

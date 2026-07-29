@@ -1,0 +1,53 @@
+#!/bin/bash
+#PBS -N sym_ga_sens
+#PBS -q qprodu
+#PBS -l select=1:ncpus=20:mem=40gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+
+# One shard of the SGGA parameter-sensitivity grid (scripts/sensitivity_ga.py).
+#
+# GA and SGGA are the only methods in the paper that were never hyperoptimised
+# -- a single SGGA Optuna trial costs ~230 wall-hours, so 500 trials is not
+# affordable. This grid measures how much the result actually moves when each
+# published parameter is perturbed, which is the defensible substitute.
+#
+# ncpus=20 because the widest condition in the grid is k=20 islands, and
+# islands() opens one pool worker per island. Conditions with k=10 leave half
+# the chunk idle; that is the price of running one condition at a time, and
+# each cell is one long-running SGGA restart so there is nothing to interleave.
+#
+# Submit all shards at once (they are disjoint by construction):
+#   for i in $(seq 0 5); do
+#       qsub -v TASK_INDEX=$i,NUM_TASKS=6 pbs/sensitivity_ga.pbs
+#   done
+#
+# Variables:
+#   NUM_TASKS   shards the grid is split into      (default 6)
+#   TASK_INDEX  which shard this job runs, 0-based (default 0)
+#   SIZES       node counts to include             (default "20 50")
+#   PER_FILE    graphs per training pickle         (default 1)
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+NUM_TASKS="${NUM_TASKS:-6}"
+TASK_INDEX="${TASK_INDEX:-0}"
+SIZES="${SIZES:-20 50}"
+PER_FILE="${PER_FILE:-1}"
+
+TAG="ga_sens_${TASK_INDEX}of${NUM_TASKS}"
+exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
+
+echo "shard      : $TASK_INDEX / $NUM_TASKS"
+echo "sizes      : $SIZES"
+echo "per file   : $PER_FILE"
+
+# shellcheck disable=SC2086  # SIZES is a deliberate word list
+python scripts/sensitivity_ga.py \
+    --num-tasks "$NUM_TASKS" \
+    --task-index "$TASK_INDEX" \
+    --sizes $SIZES \
+    --graphs-per-file "$PER_FILE" \
+    --out-dir runs/sensitivity
+
+echo "finished   : $(date -Is)"

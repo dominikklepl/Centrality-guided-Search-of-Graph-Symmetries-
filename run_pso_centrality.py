@@ -29,6 +29,7 @@ from src.utils.experiment_utils import (  # noqa: E402
 
 # Import centrality-guided PSO algorithm
 from src.pso.pso_centrality import optimize_multiple_runs  # noqa: E402
+from src.utils.cluster import available_cores
 
 # Load optimized hyperparameters
 HYPERPARAMS_PATH = os.path.join(PROJECT_ROOT, "hyperparameters/sa_centrality_hyperopt/best_params.pkl")
@@ -232,7 +233,7 @@ def main():
     # Determine parallelism
     use_parallel = not args.no_parallel
     if use_parallel:
-        num_cpus = max(1, multiprocessing.cpu_count() - 1)
+        num_cpus = available_cores(reserve=1)
         print(f"Using {num_cpus} CPU cores for parallel processing")
     else:
         print("Running in single-process mode (no parallelism)")

@@ -10,6 +10,7 @@ import numpy as np
 from .individual import Mutation
 from .fitness import Fitness
 from .population import Population
+from ..utils.cluster import available_cores
 
 # Alternatively, if the modules are in the same directory but not in a package:
 # import individual
@@ -77,7 +78,9 @@ def islands(sourcename, sim, rng):
     fitnesses = [ind.fitness for ind in pop.population]
     print(max(fitnesses), np.mean(fitnesses))
 
-    pool = multiprocessing.Pool(10)
+    # One worker per island, but never more workers than cores we actually
+    # hold: cpu_count() reports 64 on umbriel regardless of the allocation.
+    pool = multiprocessing.Pool(min(k, available_cores()))
     gen = 0
     last_best = None
     best_ind = None

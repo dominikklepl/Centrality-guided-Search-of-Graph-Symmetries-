@@ -25,6 +25,7 @@ from src.utils.experiment_utils import (  # noqa: E402
 
 # Import BASIN algorithm
 from src.basin.opt import BASIN  # noqa: E402
+from src.utils.cluster import available_cores
 
 # Load optimized hyperparameters
 HYPERPARAMS_DIR = os.path.join(PROJECT_ROOT, "hyperparameters/basin_hyperopt")
@@ -244,7 +245,7 @@ def main():
     # Determine parallelism (default: disabled due to PyTorch/BASIN multiprocessing issues)
     use_parallel = args.parallel
     if use_parallel:
-        num_cpus = max(1, multiprocessing.cpu_count() - 1)
+        num_cpus = available_cores(reserve=1)
         print(f"Using {num_cpus} CPU cores for parallel processing")
     else:
         print("Running in single-process mode (no parallelism)")
