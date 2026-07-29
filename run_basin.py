@@ -9,6 +9,7 @@ import argparse
 import multiprocessing
 import traceback
 from tqdm import tqdm
+import torch
 
 # Add project root to path for importing from src
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -112,7 +113,13 @@ def process_graph(args_tuple):
             # Initialize a new optimizer for each run with a different seed
             optimizer = BASIN(
                 A=A,
-                use_GPU=True,
+                # Was use_GPU=True unconditionally, which crashes on a CPU-only
+                # host: BASIN builds torch.device("cuda") from this flag.
+                # umbriel has no GPU (pbsnodes reports ngpus 0/0).
+                use_GPU=torch.cuda.is_available() and os.environ.get("BASIN_USE_GPU") != "0",
+                # 2000, not `steps`: --steps is ignored here, and the published
+                # runs used 2000 while the hyperparameter search used 1000.
+                # Kept as-is so V2 reproduces V1's evaluation budget.
                 max_iter=2000,
                 seed=run_seed,
                 **config

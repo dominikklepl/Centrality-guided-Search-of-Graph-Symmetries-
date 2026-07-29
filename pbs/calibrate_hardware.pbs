@@ -1,0 +1,38 @@
+#!/bin/bash
+#PBS -N sym_calib
+#PBS -q qprodu
+#PBS -l select=1:ncpus=32:mem=64gb
+#PBS -l walltime=12:00:00
+#PBS -j oe
+
+# Measure this machine against the V1 hardware, so the budget-matched runs do
+# not inherit an unrecorded hardware difference.
+#
+# Re-runs SA over the whole test set at the published configuration (30000
+# steps, 5 restarts) into solutions_calib/ -- never solutions/ -- and divides
+# the fresh Total_Time by V1's. SA is used because it costs 1.8 h and shares the
+# code path and timing definition with every other method.
+#
+#   qsub pbs/calibrate_hardware.pbs
+#
+# Then chain the budget-matched runs on it:
+#   qsub -W depend=afterok:<jobid> pbs/budget_matched.pbs
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+TAG="calibrate_hardware"
+exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
+
+# The published run used the V1 hyperparameters, so the ratio must too --
+# a retuned temp would change the work done, not just the speed.
+export SOLUTIONS_DIR=solutions_calib
+rm -rf "$PROJECT_DIR/$SOLUTIONS_DIR"
+
+echo "solutions dir : $SOLUTIONS_DIR"
+python run_annealing.py --all --steps 30000 --restarts 5
+
+python scripts/calibration_factor.py \
+    --calib-dir "$SOLUTIONS_DIR" \
+    --out runs/budget/calibration.json
+
+echo "finished   : $(date -Is)"

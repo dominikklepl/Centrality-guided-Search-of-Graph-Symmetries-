@@ -1,0 +1,47 @@
+#!/bin/bash
+#PBS -N sym_budget
+#PBS -q qlong
+#PBS -l select=1:ncpus=32:mem=120gb
+#PBS -l walltime=72:00:00
+#PBS -j oe
+
+# Budget-matched runs: SA, SGSA, QSA and BASIN restarted until each has spent
+# the wall time SGGA spent on the same graph.
+#
+# One worker per core and one restart at a time inside each worker -- the budget
+# is wall-clock, so a worker must not share its core. env.sh pins the BLAS and
+# torch threads to 1 for exactly this reason.
+#
+# Cost: the total is (sum of budgets) / 32. One graph per test file with
+# CORE_FACTOR=1 is ~112 h of budget, so ~4 h wall. CORE_FACTOR=10 multiplies
+# that by ten and should be restricted to the smaller graphs.
+#
+#   qsub pbs/budget_matched.pbs
+#   qsub -v CORE_FACTOR=10 pbs/budget_matched.pbs
+#
+# Variables:
+#   CORE_FACTOR  1 = match SGGA's wall time, 10 = match its core-seconds (default 1)
+#   PER_FILE     graphs per test pickle                                  (default 1)
+#   PARAMS_SUFFIX hyperparameter dir suffix, "" for the V1 pickles        (default _sprime)
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+CORE_FACTOR="${CORE_FACTOR:-1}"
+PER_FILE="${PER_FILE:-1}"
+PARAMS_SUFFIX="${PARAMS_SUFFIX:-_sprime}"
+
+TAG="budget_core${CORE_FACTOR}"
+exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
+
+echo "core factor : $CORE_FACTOR"
+echo "per file    : $PER_FILE"
+echo "params      : ${PARAMS_SUFFIX:-<V1>}"
+
+python scripts/budget_matched.py \
+    --core-factor "$CORE_FACTOR" \
+    --graphs-per-file "$PER_FILE" \
+    --params-suffix "$PARAMS_SUFFIX" \
+    --workers "$CORES" \
+    --out-dir runs/budget
+
+echo "finished   : $(date -Is)"
