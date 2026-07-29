@@ -47,7 +47,7 @@ set -euo pipefail
 mkdir -p \"\$HOME/$REMOTE_DIR\"
 cd \"\$HOME/$REMOTE_DIR\"
 export PATH=\"\$HOME/.local/bin:\$PATH\"
-uv venv --python $PYTHON_VERSION .venv
+uv venv --allow-existing --python $PYTHON_VERSION .venv
 uv pip install --python .venv/bin/python -r requirements.txt
 .venv/bin/python -c \"import numpy, scipy, networkx, torch, optuna; print(\\\"deps ok:\\\", torch.__version__, optuna.__version__)\"
 git rev-parse --short HEAD 2>/dev/null || echo \"(not a git repo)\"
