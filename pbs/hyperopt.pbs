@@ -44,8 +44,12 @@ LABEL="${LABEL:-}"
 
 # hyperopt_common derives its defaults from --metric alone, so a labelled run
 # has to be told explicitly where to write.
+# Written as if-blocks, not `[[ ... ]] && ...`: env.sh sets -e, under which a
+# false test on the last command of a line aborts the job.
 SUFFIX=""
-[[ "$METRIC" == "sprime" ]] && SUFFIX="_sprime"
+if [[ "$METRIC" == "sprime" ]]; then
+    SUFFIX="_sprime"
+fi
 NAME="${METHOD}_${METRIC}${LABEL:+_$LABEL}"
 STUDY="${METHOD}_optimization${SUFFIX}${LABEL:+_$LABEL}"
 OUTDIR="$PROJECT_DIR/hyperparameters/${METHOD}_hyperopt${SUFFIX}${LABEL:+_$LABEL}"
@@ -62,8 +66,12 @@ mkdir -p "$LOGDIR"
 
 # Exported so the worker processes below inherit them; unset means the search
 # uses the defaults baked into hyperopt_common.temp_range.
-[[ -n "${SYM_TEMP_MIN:-}" ]] && export SYM_TEMP_MIN
-[[ -n "${SYM_TEMP_MAX:-}" ]] && export SYM_TEMP_MAX
+if [[ -n "${SYM_TEMP_MIN:-}" ]]; then
+    export SYM_TEMP_MIN
+fi
+if [[ -n "${SYM_TEMP_MAX:-}" ]]; then
+    export SYM_TEMP_MAX
+fi
 
 echo "method     : $METHOD"
 echo "metric     : $METRIC"
