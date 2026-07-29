@@ -28,10 +28,9 @@ ENV/
 # Data files
 *.npz
 *.npy
-data/training/*
-data/test/*
-!data/training/.gitkeep
-!data/test/.gitkeep
+# data/ is tracked from v1-submission onward: the exact input graphs must be
+# version-pinned for reproducibility (reviewer 2, comment 6). Generated with
+# base_seed = 42 by scripts/generate_training_data.py.
 # solutions/
 
 # MLflow
@@ -54,3 +53,10 @@ process_ga_cg_solutions.py
 run_genetic_all.sh
 
 67851be11a3b6b283ba98815/
+
+# neuroflow session logs (local only)
+.neuroflow/sessions/
+
+# V1 archive tarball (kept in project root, not in git)
+archive/*.tar.zst
+archive/*.tar.gz
