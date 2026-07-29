@@ -32,13 +32,13 @@ rsync -az --delete --info=stats1 \
     --rsync-path="mkdir -p ~/$REMOTE_DIR && rsync" \
     --exclude '.venv/' \
     --exclude 'venv/' \
-    --exclude 'mlruns/' \
-    --exclude 'archive/' \
-    --exclude '67851be11a3b6b283ba98815/' \
+    --exclude '/mlruns/' \
+    --exclude '/archive/' \
+    --exclude '/67851be11a3b6b283ba98815/' \
     --exclude '__pycache__/' \
     --exclude '.pytest_cache/' \
-    --exclude 'runs/' \
-    --exclude 'logs/' \
+    --exclude '/runs/' \
+    --exclude '/logs/' \
     "$LOCAL_DIR/" "$REMOTE:$REMOTE_DIR/"
 
 echo "==> building venv"
