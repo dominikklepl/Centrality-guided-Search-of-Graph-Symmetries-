@@ -64,14 +64,14 @@ def run_one_graph(A, params):
 def objective(trial):
     """Objective function for hyperparameter optimization."""
     # Define the hyperparameters to optimize
+    # Bounds default to 1e-5..1e-1 and are overridable with SYM_TEMP_MIN /
+    # SYM_TEMP_MAX; see hyperopt_common.temp_range. The guidance ranges below
+    # are left exactly as in V1, so any change in the tuned guidance strength
+    # is attributable to the corrected acceptance rule rather than to a
+    # different search space.
+    t_lo, t_hi = hc.temp_range()
     params = {
-        # The acceptance criterion now works on dS' ~ 1e-3, not on the
-        # integer-valued dD the submitted code annealed on, so the useful
-        # temperature range is shifted by ~1e-3 and searched log-scaled. The
-        # guidance ranges below are left exactly as in V1, so any change in the
-        # tuned guidance strength is attributable to the corrected acceptance
-        # rule rather than to a different search space.
-        "temp": trial.suggest_float("temp", 1e-5, 1e-1, log=True),
+        "temp": trial.suggest_float("temp", t_lo, t_hi, log=True),
         "division_constant": trial.suggest_float("division_constant", 0.001, 10.0, log=True),
         "probability_constant": trial.suggest_float("probability_constant", 0.001, 10.0, log=True),
         "centrality_type": "all" #trial.suggest_categorical("centrality_type", ["eigenvector", "betweenness", "degree", "clustering"]),

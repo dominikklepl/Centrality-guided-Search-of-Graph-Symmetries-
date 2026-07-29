@@ -40,6 +40,34 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REJECT_SCORE = 1000.0
 
 
+def temp_range(low: float = 1e-5, high: float = 1e-1):
+    """Search bounds for the annealing temperature, overridable per job.
+
+    The corrected annealers accept on dS' ~ 1e-3 rather than on the
+    integer-valued dD of the submitted code, so the useful range moved by
+    about three orders of magnitude and is searched log-scaled. The first
+    S'-tuned SA search put its optimum at 2.84e-5, within 3x of the 1e-5 floor,
+    which is close enough that a truncated optimum cannot be ruled out from the
+    search alone. Rather than widen the range for everyone and lose comparability
+    with the searches already run, the bounds are overridable:
+
+        SYM_TEMP_MIN=1e-8 python scripts/hyperopt_sa.py --metric sprime ...
+
+    Defaults reproduce the searches whose parameters are in
+    ``hyperparameters/*_hyperopt_sprime/``.
+    """
+
+    def _get(name, fallback):
+        raw = os.environ.get(name, "")
+        try:
+            value = float(raw)
+        except ValueError:
+            return fallback
+        return value if value > 0 else fallback
+
+    return _get("SYM_TEMP_MIN", low), _get("SYM_TEMP_MAX", high)
+
+
 # --------------------------------------------------------------------------
 # Metrics
 # --------------------------------------------------------------------------

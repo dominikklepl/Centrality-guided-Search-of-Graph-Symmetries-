@@ -20,11 +20,19 @@
 #   qsub -v METHOD=basin,METRIC=sprime pbs/hyperopt.pbs
 #   qsub -v METHOD=sa,METRIC=sprime,TRIALS=500 pbs/hyperopt.pbs
 #
+# A LABEL gives a search its own journal, study name and output directory, so a
+# variant search (e.g. a wider temperature range) can run without touching the
+# parameters already in hyperparameters/{method}_hyperopt_{metric}/:
+#
+#   qsub -v METHOD=sa,LABEL=wide,SYM_TEMP_MIN=1e-8 pbs/hyperopt.pbs
+#
 # Variables (all optional except METHOD):
 #   METHOD  sa | sa_centrality | qsa | basin        (required)
 #   METRIC  s | sprime                             (default sprime)
 #   TRIALS  total trials across all workers        (default 500)
 #   WORKERS worker processes                       (default $NCPUS)
+#   LABEL   suffix isolating a variant search      (default none)
+#   SYM_TEMP_MIN / SYM_TEMP_MAX  annealing temperature bounds (sa* only)
 
 source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
 
@@ -32,21 +40,39 @@ METHOD="${METHOD:?set METHOD=sa|sa_centrality|qsa|basin}"
 METRIC="${METRIC:-sprime}"
 TRIALS="${TRIALS:-500}"
 WORKERS="${WORKERS:-$CORES}"
+LABEL="${LABEL:-}"
 
-TAG="hyperopt_${METHOD}_${METRIC}"
+# hyperopt_common derives its defaults from --metric alone, so a labelled run
+# has to be told explicitly where to write.
+SUFFIX=""
+[[ "$METRIC" == "sprime" ]] && SUFFIX="_sprime"
+NAME="${METHOD}_${METRIC}${LABEL:+_$LABEL}"
+STUDY="${METHOD}_optimization${SUFFIX}${LABEL:+_$LABEL}"
+OUTDIR="$PROJECT_DIR/hyperparameters/${METHOD}_hyperopt${SUFFIX}${LABEL:+_$LABEL}"
+
+TAG="hyperopt_${NAME}"
 exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
 
 # Ceiling division, so the total is never short of TRIALS.
 PER_WORKER=$(( (TRIALS + WORKERS - 1) / WORKERS ))
 
-JOURNAL="$PROJECT_DIR/runs/optuna/${METHOD}_${METRIC}.journal"
+JOURNAL="$PROJECT_DIR/runs/optuna/${NAME}.journal"
 LOGDIR="$PROJECT_DIR/logs/${TAG}"
 mkdir -p "$LOGDIR"
 
+# Exported so the worker processes below inherit them; unset means the search
+# uses the defaults baked into hyperopt_common.temp_range.
+[[ -n "${SYM_TEMP_MIN:-}" ]] && export SYM_TEMP_MIN
+[[ -n "${SYM_TEMP_MAX:-}" ]] && export SYM_TEMP_MAX
+
 echo "method     : $METHOD"
 echo "metric     : $METRIC"
+echo "label      : ${LABEL:-none}"
 echo "trials     : $TRIALS  ($WORKERS workers x $PER_WORKER)"
 echo "journal    : $JOURNAL"
+echo "study      : $STUDY"
+echo "out-dir    : $OUTDIR"
+echo "temp range : ${SYM_TEMP_MIN:-default}..${SYM_TEMP_MAX:-default}"
 
 for i in $(seq 1 "$WORKERS"); do
     OPTUNA_WORKER_ID="$i" \
@@ -54,6 +80,8 @@ for i in $(seq 1 "$WORKERS"); do
         --metric "$METRIC" \
         --trials "$PER_WORKER" \
         --storage "$JOURNAL" \
+        --study-name "$STUDY" \
+        --out-dir "$OUTDIR" \
         > "$LOGDIR/worker_${i}.log" 2>&1 &
 done
 
@@ -67,7 +95,9 @@ echo "workers finished, $failed failed"
 
 python scripts/hyperopt_finalize.py "$METHOD" \
     --metric "$METRIC" \
-    --storage "$JOURNAL"
+    --storage "$JOURNAL" \
+    --study-name "$STUDY" \
+    --out-dir "$OUTDIR"
 
 echo "finished   : $(date -Is)"
 exit $(( failed > 0 ? 1 : 0 ))

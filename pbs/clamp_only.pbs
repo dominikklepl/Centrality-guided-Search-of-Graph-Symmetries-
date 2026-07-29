@@ -1,0 +1,27 @@
+#!/bin/bash
+#PBS -N symclamp
+#PBS -q qlong
+#PBS -l select=1:ncpus=32:mem=120gb
+#PBS -l walltime=12:00:00
+#PBS -j oe
+
+# Clamp-only SGSA control (compute-07 step 4).
+#
+# Runs the submitted SGSA implementation with the submitted hyperparameters and
+# exactly one change -- the identity permutation is barred -- so the response
+# letter can attribute the change in the reported numbers to the right defect.
+# See src/annealing/sa_centrality_clamponly.py.
+#
+# Not a method of the paper: writes one CSV under runs/control/ rather than a
+# solutions/ tree, so nothing downstream can pick it up by accident.
+#
+# Submit with:
+#   qsub pbs/clamp_only.pbs
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+exec > "$PROJECT_DIR/logs/clamp_only.out" 2> "$PROJECT_DIR/logs/clamp_only.err"
+
+python scripts/clamp_only_control.py --out runs/control/clamp_only.csv
+
+echo "finished   : $(date -Is)"
