@@ -25,3 +25,22 @@ To do:
 - Fix the V1 provenance gap (see project_config.md known_issue_v1_provenance): commit the
   solution files together with the aggregated CSV so `scripts/collect_results.py` always
   reproduces `results/combined_results.csv`. Consider a CI check or a make target.
+
+## Concrete evidence the `>=` pins are already broken (2026-07-29)
+
+`requirements.txt` says `numpy>=1.24.0`. Under NumPy 2.4.6 (the cluster venv) GA and
+SGGA crashed on the first mutation:
+
+```
+ValueError: setting an array element with a sequence.
+  src/genetic_algorithm/individual.py:214 in mutate
+```
+
+`Mutation.mutate` drew its first swap position with `rng.choice(n, size=1, p=xxx)`, a
+length-1 array, then assigned it into a scalar slot. NumPy deprecated that in 1.24 and
+made it an error in 1.25 — so **the published GA/SGGA results can only have been produced
+on NumPy < 1.25**, which `requirements.txt` permits but does not record. Fixed in
+`individual.py` by taking element `[0]` (same draw, same RNG stream).
+
+This makes the pinning item non-optional: state the NumPy version used for V1, and pin an
+upper bound or ship a lockfile.
