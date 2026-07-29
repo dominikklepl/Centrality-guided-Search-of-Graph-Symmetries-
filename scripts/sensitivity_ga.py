@@ -44,6 +44,7 @@ import csv
 import multiprocessing
 import os
 import pickle
+import queue as queue_module
 import sys
 import time
 import traceback
@@ -129,8 +130,25 @@ def run_cell(cfg, graph, seed):
     queue = multiprocessing.Queue()
     proc = multiprocessing.Process(target=_child, args=(path, sim, seed, queue))
     proc.start()
-    perm, wall = queue.get()          # blocks until the child reports
+
+    # Poll rather than a bare queue.get(): a child that dies (islands() raising
+    # inside its own pool, say) would otherwise leave the parent blocked
+    # forever, and the whole shard would sit there burning walltime.
+    result = None
+    while result is None:
+        try:
+            result = queue.get(timeout=5)
+        except queue_module.Empty:
+            if not proc.is_alive():
+                try:                      # anything it managed to put
+                    result = queue.get_nowait()
+                except queue_module.Empty:
+                    break
     proc.join()
+    if result is None:
+        raise RuntimeError(f"SGGA child exited with code {proc.exitcode} "
+                           f"without a result; see the job's stderr")
+    perm, wall = result
 
     with open(path, "rb") as f:
         A = pickle.load(f)[sim]

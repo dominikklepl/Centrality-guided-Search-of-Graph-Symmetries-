@@ -201,7 +201,13 @@ class Mutation():
             pos = rng.integers(0, n)
         else:
             xxx /= xxx.sum()
-            pos = rng.choice(n, size=1, p=xxx)
+            # size=1 returns a length-1 array, which makes `pos` an array and
+            # turns the swap below into a scalar-slot = sequence assignment.
+            # NumPy allowed that with a DeprecationWarning up to 1.24 and
+            # raises from 1.25 on, so GA/SGGA could not run at all on a modern
+            # NumPy. Taking the element keeps the draw (and the RNG stream)
+            # identical to the published runs.
+            pos = int(rng.choice(n, size=1, p=xxx)[0])
 
         cost = np.abs(criterion - criterion[ind.ind[pos]]) 
 
