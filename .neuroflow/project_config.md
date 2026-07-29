@@ -17,10 +17,13 @@ title: Similarity-Guided Optimisation Strategies for Approximate Network Symmetr
 v1_submitted: 2026-03-18 (git tag `v1-submission`)
 v1_decision: major revision, 4 reviewers (R1 04/07/2026, R2 17/06/2026, R3 21/07/2026, R4 22/07/2026)
 draft_format: LaTeX, Overleaf repo `67851be11a3b6b283ba98815/` (gitignored, separate git remote)
-revision_workspace: `67851be11a3b6b283ba98815/REVISION/` — set up by David Hartman.
-  Contains a full copy of the V1 sources plus `reply_ASOC-D-26-03956.tex` (reply to
+revision_workspace: >
+  `67851be11a3b6b283ba98815/` root — `approx_sym_ga_ann.tex` is the live V2 manuscript.
+  David Hartman originally set the revision up in a `REVISION/` subfolder, but Overleaf
+  compiles from the project root and refused to build a main document inside a subfolder,
+  so on 2026-07-29 the revision was promoted to the root and the submitted version moved
+  to `V1/` (do not edit). Also at the root: `reply_ASOC-D-26-03956.tex` (reply to
   reviewers, in progress) and `review/ASOC-D-26-03956-reviews.pdf`.
-  **All V2 manuscript edits go in REVISION/, not in the V1 root files.**
 
 revision_markup: >
   Every change made for V2 must be wrapped in `\new{...}`, defined in the preamble of
