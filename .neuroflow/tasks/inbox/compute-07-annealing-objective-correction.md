@@ -127,9 +127,45 @@ Matching k restores the margin.
        SA/SGSA. QSA and BASIN cells are unaffected by the change but are rerun anyway
        for a single consistent CSV.
 3. [ ] Rerun `run_annealing.py --all` and `run_annealing_centrality.py --all`.
-4. [ ] Clamp-only rerun of V1 SGSA as a robustness check (no retune, ~45 min on 32 cores)
-       -- isolates "identity poisoning removed" from "objective corrected". For the
-       response letter; escalate to the manuscript only if n=20 moves materially.
+4. [~] Clamp-only rerun of V1 SGSA as a robustness check (no retune) -- isolates
+       "identity poisoning removed" from "objective corrected". For the response
+       letter; escalate to the manuscript only if n=20 moves materially.
+       Implemented as `src/annealing/sa_centrality_clamponly.py` (the submitted
+       module, `mfp = N-2` its only functional change, verified by diff) driven by
+       `scripts/clamp_only_control.py`, which writes one CSV to `runs/control/`
+       rather than a solutions/ tree. Runs with the **V1** hyperparameters: the
+       question is what the submitted configuration would have produced had its
+       runs not died. Submitted as job 44715. Commit `7a10f83`.
+
+   **Pilot result (20 runs, BA n=20 d40 graph 0, worst-affected case):**
+
+   | | identity reached | mean S' | min S' | mean fp |
+   |---|---|---|---|---|
+   | as submitted | yes (warnings fire) | 0.1457 | 0.1196 | 3.9 |
+   | clamp-only | no | 0.1479 | 0.1196 | 3.8 |
+
+   The identity *is* reached mid-run, but the returned solution is never the
+   poisoned one, and clamping left the mean marginally worse and the minimum
+   identical. **This revises the framing above:** the budget was genuinely lost,
+   but the damage to the reported score is smaller than the lost-step count
+   implies, because `best_state` was already good by the time the run froze and
+   annealing's late low-temperature steps contribute little. One graph, so treat
+   as provisional until 44715 lands -- but if it holds, the response letter can
+   say the defect wasted search without materially depressing the published SGSA
+   numbers, which is a far easier disclosure than the reverse. It also means any
+   V1-to-V2 difference is attributable to the objective correction and retune
+   rather than to the clamp.
+
+4b.[ ] SA temperature boundary check. The S'-tuned SA optimum is 2.84e-5 against
+       a 1e-5 search floor -- within 3x, so a truncated optimum cannot be ruled
+       out from the search alone. `hyperopt_common.temp_range()` makes the bounds
+       overridable (`SYM_TEMP_MIN`/`SYM_TEMP_MAX`) and `pbs/hyperopt.pbs` gained
+       `LABEL`, which gives a variant search its own journal, study name and
+       output directory so it cannot clobber the parameters already in use.
+       Submitted as job 44714 with a 1e-8 floor, writing to
+       `hyperparameters/sa_hyperopt_sprime_wide/`. If the optimum runs to the new
+       floor, corrected SA is effectively greedy descent -- itself reportable, and
+       it would change how the ablation is described.
 5. [ ] Regenerate tables/figures and rerun the tests (analysis-01).
 
 ## Manuscript changes required (text side)
@@ -159,5 +195,8 @@ Own it explicitly, under its own numbered heading rather than buried in a review
 * The $4N-6 > 0$ argument, so the reviewers can see the fix is exact rather than a clamp.
 * Before/after table for SA and SGSA, plus the clamp-only intermediate from step 4.
 * Honest statement if the n=20 SGSA margin shrinks.
+* If the step-4 pilot holds at full scale, state plainly that the published scores
+  were not materially depressed by the defect -- do not overstate the harm to make
+  the disclosure look more diligent.
 
 See also `.neuroflow/reasoning/general.json` entries 11 and 12.
