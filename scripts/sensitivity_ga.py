@@ -172,14 +172,18 @@ def main():
     if not 0 <= args.task_index < args.num_tasks:
         parser.error(f"--task-index must be in [0, {args.num_tasks})")
 
-    cells = [(cfg, graph)
-             for cfg in conditions()
-             for graph in graphs(args.data_dir, args.sizes, args.graphs_per_file)]
+    # Shard by graph, not by cell: every shard then runs the complete condition
+    # sweep on its own graphs, so each output CSV supports the within-graph
+    # comparison on its own and a lost shard costs graphs, not conditions.
+    all_graphs = graphs(args.data_dir, args.sizes, args.graphs_per_file)
+    my_graphs = [g for j, g in enumerate(all_graphs)
+                 if j % args.num_tasks == args.task_index]
+    cells = [(cfg, graph) for cfg in conditions() for graph in all_graphs]
     mine = [(i, cfg, graph) for i, (cfg, graph) in enumerate(cells)
-            if i % args.num_tasks == args.task_index]
+            if graph in my_graphs]
 
-    print(f"{len(cells)} cells total, {len(mine)} in shard "
-          f"{args.task_index}/{args.num_tasks}")
+    print(f"{len(cells)} cells over {len(all_graphs)} graphs; {len(mine)} cells "
+          f"({len(my_graphs)} graphs) in shard {args.task_index}/{args.num_tasks}")
     if args.list:
         for i, cfg, graph in mine:
             print(f"  [{i}] {cfg['condition']:<12} n={graph[3]:<4} "
