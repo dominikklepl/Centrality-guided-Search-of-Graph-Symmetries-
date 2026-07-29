@@ -1,1 +1,44 @@
-[]
+[
+  {
+    "date": "2026-07-29",
+    "statement": "V1 is frozen as git tag `v1-submission` plus a zstd tarball in `archive/`, rather than a duplicated `v1/` folder in the repo.",
+    "source": "Dominik Klepl, /neuroflow setup session",
+    "reasoning": "The tag recovers every tracked file byte-exact with no disk duplication, and `git worktree add ../v1-check v1-submission` gives a browsable copy on demand. The tag alone was insufficient because the Overleaf tree `67851be11a3b6b283ba98815/` is gitignored and has its own remote, so the tarball carries the V1 tex and the reviewer PDF as well. The tarball lives in the project root (not the home directory) at the user's request so it cannot be misplaced; it compresses 363 MB to 8.5 MB and is itself gitignored."
+  },
+  {
+    "date": "2026-07-29",
+    "statement": "The 48 input graph pickles in `data/` are now tracked in git (commit 4c164fe), reversing the previous gitignore rule.",
+    "source": "Dominik Klepl, /neuroflow setup session",
+    "reasoning": "The generator is nominally deterministic (`base_seed = 42` in scripts/generate_training_data.py), but NetworkX generator internals change across releases and `requirements.txt` pins nothing (all `>=`), so seed alone does not reproduce the graphs. Reviewer 2 comment 6 asks specifically for data, seeds and versions. 48 MB is an acceptable repository cost for making the V1 inputs recoverable and V1-vs-V2 comparisons exact."
+  },
+  {
+    "date": "2026-07-29",
+    "statement": "GRASS was renamed to BASIN throughout the repository, including the 1148 result files under `solutions/grass/` and the `optimization_method` column of `results/combined_results.csv` (commit c0cbb12).",
+    "source": "Dominik Klepl, /neuroflow setup session",
+    "reasoning": "The submitted manuscript already used BASIN (Bilinear Approximate Symmetry INference) exclusively — 67 occurrences in approx_sym_ga_ann.tex, zero occurrences of GRASS — so only the code lagged. Renaming the V1 result files rather than leaving them under the old name was chosen because the tag and tarball preserve V1, so nothing is lost, and two coexisting names would be a standing source of confusion through the revision. Two stale acronym expansions were also corrected: the README said 'Gradient-based Approximate Symmetry Search' and examples/algorithm_comparison.py said 'Graph Symmetry with Gradient Descent'. Result values were left untouched."
+  },
+  {
+    "date": "2026-07-29",
+    "statement": "The submitted results/combined_results.csv cannot be regenerated from the committed solutions/: 659 of 1092 BASIN rows have no committed provenance.",
+    "source": "Verified during the rename — scripts/collect_results.py was confirmed deterministic (identical output over two consecutive runs), then its output was compared against git history",
+    "reasoning": "`solutions/basin/` (formerly grass) last changed at 41039b5 (2026-01-23) and reproduces that commit's BASIN rows exactly, 1092/1092. The submitted CSV at 0bb4daf (2026-03-18) matches only 433/1092, while solutions/ is unchanged between the two commits — so the submitted BASIN numbers came from a re-run whose per-run solution files were never committed. Impact on conclusions is small: 15 of 28 conditions identical, median |delta S| = 0, max 0.0145 (LRM n=100 d=15 rew=2), direction mixed at 7 worse / 6 better. The submitted values were kept in the CSV rather than silently replaced with the regenerated ones, because the V1 figures and manuscript were built from them. Resolution deferred to task repro-01: BASIN is being re-run for V2 anyway (compute-01, retuning against S'), so regenerate cleanly and commit solutions alongside the aggregate."
+  },
+  {
+    "date": "2026-07-29",
+    "statement": "V2 manuscript edits go in `67851be11a3b6b283ba98815/REVISION/`, and the Overleaf tree stays gitignored.",
+    "source": "Dominik Klepl, /neuroflow setup session",
+    "reasoning": "David Hartman set up REVISION/ on Overleaf as a full copy of the V1 sources plus reply_ASOC-D-26-03956.tex and review/ASOC-D-26-03956-reviews.pdf. Editing the V1 root files instead would destroy the submitted-version reference that the reply to reviewers has to cite. The tree keeps its own Overleaf git remote, so tracking it in this repository would create a nested-repo conflict; the tarball covers backup instead."
+  },
+  {
+    "date": "2026-07-29",
+    "statement": "The 4 reviewer reports were decomposed into 21 task cards in `.neuroflow/tasks/inbox/`, prefixed compute- / analysis- / repro- / text- / admin-.",
+    "source": "67851be11a3b6b283ba98815/REVISION/review/ASOC-D-26-03956-reviews.pdf",
+    "reasoning": "Six items require new computation (retune against S', real-world networks, BASIN ablation, extra baselines, LRM recovery accuracy, scalability) and the rest are text or analysis. Splitting them this way separates the long-lead compute work from prose that can proceed in parallel. Reviewer 3's framing is worth keeping in view: 'Major revisions are needed NOT for the work per se (which is good and robust) but to adapt it to the view angle of the journal.'"
+  },
+  {
+    "date": "2026-07-29",
+    "statement": "PSO and ACO are implemented, tuned, and runnable but were never included in the V1 results.",
+    "source": "Repository scan — src/pso/, src/aco/, run_pso*.py, run_aco*.py, hyperparameters/, versus the 7 methods present in results/combined_results.csv",
+    "reasoning": "combined_results.csv contains only annealing, annealing_centrality, GA, ga_cg, qsa, basin and random. Reviewers 2.5 and 4.2 both ask for additional metaheuristic baselines, so running the existing PSO/ACO code answers a major comment at the cost of compute alone, with no new implementation. Recorded as task compute-04."
+  }
+]

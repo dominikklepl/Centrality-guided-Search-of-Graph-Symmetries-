@@ -4,20 +4,36 @@ project_name: Finding Graph Symmetries
 institution: Institute of Computer Science, Czech Academy of Sciences
 researcher: Dominik Klepl
 active_phase: paper
+paper_stage: revision (V2)
 plugin_version: 0.2.18
 auto_issue_reporting: yes
 default_mode: critic
+
+## Manuscript
+
 target_journal: Applied Soft Computing
+manuscript_id: ASOC-D-26-03956
+title: Similarity-Guided Optimisation Strategies for Approximate Network Symmetry Detection
+v1_submitted: 2026-03-18 (git tag `v1-submission`)
+v1_decision: major revision, 4 reviewers (R1 04/07/2026, R2 17/06/2026, R3 21/07/2026, R4 22/07/2026)
+draft_format: LaTeX, Overleaf repo `67851be11a3b6b283ba98815/` (gitignored, separate git remote)
+revision_workspace: `67851be11a3b6b283ba98815/REVISION/` — set up by David Hartman.
+  Contains a full copy of the V1 sources plus `reply_ASOC-D-26-03956.tex` (reply to
+  reviewers, in progress) and `review/ASOC-D-26-03956-reviews.pdf`.
+  **All V2 manuscript edits go in REVISION/, not in the V1 root files.**
+
+## Research
 
 research_question: >
-  Do centrality-guided variants of metaheuristic optimisers find better approximate
-  graph automorphisms (lower symmetry score S(A) = ||A - PAP^T||_F^2 / n(n-1)) than
-  their unguided counterparts, across graph families and sizes?
+  Does node-similarity guidance improve permutation-space optimisation for approximate
+  network symmetry detection — and does BASIN, a bilinear continuous relaxation, beat
+  the existing QSA/SA reference methods? Symmetry score
+  S(A, P) = ||A - PAP^T||_F^2 / n(n-1); S'(A, P) is the fixed-point-normalised variant
+  and is the primary reported metric.
 
 research_area: Graph theory / metaheuristic optimisation (approximate graph symmetries)
 modality: none — synthetic graphs (Barabasi-Albert, Erdos-Renyi, Lateral Random Model),
-  sizes 20/50/100, densities 15%/40%
-draft_format: LaTeX (Overleaf repo `67851be11a3b6b283ba98815/`, main.tex)
+  sizes 20/50/100, densities 15%/40%, LRM rewiring levels 0-3
 writing_style: Accessible but rigorous; balances technical depth with readability.
   British English spelling and idioms throughout.
 
@@ -25,12 +41,49 @@ tools:
   - Python: NumPy, NetworkX, SciPy, Optuna, MLflow, PyTorch, PyTorch Geometric, Click, Pandas
   - R: ggplot2, dplyr, rstatix (statistical evaluation, figures via analyse.Rmd)
 
-algorithms: SA, GA, PSO, ACO, QSA, GRASS — each with and without centrality guidance
+## Methods
 
-status: All algorithm runs complete (`solutions/`, `results/combined_results.csv`),
-  analysis rendered (`analyse.html`), manuscript drafting underway.
+Contributions: **SGGA** (similarity-guided GA) and **BASIN** (Bilinear Approximate
+Symmetry INference). Guidance also added to SA (guided SA / SGSA).
 
-recommended_phases: [paper, review, output]
+naming: GRASS was renamed to **BASIN** on 2026-07-29 (commit `c0cbb12`). The manuscript
+  always used BASIN; only the repository lagged. Anything at or before tag
+  `v1-submission` uses the old `grass` naming.
+
+| Method | Key | Results in V1 |
+|---|---|---|
+| Simulated annealing | `annealing` | yes |
+| SA + centrality guidance (SGSA) | `annealing_centrality` | yes |
+| Genetic algorithm | `GA` | yes |
+| GA + centrality guidance (SGGA) | `ga_cg` | yes |
+| QSA (Frank-Wolfe baseline) | `qsa` | yes |
+| BASIN | `basin` | yes |
+| Random search | `random` | yes |
+| PSO | `pso`, `pso_centrality` | **implemented, never run** |
+| ACO | `aco`, `aco_centrality` | **implemented, never run** |
+
+PSO and ACO are fully implemented with runners and tuned hyperparameters but absent
+from `results/combined_results.csv`. Running them is the cheapest answer to R2.5/R4.2
+("add more metaheuristic baselines").
+
+## V2 status
+
+- V1 frozen: git tag `v1-submission`, branch `main`, tarball `archive/` (see archive/README.md)
+- Working branch: `v2-revision`
+- Reviewer comments broken into task cards in `.neuroflow/tasks/inbox/`
+- Not started: any V2 experiment
+
+known_issue_v1_provenance: >
+  The submitted `results/combined_results.csv` (commit 0bb4daf, 2026-03-18) cannot be
+  regenerated from the committed `solutions/`. `solutions/basin/` last changed at
+  41039b5 (2026-01-23) and reproduces the *January* BASIN rows exactly (1092/1092),
+  whereas the submitted CSV matches only 433/1092. So 659 submitted BASIN rows came
+  from a re-run whose per-run solution files were never committed. Impact on
+  conclusions is small (15 of 28 conditions identical, median |delta S| = 0, max
+  0.0145 on LRM n=100 d=15 rew=2, direction mixed: 7 worse / 6 better), but the
+  provenance gap is exactly what R2 comment 6 asks about. Resolution: BASIN is being
+  re-run for V2 anyway (retuning against S'), so regenerate cleanly and commit the
+  solution files with the CSV.
 
 ## Output paths
 
@@ -39,7 +92,10 @@ recommended_phases: [paper, review, output]
 | data-analyze (code) | scripts/, src/ |
 | data-analyze (outputs) | results/ |
 | data-analyze (figures) | figures/ |
-| paper | 67851be11a3b6b283ba98815/ |
+| paper (V2) | 67851be11a3b6b283ba98815/REVISION/ |
+| archive | archive/ |
+
+recommended_phases: [data-analyze, paper, review, output]
 
 flowie_profiles:
   - handle: klepl

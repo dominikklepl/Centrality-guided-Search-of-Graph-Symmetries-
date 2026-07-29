@@ -1,0 +1,27 @@
+---
+id: repro-01
+title: Reproducibility package — code, seeds, versions, hyperparameter table
+reviewers: [R2.6]
+type: infrastructure
+effort: small
+---
+
+R2.6: no code, random seeds, software versions, hardware details, or complete tuned
+hyperparameter list. Sec 5.3 promises a tuned-configuration table in the Appendix that the
+reviewer could not find.
+
+Done:
+- input graphs now tracked in git (commit 4c164fe); generator uses `base_seed = 42`
+
+To do:
+- **Pin `requirements.txt`** — every dependency is currently `>=`, so the environment is
+  not reproducible. Freeze the venv (`pip freeze`) into a lockfile and report versions.
+- Publish the code (Zenodo DOI or public GitHub) and cite it in the manuscript.
+- Report hardware (CPU model, core count, GPU if BASIN used one) and per-method wall-clock.
+- Emit the actual tuned-hyperparameter table into the Appendix from
+  `hyperparameters/*/best_params.pkl` rather than describing it in prose.
+- Record per-run seeds. Check whether the optimisers seed deterministically; BASIN takes a
+  `seed` argument but check what the runners pass.
+- Fix the V1 provenance gap (see project_config.md known_issue_v1_provenance): commit the
+  solution files together with the aggregated CSV so `scripts/collect_results.py` always
+  reproduces `results/combined_results.csv`. Consider a CI check or a make target.
