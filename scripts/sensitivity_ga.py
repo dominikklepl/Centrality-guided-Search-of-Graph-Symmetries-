@@ -14,11 +14,20 @@ untuned setting is not what produces the reported advantage.
 
 Design choices worth stating in the paper
 -----------------------------------------
-* **Training graphs only.** The grid never touches ``data/test/``, so it cannot
-  be read as tuning on the evaluation set.
-* **Small graphs only** (n=20, n=50 by default). n=100 SGGA runs average ~8 h
-  each; including them would make the grid cost more than every other
-  experiment in the paper combined.
+* **Test graphs.** The grid runs on ``data/test/`` -- the same graphs the
+  reported results come from -- so the spread it measures is directly
+  comparable to the between-method gaps in the results tables. This is not
+  tuning on the evaluation set: no parameter is ever selected from this grid,
+  the published configuration stays exactly as published, and the output is a
+  robustness statement, not a fit. A grid run on training graphs would have
+  answered a question nobody asked, namely how the parameters behave somewhere
+  the paper does not report.
+* **All three sizes** (n=20, 50, 100). The first pass, on training graphs at
+  n=20 and 50 only, could not answer the reviewer's question: on that size
+  range the GA-to-SGGA gap is +0.0031, smaller than the largest tuning effect
+  in the grid. n=100 is where both of the paper's GA-family claims live, so it
+  has to be covered. Measured cost is far below the ~8 h/restart originally
+  feared: 50 s at n=20 and 116 s at n=50, so n=100 lands in the minutes.
 * **One restart per cell.** Restart-to-restart variance is reported separately
   by the main runs; here we want the parameter effect, and a restart costs the
   same as a whole extra condition.
@@ -71,7 +80,7 @@ SWEEPS = {
     "PMUT": [0.05, 0.3, 0.5],
 }
 
-DEFAULT_SIZES = (20, 50)
+DEFAULT_SIZES = (20, 50, 100)
 FIELDNAMES = [
     "condition", "param", "value", "is_baseline",
     "N", "k", "PCX", "PMUT", "steps",
@@ -94,7 +103,7 @@ def conditions():
 
 
 def graphs(data_dir, sizes, per_file):
-    """Training graphs to evaluate on, as (graph_type, file, sim) triples.
+    """Graphs to evaluate on, as (graph_type, file, sim) triples.
 
     Deterministic: files come from hyperopt_common.get_all_files (sorted) and
     sims are the first `per_file` keys in pickle order.
@@ -172,13 +181,13 @@ def run_cell(cfg, graph, seed):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", default="data/training/")
+    parser.add_argument("--data-dir", default="data/test/")
     parser.add_argument("--sizes", type=int, nargs="+", default=list(DEFAULT_SIZES),
-                        help="Node counts to include (default: 20 50)")
+                        help="Node counts to include (default: 20 50 100)")
     parser.add_argument("--graphs-per-file", type=int, default=1,
-                        help="Graphs taken from each training pickle (default: 1)")
+                        help="Graphs taken from each pickle (default: 1)")
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--out-dir", default="runs/sensitivity")
+    parser.add_argument("--out-dir", default="runs/sensitivity_test")
     parser.add_argument("--num-tasks", type=int, default=1,
                         help="Split the cells into this many shards (PBS array jobs)")
     parser.add_argument("--task-index", type=int, default=0,

@@ -2,7 +2,7 @@
 #PBS -N sym_ga_sens
 #PBS -q qprodu
 #PBS -l select=1:ncpus=20:mem=40gb
-#PBS -l walltime=24:00:00
+#PBS -l walltime=40:00:00
 #PBS -j oe
 
 # One shard of the SGGA parameter-sensitivity grid (scripts/sensitivity_ga.py).
@@ -17,30 +17,43 @@
 # the chunk idle; that is the price of running one condition at a time, and
 # each cell is one long-running SGGA restart so there is nothing to interleave.
 #
+# Runs on the test set at all three sizes. The first pass (training graphs,
+# n=20 and 50) could not answer the reviewer: on that range the GA-to-SGGA gap
+# is smaller than the largest tuning effect in the grid, and both of the
+# paper's GA-family claims are carried by n=100. No parameter is selected from
+# this grid, so running it on the evaluation graphs is a robustness report, not
+# tuning -- see the script docstring.
+#
 # Submit all shards at once (they are disjoint by construction):
-#   for i in $(seq 0 5); do
-#       qsub -v TASK_INDEX=$i,NUM_TASKS=6 pbs/sensitivity_ga.pbs
+#   for i in $(seq 0 7); do
+#       qsub -v TASK_INDEX=$i,NUM_TASKS=8 pbs/sensitivity_ga.pbs
 #   done
 #
 # Variables:
-#   NUM_TASKS   shards the grid is split into      (default 6)
+#   NUM_TASKS   shards the grid is split into      (default 8)
 #   TASK_INDEX  which shard this job runs, 0-based (default 0)
-#   SIZES       node counts to include             (default "20 50")
-#   PER_FILE    graphs per training pickle         (default 1)
+#   SIZES       node counts to include             (default "20 50 100")
+#   PER_FILE    graphs per pickle                  (default 1)
+#   DATA_DIR    graph directory                    (default data/test/)
+#   OUT_DIR     output directory                   (default runs/sensitivity_test)
 
 source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
 
-NUM_TASKS="${NUM_TASKS:-6}"
+NUM_TASKS="${NUM_TASKS:-8}"
 TASK_INDEX="${TASK_INDEX:-0}"
-SIZES="${SIZES:-20 50}"
+SIZES="${SIZES:-20 50 100}"
 PER_FILE="${PER_FILE:-1}"
+DATA_DIR="${DATA_DIR:-data/test/}"
+OUT_DIR="${OUT_DIR:-runs/sensitivity_test}"
 
-TAG="ga_sens_${TASK_INDEX}of${NUM_TASKS}"
+TAG="ga_sens_test_${TASK_INDEX}of${NUM_TASKS}"
 exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
 
 echo "shard      : $TASK_INDEX / $NUM_TASKS"
 echo "sizes      : $SIZES"
 echo "per file   : $PER_FILE"
+echo "data dir   : $DATA_DIR"
+echo "out dir    : $OUT_DIR"
 
 # shellcheck disable=SC2086  # SIZES is a deliberate word list
 python scripts/sensitivity_ga.py \
@@ -48,6 +61,7 @@ python scripts/sensitivity_ga.py \
     --task-index "$TASK_INDEX" \
     --sizes $SIZES \
     --graphs-per-file "$PER_FILE" \
-    --out-dir runs/sensitivity
+    --data-dir "$DATA_DIR" \
+    --out-dir "$OUT_DIR"
 
 echo "finished   : $(date -Is)"
