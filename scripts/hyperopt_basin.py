@@ -12,7 +12,7 @@ import mlflow
 # Define project root relative to this script's location
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
-from src.grass.opt import GRASS, multi_restart  # noqa: E402
+from src.basin.opt import BASIN, multi_restart  # noqa: E402
 
 # Number of trials to run
 N_TRIALS = 500
@@ -119,8 +119,8 @@ def objective(trial):
             "lambda_ortho", 1e-5, 1.0, log=True
         )
 
-    # Initialize the GRASS optimizer with proper parameter handling
-    optimiser = GRASS(
+    # Initialize the BASIN optimizer with proper parameter handling
+    optimiser = BASIN(
         A=np.zeros(
             (10, 10)
         ),  # a dummy to initialize the optimiser, gets replaced with reset
@@ -169,14 +169,14 @@ def objective(trial):
 # Main execution when script is run directly
 if __name__ == "__main__":
     # Set up MLflow experiment
-    experiment_name = "grass_optimization"
+    experiment_name = "basin_optimization"
     mlflow.set_experiment(experiment_name)
 
     # Create output directory if it doesn't exist
-    output_dir = os.path.join(PROJECT_ROOT, "hyperparameters", "grass_hyperopt")
+    output_dir = os.path.join(PROJECT_ROOT, "hyperparameters", "basin_hyperopt")
     os.makedirs(output_dir, exist_ok=True)
 
-    print("==== Starting GRASS hyperparameter optimization ====")
+    print("==== Starting BASIN hyperparameter optimization ====")
 
     # Create MLflow callback for Optuna
     mlflow_callback = MLflowCallback(
@@ -224,7 +224,7 @@ if __name__ == "__main__":
     mlflow.end_run()
 
     # Start a new MLflow run to log the best model
-    with mlflow.start_run(run_name="best_grass_model"):
+    with mlflow.start_run(run_name="best_basin_model"):
         # Log best parameters
         for key, value in best_params.items():
             mlflow.log_param(key, value)
@@ -239,13 +239,13 @@ if __name__ == "__main__":
     # Create a README for the optimization results
     readme_path = os.path.join(output_dir, "README.md")
     with open(readme_path, "w") as f:
-        f.write("# GRASS Hyperparameter Optimization Results\n\n")
+        f.write("# BASIN Hyperparameter Optimization Results\n\n")
         f.write(f"Best trial value: {best_trial.value}\n\n")
         f.write("## Best Parameters:\n\n")
         for key, value in best_trial.params.items():
             f.write(f"- {key}: {value}\n")
         f.write(
-            "\n\nUse these parameters in the `multi_restarts()` function in `src/grass/opt.py`\n"
+            "\n\nUse these parameters in the `multi_restarts()` function in `src/basin/opt.py`\n"
         )
 
         mlflow.log_artifact(readme_path)

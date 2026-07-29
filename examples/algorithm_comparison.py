@@ -7,7 +7,7 @@ Lateral Random Model (LRM) and applies multiple algorithms to find symmetries:
 - Simulated Annealing (SA)
 - Particle Swarm Optimization (PSO)
 - Ant Colony Optimization (ACO)
-- GRASS (Graph Symmetry with Gradient Descent)
+- BASIN (Bilinear Approximate Symmetry INference)
 - QSA (Quadratic Symmetry Approximator)
 
 The results are compared in terms of symmetry score, fixed points, and execution time.
@@ -29,7 +29,7 @@ from src.data.graph_sampling import sample_erdos_renyi, sample_lateral_random_mo
 from src.annealing.sa_eigenvector_two_step import annealing  # noqa: E402
 from src.pso.pso_centrality import optimize_multiple_runs as optimize_pso  # noqa: E402
 from src.aco.aco import optimize_multiple_runs as optimize_aco  # noqa: E402
-from src.grass.opt import GRASS, multi_restart  # noqa: E402
+from src.basin.opt import BASIN, multi_restart  # noqa: E402
 from src.qsa.opt import QSA  # noqa: E402
 from scipy.optimize import linear_sum_assignment  # noqa: E402
 from src.utils.visualization import (  # noqa: E402
@@ -218,12 +218,12 @@ def main():
     print(f"Fixed points: {fixed_points_aco}")
     print(f"Time taken: {aco_time:.4f} seconds")
 
-    # 5. GRASS
-    print("\n5. Running GRASS...")
+    # 5. BASIN
+    print("\n5. Running BASIN...")
     start_time = time.time()
 
-    # GRASS parameters
-    opt = GRASS(
+    # BASIN parameters
+    opt = BASIN(
         A=np.zeros((1, 1)),  # Placeholder, will be reset below
         m=4000,
         gamma=0.0501103393315655,
@@ -240,33 +240,33 @@ def main():
     )
     opt.reset(A)
 
-    P_grass, score_grass, _ = multi_restart(
+    P_basin, score_basin, _ = multi_restart(
         optimizer=opt,
         num_restarts=10,
         verbose=False,
     )
 
-    grass_time = time.time() - start_time
+    basin_time = time.time() - start_time
 
     # Count fixed points
-    fixed_points_grass = np.sum(np.diag(P_grass))
+    fixed_points_basin = np.sum(np.diag(P_basin))
 
-    perm_grass = permutation_matrix_to_vector(P_grass)
+    perm_basin = permutation_matrix_to_vector(P_basin)
 
     results.append(
         {
-            "algorithm": "GRASS",
-            "score": score_grass,
-            "fixed_points": fixed_points_grass,
-            "time": grass_time,
+            "algorithm": "BASIN",
+            "score": score_basin,
+            "fixed_points": fixed_points_basin,
+            "time": basin_time,
         }
     )
-    permutations.append(perm_grass)
-    titles.append(f"GRASS (Score: {score_grass:.6f})")
+    permutations.append(perm_basin)
+    titles.append(f"BASIN (Score: {score_basin:.6f})")
 
-    print(f"GRASS score: {score_grass:.6f}")
-    print(f"Fixed points: {fixed_points_grass}")
-    print(f"Time taken: {grass_time:.4f} seconds")
+    print(f"BASIN score: {score_basin:.6f}")
+    print(f"Fixed points: {fixed_points_basin}")
+    print(f"Time taken: {basin_time:.4f} seconds")
 
     # 6. Quadratic Symmetry Approximator (QSA)
     print("\n6. Running QSA...")

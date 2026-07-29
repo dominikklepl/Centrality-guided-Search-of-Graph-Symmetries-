@@ -350,7 +350,7 @@ make_all_cd_lrm_plots <- function(results, measure = acc) {
 
 ```{r load-data}
 method_name_mapping <- c(
-    "grass" = "BASIN",
+    "basin" = "BASIN",
     "annealing" = "SA",
     "annealing_centrality" = "SGSA",
     "random" = "Random",
@@ -383,7 +383,7 @@ results <- read.csv("results/combined_results.csv") %>%
 
 #remove PSO and PSO-CG
 # results <- results %>%
-#   filter(method %in% c("Random", "SA", "SA-CG", "QSA", "GRASS", "GA", "GA-CG"))
+#   filter(method %in% c("Random", "SA", "SA-CG", "QSA", "BASIN", "GA", "GA-CG"))
 ```
 
 ### Re-normalise the S value and penalise fixed points

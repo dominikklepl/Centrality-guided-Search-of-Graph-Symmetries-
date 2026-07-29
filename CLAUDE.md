@@ -10,7 +10,7 @@ $$S(A) = \|A - PAP^T\|_F^2 / n(n-1)$$
 
 where A is the adjacency matrix and P is the corresponding permutation matrix.
 
-Algorithms compared: Simulated Annealing (SA), Genetic Algorithm (GA), Particle Swarm Optimization (PSO), Ant Colony Optimization (ACO), Quadratic Symmetry Approximation (QSA), and GRASS — each with and without centrality-guided variants.
+Algorithms compared: Simulated Annealing (SA), Genetic Algorithm (GA), Particle Swarm Optimization (PSO), Ant Colony Optimization (ACO), Quadratic Symmetry Approximation (QSA), and BASIN — each with and without centrality-guided variants.
 
 ## Setup
 
@@ -35,7 +35,7 @@ python run_annealing_centrality.py --steps 30000 --restarts 5 --graph-type BA
 python run_genetic_centrality.py --all
 python run_pso_centrality.py --all
 python run_qsa.py --all
-python run_grass.py --all
+python run_basin.py --all
 ```
 
 ## Hyperparameter Optimization
@@ -70,7 +70,7 @@ Rscript -e "rmarkdown::render('analyse.Rmd')"  # statistical analysis + figures
 - **`src/pso/pso_centrality.py`** — PSO with extra velocity term for centrality similarity. Continuous relaxation + greedy argmax to get discrete permutation.
 - **`src/aco/aco_centrality.py`** — ACO where pheromone matrix is initialized/biased by centrality similarity.
 - **`src/qsa/opt.py`** — Frank-Wolfe algorithm on doubly stochastic matrix relaxation; rounds to permutation via Hungarian algorithm.
-- **`src/grass/opt.py`** — Gradient descent on relaxed permutation space with projection.
+- **`src/basin/opt.py`** — BASIN. Bilinear low-rank factorisation of the relaxed permutation (embedding dim `m`), optimised by gradient descent with fixed-point, L2-embedding (`lambda_l2`) and orthogonality (`lambda_ortho`) penalties; rounded to a permutation via Hungarian assignment (`eval_mode`).
 - **`src/utils/experiment_utils.py`** — Shared utilities: `get_all_test_files()`, `is_already_processed()`, `save_permutation_result()`, `collect_results_for_file()`.
 
 ### Results Storage (`solutions/`)

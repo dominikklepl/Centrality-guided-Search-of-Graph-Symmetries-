@@ -23,11 +23,11 @@ from src.utils.experiment_utils import (  # noqa: E402
     get_permutation_output_paths
 )
 
-# Import GRASS algorithm
-from src.grass.opt import GRASS  # noqa: E402
+# Import BASIN algorithm
+from src.basin.opt import BASIN  # noqa: E402
 
 # Load optimized hyperparameters
-HYPERPARAMS_DIR = os.path.join(PROJECT_ROOT, "hyperparameters/grass_hyperopt")
+HYPERPARAMS_DIR = os.path.join(PROJECT_ROOT, "hyperparameters/basin_hyperopt")
 HYPERPARAMS_PATH = os.path.join(HYPERPARAMS_DIR, "best_params.pkl")
 
 try:
@@ -41,13 +41,13 @@ except (FileNotFoundError, EOFError):
 
 # We'll use the same parameters for all graph sizes
 def get_params():
-    """Get the hyperparameters for GRASS algorithm."""
+    """Get the hyperparameters for BASIN algorithm."""
     return DEFAULT_PARAMS
 
 # We'll configure the parameters for each graph individually in the process_graph function
 
 def process_graph(args_tuple):
-    """Process a single graph using GRASS with multiple restarts.
+    """Process a single graph using BASIN with multiple restarts.
     
     Args:
         args_tuple: Tuple of (graph_file, graph_idx, steps, num_restarts, seed)
@@ -87,7 +87,7 @@ def process_graph(args_tuple):
         # Extract info from filename
         graph_type = os.path.basename(os.path.dirname(graph_file))
         
-        # Run GRASS algorithm
+        # Run BASIN algorithm
         total_start_time = time.time()
         
         # Track all permutations and metrics from multiple runs
@@ -109,7 +109,7 @@ def process_graph(args_tuple):
             run_start_time = time.time()
             
             # Initialize a new optimizer for each run with a different seed
-            optimizer = GRASS(
+            optimizer = BASIN(
                 A=A,
                 use_GPU=True,
                 max_iter=2000,
@@ -158,13 +158,13 @@ def process_graph(args_tuple):
         total_time = time.time() - total_start_time
         
         # Get output paths and save permutation
-        _, _, _, pickle_base_name = get_permutation_output_paths(graph_file, graph_idx, graph_type, "grass")
+        _, _, _, pickle_base_name = get_permutation_output_paths(graph_file, graph_idx, graph_type, "basin")
         _ = save_permutation_result(
             best_permutation, 
             graph_file, 
             graph_idx, 
             graph_type, 
-            "grass",
+            "basin",
             all_permutations=all_permutations,
             all_values=all_values,
             all_fixed_points=all_fixed_points
@@ -212,13 +212,13 @@ def process_graph(args_tuple):
         }
 
 def main():
-    """Process all test graphs with GRASS algorithm."""
-    parser = argparse.ArgumentParser(description="Run GRASS algorithm on test graphs")
+    """Process all test graphs with BASIN algorithm."""
+    parser = argparse.ArgumentParser(description="Run BASIN algorithm on test graphs")
     parser.add_argument("--steps", type=int, default=30000, help="Maximum number of iterations (default: 30000)")
     parser.add_argument("--graph-type", type=str, help="Only process specific graph type (BA, ER, LRM_ER_rewired)")
     parser.add_argument("--file", type=str, help="Only process specific file (full path)")
     parser.add_argument("--index", type=int, help="Only process specific graph index")
-    parser.add_argument("--parallel", action="store_true", help="Enable parallel processing (may be unreliable with GRASS/PyTorch)")
+    parser.add_argument("--parallel", action="store_true", help="Enable parallel processing (may be unreliable with BASIN/PyTorch)")
     parser.add_argument("--all", action="store_true", help="Process all files in data/test directory")
     parser.add_argument("--restarts", type=int, default=5, help="Number of times to run the algorithm with different seeds (default: 5)")
     args = parser.parse_args()
@@ -241,7 +241,7 @@ def main():
     
     print(f"Found {sum(len(files) for files in all_files.values())} test files across {len(all_files)} graph types")
     
-    # Determine parallelism (default: disabled due to PyTorch/GRASS multiprocessing issues)
+    # Determine parallelism (default: disabled due to PyTorch/BASIN multiprocessing issues)
     use_parallel = args.parallel
     if use_parallel:
         num_cpus = max(1, multiprocessing.cpu_count() - 1)
@@ -265,7 +265,7 @@ def main():
                 for graph_idx in range(num_graphs):
                     if args.index is not None and graph_idx != args.index:
                         continue
-                    if is_already_processed(file, graph_idx, graph_type, algorithm="grass"):
+                    if is_already_processed(file, graph_idx, graph_type, algorithm="basin"):
                         print(f"  Skipping already processed graph {graph_idx} in {file}")
                         continue
                     all_tasks.append((file, graph_idx))
@@ -321,7 +321,7 @@ def main():
     print("\nCollecting results by file...")
     for file, file_result_list in file_results.items():
         if file_result_list:
-            collect_results_for_file(file_result_list, algorithm="grass")
+            collect_results_for_file(file_result_list, algorithm="basin")
     
     print(f"Processed {len(results)} graphs in total.")
     print("Done!")

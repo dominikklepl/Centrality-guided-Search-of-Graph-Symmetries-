@@ -8,7 +8,7 @@ from tqdm import tqdm
 # Define project root relative to this script's location
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
-from src.grass.opt import GRASS, multi_restart  # noqa: E402
+from src.basin.opt import BASIN, multi_restart  # noqa: E402
 
 # Configuration
 SEED = 42
@@ -61,7 +61,7 @@ def get_all_files(dir="data/training/", specific_type=None, node_size=None):
 
 
 def run_one_graph(A, optimiser, fixed_point_penalty_weight):
-    """Run GRASS optimization on a single graph adjacency matrix."""
+    """Run BASIN optimization on a single graph adjacency matrix."""
     # Update the fixed point penalty weight
     optimiser.fixed_point_penalty_weight = fixed_point_penalty_weight
     optimiser.reset(A)
@@ -91,8 +91,8 @@ def run_one_graph(A, optimiser, fixed_point_penalty_weight):
 
 
 def main():
-    # Load best parameters from hyperopt_grass
-    best_params_path = os.path.join(PROJECT_ROOT, "hyperparameters", "grass_hyperopt", "best_params.pkl")
+    # Load best parameters from hyperopt_basin
+    best_params_path = os.path.join(PROJECT_ROOT, "hyperparameters", "basin_hyperopt", "best_params.pkl")
     with open(best_params_path, "rb") as f:
         params = pickle.load(f)
     
@@ -125,8 +125,8 @@ def main():
         "init_method": params.get("init_method", "random"),
     }
     
-    # Initialize the GRASS optimizer with best parameters (except fixed_point_penalty_weight)
-    optimiser = GRASS(
+    # Initialize the BASIN optimizer with best parameters (except fixed_point_penalty_weight)
+    optimiser = BASIN(
         A=np.zeros((10, 10)),  # Dummy initialization
         use_GPU=True,
         max_iter=1000,

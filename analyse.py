@@ -31,7 +31,7 @@ os.makedirs("figures/median", exist_ok=True)
 
 # Method name mapping
 method_name_mapping = {
-    "grass": "GRASS",
+    "basin": "BASIN",
     "annealing": "SA",
     "annealing_centrality": "SA-CG",
     "random": "Random",
@@ -75,7 +75,7 @@ def load_and_preprocess_data():
     })
     
     # Filter methods to keep only specific ones
-    methods_to_keep = ["Random", "SA", "SA-CG", "QSA", "GRASS", "GA-CG"]
+    methods_to_keep = ["Random", "SA", "SA-CG", "QSA", "BASIN", "GA-CG"]
     results = results[results['method'].isin(methods_to_keep)]
     
     return results

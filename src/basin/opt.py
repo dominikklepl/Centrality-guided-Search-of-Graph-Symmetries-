@@ -15,7 +15,7 @@ def spectral_initialisation(A: np.ndarray, m: int) -> np.ndarray:
     return vecs.astype(np.float32)
 
 
-class GRASS(torch.nn.Module):
+class BASIN(torch.nn.Module):
     def __init__(
         self,
         A: np.ndarray,
@@ -169,7 +169,7 @@ class GRASS(torch.nn.Module):
         A: torch.Tensor,
         centrality_vector: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
-        """Compute the total loss for the GRASS optimization."""
+        """Compute the total loss for the BASIN optimization."""
         PA = P_soft @ A
         PAPt = PA @ P_soft.T
 
@@ -330,11 +330,11 @@ def multi_restart(
     optimizer=None, num_restarts=5, centrality_vector=None, verbose=False, seed=None
 ):
     """
-    Wrapper with multiple random restarts of GRASS.
+    Wrapper with multiple random restarts of BASIN.
     Reuses the same optimizer instance with resets between runs for efficiency.
 
     Args:
-        optimizer: GRASS instance
+        optimizer: BASIN instance
         num_restarts: number of independent initialisations
         centrality_vector: Optional centrality vector for additional constraints
         verbose: print progress

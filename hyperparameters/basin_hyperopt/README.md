@@ -1,4 +1,4 @@
-# GRASS Hyperparameter Optimization Results
+# BASIN Hyperparameter Optimization Results
 
 Best trial value: 0.10524268101711713
 
@@ -20,4 +20,4 @@ Best trial value: 0.10524268101711713
 - lambda_l2: 1.3684711200435622e-05
 
 
-Use these parameters in the `multi_restarts()` function in `src/grass/opt.py`
+Use these parameters in the `multi_restarts()` function in `src/basin/opt.py`

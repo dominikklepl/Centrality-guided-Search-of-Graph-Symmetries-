@@ -1,8 +1,8 @@
 """
-A toy example demonstrating the GRASS algorithm for finding graph symmetries.
+A toy example demonstrating the BASIN algorithm for finding graph symmetries.
 
 This example creates a simple graph with known symmetry structure using the
-Lateral Random Model (LRM) and applies the GRASS algorithm to find symmetries.
+Lateral Random Model (LRM) and applies the BASIN algorithm to find symmetries.
 """
 
 import os
@@ -16,11 +16,11 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
 
 from src.data.graph_sampling import sample_lateral_random_model  # noqa: E402
-from src.grass.opt import GRASS, multi_restart  # noqa: E402
+from src.basin.opt import BASIN, multi_restart  # noqa: E402
 from src.utils.visualization import visualize_symmetry, permutation_matrix_to_vector  # noqa: E402
 
 def main():
-    """Run the GRASS algorithm on a test graph."""
+    """Run the BASIN algorithm on a test graph."""
     # Create a random graph for testing
     print("Creating test graph...")
     graph = sample_lateral_random_model(
@@ -33,11 +33,11 @@ def main():
     # Convert to adjacency matrix
     A = nx.to_numpy_array(graph)
     
-    print(f"Running GRASS on a graph with {A.shape[0]} nodes...")
+    print(f"Running BASIN on a graph with {A.shape[0]} nodes...")
     
-    # Run GRASS algorithm
+    # Run BASIN algorithm
     start = time.time()
-    opt = GRASS(
+    opt = BASIN(
         A=np.zeros((10, 10)), 
         m=400,
         gamma=0.016,
@@ -88,7 +88,7 @@ def main():
     
     # Visualize the symmetry
     print("Visualizing the symmetry...")
-    visualize_symmetry(A, perm_vector, f"GRASS (Score: {S_value:.6f})")
+    visualize_symmetry(A, perm_vector, f"BASIN (Score: {S_value:.6f})")
 
 if __name__ == "__main__":
     main()

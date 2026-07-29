@@ -14,4 +14,4 @@ source venv/bin/activate
 python scripts/hyperopt_sa_centrality.py
 python scripts/hyperopt_sa.py
 python scripts/hyperopt_qsa.py
-python scripts/hyperopt_grass.py
+python scripts/hyperopt_basin.py

@@ -5,7 +5,7 @@ Implementation of algorithms for finding graph symmetries using centrality-based
 ## Optimisation algorithms implemented
 - Simulated Annealing (SA) - with and without centrality help
 - Genetic Algorithm
-- Gradient-based Approximate Symmetry Search (GRASS)
+- Bilinear Approximate Symmetry INference (BASIN)
 - Quadratic Approximate Symmmetry (QSA)
 - Particle Swarm Optimisation 
 - Random Search (baseline)
@@ -22,7 +22,7 @@ python scripts/generate_training_data.py
 # Run search using different optimisers
 python run_ga.py
 python run_qsa.py
-python run_grass.py
+python run_basin.py
 python run_random.py
 # etc
 ```
