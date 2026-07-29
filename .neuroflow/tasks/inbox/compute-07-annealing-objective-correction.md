@@ -111,13 +111,21 @@ Matching k restores the margin.
 
 ## Steps
 
-1. [ ] Fold the corrected `anneal()`/`check_fp()` into `src/annealing/sa.py` and
-       `src/annealing/sa_eigenvector_two_step.py`; `mfp = N-2` in both `annealing()`
-       entry points. Drafted and verified in `src/annealing/sa_sprime.py` (to be folded
-       in and deleted).
-2. [ ] Retune both against $\mathcal{S}'$ (`scripts/hyperopt_sa.py`,
-       `scripts/hyperopt_sa_centrality.py`, temperature range shifted to 1e-5..1e-1).
-       Supersedes the `sa_sprime` / `sa_centrality_sprime` searches submitted earlier.
+1. [x] Corrected `anneal()` lives in the shared `src/annealing/sprime.py`, mixed into
+       both `SymmetryAproximator` classes; `check_fp` cap active in both, `mfp = N-2`
+       by default. Commit `9d80ecc`.
+2. [x] Retunes submitted 2026-07-29 (jobs 44701 SA, 44702 SGSA), temperature range
+       shifted to 1e-5..1e-1 log-scaled, guidance ranges unchanged. The earlier
+       `sa_sprime` / `sa_centrality_sprime` searches ran on V1 code and are superseded
+       -- moved to `runs/optuna/superseded/` and `hyperparameters/superseded/` on the
+       cluster rather than deleted.
+2b.[ ] **Budget-matched run (text-12) must be resubmitted.** Job 44700 was killed at
+       31/112 rows: its workers import the annealing modules lazily, so syncing the
+       corrected code under a running job would have mixed V1 and corrected SA/SGSA
+       cells. Partial output kept at `runs/budget/aborted/budget_core1_*_contaminated.csv`.
+       Resubmit after step 2 finishes, so the budget run uses corrected and retuned
+       SA/SGSA. QSA and BASIN cells are unaffected by the change but are rerun anyway
+       for a single consistent CSV.
 3. [ ] Rerun `run_annealing.py --all` and `run_annealing_centrality.py --all`.
 4. [ ] Clamp-only rerun of V1 SGSA as a robustness check (no retune, ~45 min on 32 cores)
        -- isolates "identity poisoning removed" from "objective corrected". For the
