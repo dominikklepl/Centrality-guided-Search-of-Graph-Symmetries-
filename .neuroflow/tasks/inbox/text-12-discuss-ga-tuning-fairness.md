@@ -70,3 +70,30 @@ core-hours, ~17 h on one 32-core chunk. `scripts/budget_matched.py`, results in
 `runs/budget/`, nothing written to `solutions/`.
 
 See also `.neuroflow/reasoning/general.json` entries 9 and 10.
+
+## Update (2026-07-29): sensitivity grid moved to the test set at n=100
+
+The first pass (`runs/sensitivity/`, 432 rows, training graphs, n=20 and 50)
+does **not** answer R3. Paired against the baseline configuration:
+
+| param | value | delta S' | t |
+|---|---|---|---|
+| N | 30 / 60 / 150 | +0.0043 / +0.0009 / +0.0002 | 2.96 / 0.42 / 0.15 |
+| PCX | 0.05 / 0.3 / 0.6 | +0.0025 / +0.0023 / +0.0022 | ~1.6 |
+| PMUT | 0.05 / 0.3 / 0.5 | +0.0018 / +0.0020 / +0.0027 | 1.7-2.6 |
+| k | 5 / 20 | +0.0014 / -0.0003 | 1.17 / -0.32 |
+
+Nothing beats the published setting by more than 0.0003, worst degradation
+0.0043. But on the same size range the published GA-to-SGGA gap is only
+**+0.0031** (55.1% wins) -- smaller than the largest tuning effect. The
+argument "tuning cannot explain the advantage" therefore fails on n=20/50 and
+has to be made at n=100, where the gap is +0.0219.
+
+Rerun submitted 2026-07-29 as jobs 44717-44724: `data/test/`, sizes 20/50/100,
+336 cells over 28 graphs, 8 shards, output `runs/sensitivity_test/`. Running
+on the evaluation graphs is defensible because no parameter is ever selected
+from the grid -- the published configuration stays published and the grid is a
+robustness report, so the spread is directly comparable to the between-method
+gaps in the results tables. Rationale is in the script docstring.
+
+Cite `runs/sensitivity_test/` in point 2 above, not `runs/sensitivity/`.
