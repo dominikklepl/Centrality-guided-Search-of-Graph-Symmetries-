@@ -22,6 +22,19 @@ revision_workspace: `67851be11a3b6b283ba98815/REVISION/` — set up by David Har
   reviewers, in progress) and `review/ASOC-D-26-03956-reviews.pdf`.
   **All V2 manuscript edits go in REVISION/, not in the V1 root files.**
 
+revision_markup: >
+  Every change made for V2 must be wrapped in `\new{...}`, defined in the preamble of
+  `approx_sym_ga_ann.tex` as `\textcolor{blue}{#1}`. Redefining it to the identity
+  produces a clean copy for the final version.
+
+manuscript_variants: >
+  `REVISION/approx_sym_ga_ann.tex` (sn-mathphys-ay) and
+  `REVISION/approx_sym_ga_ann_numlit.tex` (sn-mathphys-num) are byte-identical apart
+  from the `\documentclass` line. Every edit must be applied to both — the numeric
+  variant is regenerated from the author-year one.
+  Note: the manuscript cannot be compiled locally (`algorithm.sty` is missing from the
+  system TeX install); compilation is checked on Overleaf.
+
 ## Research
 
 research_question: >

@@ -40,5 +40,11 @@
     "statement": "PSO and ACO are implemented, tuned, and runnable but were never included in the V1 results.",
     "source": "Repository scan — src/pso/, src/aco/, run_pso*.py, run_aco*.py, hyperparameters/, versus the 7 methods present in results/combined_results.csv",
     "reasoning": "combined_results.csv contains only annealing, annealing_centrality, GA, ga_cg, qsa, basin and random. Reviewers 2.5 and 4.2 both ask for additional metaheuristic baselines, so running the existing PSO/ACO code answers a major comment at the cost of compute alone, with no new implementation. Recorded as task compute-04."
+  },
+  {
+    "date": "2026-07-29",
+    "statement": "The GA fitness code is left unchanged and the manuscript is corrected to describe the objective as actually implemented, including the operator-precedence normalisation.",
+    "source": "Dominik Klepl, decision on task text-02 after verification",
+    "reasoning": "R2.2 flagged the printed objective f(P) = S(A,P) - 10 C(P) as rewarding centrality mismatch. Verification confirmed the code is correct and only the text is wrong: fitness.py returns `- mdiff/n*(n-1)/2 - 10*same_vertices` and the GA maximises it (individual.py:166 `ind.fitness > best_f`, population.py sorts reverse=True), so mismatch is penalised. A second, larger discrepancy the reviewers missed was found in the same expression: Python precedence makes `mdiff / n*(n-1)/2` equal mdiff*(n-1)/(2n), not S = mdiff/(n(n-1)) — off by exactly (n-1)^2/2, verified numerically at 180.5/1200.5/4900.5 for n = 20/50/100. Because only the ratio of the two terms drives search, the effective guidance weight is 20/(n-1)^2 in S units, so the measured centrality share of the objective falls from 22.8% at n=20 to 0.8% at n=100 dense, where the printed formula would have put it at ~98% and the GA would have nearly ignored adjacency mismatch. Documenting rather than fixing was chosen because (i) the reported scores are computed independently of the fitness in run_genetic_centrality.py:70 so no V1 result is invalidated, (ii) the as-coded behaviour is the more sensible algorithm, and (iii) the 1/(n-1)^2 decay explains R3's observation that SGGA's advantage over BASIN shrinks with n, turning a latent inconsistency into a mechanism. If compute-01 re-runs the GA anyway, an as-coded vs as-printed comparison would make a cheap ablation."
   }
 ]
