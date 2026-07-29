@@ -24,8 +24,15 @@ LOCAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 echo "==> syncing $LOCAL_DIR -> $REMOTE:$REMOTE_DIR"
 
 # .git is included on purpose so the working copy knows its own commit.
-# Excluded: the MLflow store and V1 archive (large, not needed to run), the
-# Overleaf tree (separate remote, gitignored), and any local venv.
+# Excluded: the V1 archive (large, not needed to run), the Overleaf tree
+# (separate remote, gitignored), and any local venv.
+#
+# Also excluded: everything the cluster itself writes. This is --delete, so a
+# remote-only directory is destroyed on the next sync -- which is exactly what
+# happened on 2026-07-29, when re-running this script mid-experiment wiped the
+# finished sa/qsa S' hyperparameter dirs (recovered from the Optuna journals via
+# scripts/hyperopt_finalize.py). Anything produced on the cluster belongs on
+# this list; pull it down with rsync in the other direction instead.
 # --rsync-path creates the parent directory; rsync itself only creates the last
 # path component, so ~/projects/ would otherwise have to exist already.
 rsync -az --delete --info=stats1 \
@@ -39,6 +46,8 @@ rsync -az --delete --info=stats1 \
     --exclude '.pytest_cache/' \
     --exclude '/runs/' \
     --exclude '/logs/' \
+    --exclude '/solutions_calib/' \
+    --exclude '/hyperparameters/*_sprime/' \
     "$LOCAL_DIR/" "$REMOTE:$REMOTE_DIR/"
 
 echo "==> building venv"
