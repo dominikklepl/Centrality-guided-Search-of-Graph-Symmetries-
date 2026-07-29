@@ -47,10 +47,26 @@ Three things to write:
    reach. If they still lose, the speed claim stands on measurement; if they
    catch up, that is the honest result and belongs in the paper.
 
-Open question for the budget-matched runs: match **wall-clock** or
-**core-seconds**? SGGA runs 10 islands in parallel internally, so its
-core-seconds are ~10x its wall time, and the V1 timings above were not
-necessarily measured on umbriel. Cleanest is a self-calibrating wall-clock
-budget per graph with the achieved restart count recorded alongside.
+**Resolved (2026-07-29): self-calibrating wall-clock budget per graph, with the
+achieved restart count recorded.**
+
+    budget(graph) = calibration x core_factor x SGGA's V1 Total_Time(graph)
+
+* `calibration` removes the unrecorded hardware difference. `scripts/calibration_factor.py`
+  re-runs SA over the whole test set at the published configuration into
+  `solutions_calib/` and takes the median `Total_Time` ratio against V1. SA is
+  used because it costs 1.8 h and shares the code path and timing definition.
+* `core_factor = 1` matches SGGA's **wall** time. Every method here runs
+  single-threaded, while SGGA's wall time came from a ~10-island parallel run,
+  so the baselines receive roughly a tenth of SGGA's core-seconds. State this:
+  it makes the comparison conservative in SGGA's favour, which is the safe
+  direction. `core_factor = 10` matches core-seconds and is affordable only for
+  the smaller graphs.
+* The **achieved restart count** is written next to every score, so a reader can
+  check how much computation was actually spent rather than trust the budget.
+
+Scope: one graph per test file (28 graphs x 4 methods = 112 cells), ~528
+core-hours, ~17 h on one 32-core chunk. `scripts/budget_matched.py`, results in
+`runs/budget/`, nothing written to `solutions/`.
 
 See also `.neuroflow/reasoning/general.json` entries 9 and 10.
