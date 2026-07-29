@@ -1,0 +1,53 @@
+#!/bin/bash
+#PBS -N symrun
+#PBS -q qlong
+#PBS -l select=1:ncpus=32:mem=120gb
+#PBS -l walltime=72:00:00
+#PBS -j oe
+
+# Production run of one method over the whole test set, for the V2 revision.
+#
+# Differs from the V1 runs in two ways, both set here rather than in the run
+# scripts so the V1 behaviour stays the default:
+#   * SYM_PARAMS_SUFFIX=_sprime  -> loads hyperparameters/{method}_hyperopt_sprime,
+#     i.e. the searches tuned against S', which is the metric the paper reports.
+#   * SOLUTIONS_DIR=solutions_v2 -> writes beside the published solutions/ tree
+#     instead of over it, so V1 and V2 can be diffed.
+#
+# The run scripts parallelise internally over graphs with available_cores(),
+# which reads $NCPUS, so one job fills the whole chunk.
+#
+# Submit with:
+#   qsub -v RUNNER=run_annealing.py pbs/run_method.pbs
+#   qsub -v RUNNER=run_annealing_centrality.py pbs/run_method.pbs
+#
+# Variables:
+#   RUNNER   run_*.py entry point                       (required)
+#   SUFFIX   hyperparameter set to load                 (default _sprime)
+#   OUTDIR   solutions tree to write                    (default solutions_v2)
+#   EXTRA    extra flags passed through to the runner   (default empty)
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+RUNNER="${RUNNER:?set RUNNER=run_annealing.py|run_annealing_centrality.py|...}"
+SUFFIX="${SUFFIX:-_sprime}"
+OUTDIR="${OUTDIR:-solutions_v2}"
+EXTRA="${EXTRA:-}"
+
+TAG="run_$(basename "$RUNNER" .py)${SUFFIX}"
+exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
+
+export SYM_PARAMS_SUFFIX="$SUFFIX"
+export SOLUTIONS_DIR="$OUTDIR"
+
+echo "runner     : $RUNNER"
+echo "params     : hyperparameters/*_hyperopt${SUFFIX}"
+echo "solutions  : $OUTDIR"
+echo "cores      : $CORES"
+echo "started    : $(date -Is)"
+
+# The runners skip graphs that already have results in $SOLUTIONS_DIR, so a
+# resubmission after a walltime kill resumes rather than restarting.
+python "$RUNNER" --all $EXTRA
+
+echo "finished   : $(date -Is)"

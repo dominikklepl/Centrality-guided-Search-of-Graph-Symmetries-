@@ -14,6 +14,21 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_
 # of overwriting it.
 SOLUTIONS_DIR = os.environ.get("SOLUTIONS_DIR", "solutions")
 
+# Which hyperparameter search a run script should load. V1 tuned against the raw
+# score S and wrote hyperparameters/{method}_hyperopt/; the V2 searches tune
+# against the reported metric S' and write hyperparameters/{method}_hyperopt_sprime/.
+# Empty (V1) stays the default so nothing changes unless a job asks for it:
+#   SYM_PARAMS_SUFFIX=_sprime python run_annealing_centrality.py --all
+PARAMS_SUFFIX = os.environ.get("SYM_PARAMS_SUFFIX", "")
+
+
+def hyperparams_path(method):
+    """Absolute path to the best_params.pkl a run script should use."""
+    return os.path.join(
+        PROJECT_ROOT, f"hyperparameters/{method}_hyperopt{PARAMS_SUFFIX}", "best_params.pkl"
+    )
+
+
 def get_all_test_files(specific_type=None):
     """Get all pickle files from the test directory.
     

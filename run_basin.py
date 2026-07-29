@@ -17,6 +17,7 @@ sys.path.append(PROJECT_ROOT)
 
 # Import utility functions
 from src.utils.experiment_utils import (  # noqa: E402
+    hyperparams_path,
     get_all_test_files,
     is_already_processed,
     collect_results_for_file,
@@ -29,8 +30,8 @@ from src.basin.opt import BASIN  # noqa: E402
 from src.utils.cluster import available_cores
 
 # Load optimized hyperparameters
-HYPERPARAMS_DIR = os.path.join(PROJECT_ROOT, "hyperparameters/basin_hyperopt")
-HYPERPARAMS_PATH = os.path.join(HYPERPARAMS_DIR, "best_params.pkl")
+HYPERPARAMS_PATH = hyperparams_path("basin")
+HYPERPARAMS_DIR = os.path.dirname(HYPERPARAMS_PATH)
 
 try:
     # Try to load the parameters file
