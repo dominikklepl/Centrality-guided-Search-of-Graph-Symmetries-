@@ -59,7 +59,10 @@ def objective(trial):
     """Objective function for hyperparameter optimization."""
     # Define the hyperparameters to optimize
     params = {
-        "temp": trial.suggest_float("temp", 0.1, 2.0),
+        # The acceptance criterion now works on dS' ~ 1e-3, not on the
+        # integer-valued dD the submitted code annealed on, so the useful
+        # temperature range is shifted by ~1e-3 and searched log-scaled.
+        "temp": trial.suggest_float("temp", 1e-5, 1e-1, log=True),
     }
 
     # Get all training files

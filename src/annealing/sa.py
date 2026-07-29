@@ -2,8 +2,9 @@
 import random
 import numpy as np
 from .annealer import Annealer
+from .sprime import SPrimeAnnealMixin
 
-class SymmetryAproximator(Annealer):
+class SymmetryAproximator(SPrimeAnnealMixin, Annealer):
     def __init__(self, state, A, B, mfp):
         self.N, self.mfp, self.lfp, self.fp = A.shape[0], mfp, 0, 0
         self.A = self.B = A
@@ -97,9 +98,9 @@ class SymmetryAproximator(Annealer):
     def move(self):
         a = random.randint(0, len(self.state) - 1)
         b = random.randint(0, len(self.state) - 1)
-        
-        # enforce trace(P) = 0
-        # if self.state[a] != b and self.state[b] != a and a != b:
+
+        # check_fp enforces trace(P) <= mfp; with mfp = N-2 that bars the
+        # identity permutation and nothing else. See sprime.py.
         if self.check_fp(a,b):
             # compute initial energy
             ida, idb = self.state[a], self.state[b]
@@ -113,28 +114,43 @@ class SymmetryAproximator(Annealer):
             return (after-initial)/2, a, b
         return 0, a, b
 
-# generate permutation without a fixed point
+# True if the permutation has at least one fixed point
 def check(perm):
     for i, v in enumerate(perm):
         if i == v:
             return True
     return False
 
-def annealing(a, b=None, temp=1, steps=20000, runs=1, fp=0):
+def count_fp(perm):
+    return sum(1 for i, v in enumerate(perm) if i == v)
+
+def annealing(a, b=None, temp=1, steps=20000, runs=1, fp=None):
+    """Approximate the symmetry of `a` by simulated annealing on S'.
+
+    `fp` is the maximum number of fixed points allowed. The default N-2 excludes
+    only the identity permutation, which is what keeps the S' denominator
+    positive; pass 0 to reproduce the trace(P)=0 restriction of Liu et al.
+    """
     best_state, best_energy = None, None
     N = len(a)
-    for _ in range(runs): 
+    mfp = N - 2 if fp is None else fp
+    for _ in range(runs):
         perm = np.random.permutation(N)
-        # only permutations with fixed point
+        # start from a permutation without fixed points
         while check(perm):
             perm = np.random.permutation(N)
-        SA = SymmetryAproximator(list(perm), a, b, fp)
+        SA = SymmetryAproximator(list(perm), a, b, mfp)
         SA.Tmax = temp
-        SA.Tmin = 0.01
+        # Tmin only guards the cooling schedule; scale it with Tmax so the guard
+        # stays meaningful now that dS' (and hence the useful temperature) is of
+        # order 1e-3 rather than the integer-valued dD the old code annealed on.
+        SA.Tmin = 0.01 * temp
         SA.steps = steps
         SA.copy_strategy = 'slice'
-        state, e = SA.anneal()
+        state, _ = SA.anneal()
+        # recomputed from scratch rather than trusting the incremental value
+        fps = count_fp(state)
+        e = 4 * SA.energy() / (N*(N-1) - fps*(fps-1))
         if best_energy is None or e < best_energy:
             best_state, best_energy = state, e
-    return best_state, best_energy/(N*(N-1))*4
     return best_state, best_energy

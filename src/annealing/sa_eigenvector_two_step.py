@@ -3,13 +3,11 @@
 # pylint: disable=C0103 # UPPER case
 
 
-import math
 import random
 import numpy as np
-from typing_extensions import override
-import time
 import networkx as nx
 from .annealer import Annealer
+from .sprime import SPrimeAnnealMixin
 
 
 def count_fp(perm):
@@ -20,13 +18,13 @@ def count_fp(perm):
     return count
 
 
-class SymmetryAproximator(Annealer):
+class SymmetryAproximator(SPrimeAnnealMixin, Annealer):
     def __init__(
         self,
         state,
         A,
         B,
-        mfp=float(math.inf),
+        mfp=None,
         probability_constant=0.01,
         division_constant=1,
         centrality_type="eigenvector",
@@ -35,11 +33,13 @@ class SymmetryAproximator(Annealer):
         state - initial permutation,
         A - adjacency matrix of a graph,
         B - in this case just A,
-        mfp - maximum fixed points,
+        mfp - maximum fixed points; defaults to N-2, which excludes only the
+              identity permutation and thereby keeps the S' denominator positive,
         probability_constant, division_constant - constants used when working with similarities
         centrality_type - type of centrality to use ("eigenvector", "betweenness", "degree", or "clustering")
         """
-        self.N, self.mfp, self.lfp, self.fp = A.shape[0], mfp, 0, 0
+        self.N, self.lfp, self.fp = A.shape[0], 0, 0
+        self.mfp = self.N - 2 if mfp is None else mfp
         self.A = self.B = A
         self.division_constant = division_constant
         self.probability_constant = probability_constant
@@ -73,92 +73,6 @@ class SymmetryAproximator(Annealer):
         c = len(self.iNeighbor[a].symmetric_difference(aN))
         d = len(self.iNeighbor[b].symmetric_difference(bN))
         return c + d
-
-    @override
-    def anneal(self):
-        """Minimizes the energy of a system by simulated annealing.
-
-        Parameters
-        state : an initial arrangement of the system
-
-        Returns
-        (state, energy): the best state and energy found.
-        """
-        step = 0
-        self.start = time.time()
-
-        # Precompute factor for exponential cooling from Tmax to Tmin
-        if self.Tmin <= 0.0:
-            raise Exception(
-                'Exponential cooling requires a minimum "\
-                "temperature greater than zero.'
-            )
-        # Tfactor = -math.log(self.Tmax / self.Tmin)
-
-        # Note initial state
-        T = self.Tmax
-        E = self.energy()
-        prevState = self.copy_state(self.state)
-        prevEnergy = E
-        self.best_state = self.copy_state(self.state)
-        self.best_energy = E
-        trials, accepts, improves = 0, 0, 0
-        # NO UPDATES
-        # if self.updates > 0:
-        #     updateWavelength = self.steps / self.updates
-        #     self.update(step, T, E, None, None)
-
-        # Attempt moves to new states
-        while step < self.steps and not self.user_exit:
-            step += 1
-            # T = self.Tmax * math.exp(Tfactor * step / self.steps)
-            T = self.Tmax / (np.log(5 + step))
-            dE, a, b = self.move()
-
-            if dE is None:
-                E = self.energy()
-                dE = E - prevEnergy
-            else:
-                E += dE
-            trials += 1
-
-            # Work with the new definition of Symmetry taking into account the number of fixed points.
-            E = (
-                E
-                * (self.N * (self.N - 1) - self.lfp * (self.lfp - 1))
-                / (self.N * (self.N - 1) - self.fp * (self.fp - 1))
-            )
-
-            if dE > 0.0 and math.exp(-dE / T) < random.random():
-                # Restore previous state
-                self.rewire(a, b, True)
-                self.state = self.copy_state(prevState)
-                E = prevEnergy
-            else:
-                # Accept new state and compare to best state
-                accepts += 1
-                if dE < 0.0:
-                    improves += 1
-                prevState = self.copy_state(self.state)
-                prevEnergy = E
-                if E < self.best_energy:
-                    self.best_state = self.copy_state(self.state)
-                    self.best_energy = E
-
-            # NO UPDATES
-            # if self.updates > 1:
-            #     if (step // updateWavelength) > ((step - 1) // updateWavelength):
-            #         self.update(
-            #             step, T, E, accepts / trials, improves / trials)
-            #         trials, accepts, improves = 0, 0, 0
-
-        self.state = self.copy_state(self.best_state)
-
-        if self.save_state_on_exit:
-            self.save_state()
-
-        # Return best state and energy
-        return self.best_state, self.best_energy
 
     def compute_similarity_matrix(self, A, division_constant):
         """
@@ -264,8 +178,10 @@ class SymmetryAproximator(Annealer):
             temp += 1
         if self.state[b] == a:
             temp += 1
-        # if temp > self.mfp: will not happen in new S(A) definition
-        #    return False
+        # With mfp = N-2 this rejects the identity permutation and nothing else,
+        # which is what keeps the S' denominator positive. See sprime.py.
+        if temp > self.mfp:
+            return False
         self.lfp = self.fp
         self.fp = temp
         return True
@@ -345,7 +261,7 @@ def annealing(
     temp=1,
     steps=30000,
     runs=1,
-    fp=float(math.inf),
+    fp=None,
     division_constant=1,
     probability_constant=0.01,
     centrality_type="eigenvector",
@@ -380,7 +296,11 @@ def annealing(
                 centrality_type=cent_type,
             )
             SA.Tmax = temp
-            SA.Tmin = 0.01
+            # Tmin only guards the cooling schedule; scale it with Tmax so the
+            # guard stays meaningful now that dS' (and hence the useful
+            # temperature) is of order 1e-3 rather than the integer-valued dD
+            # the old code annealed on.
+            SA.Tmin = 0.01 * temp
             SA.steps = steps
             SA.copy_strategy = "slice"
             state, _ = SA.anneal()
