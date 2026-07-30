@@ -39,12 +39,17 @@ def run_one_graph(A, params):
     # Extract parameters
     temp = params.get("temp", 1.0)
     
-    # Run annealing
+    # Run annealing. runs=4 matches the guided variant's budget: SGSA is run with
+    # centrality_type="all", which anneals once per centrality (eigenvector,
+    # betweenness, degree, clustering) and keeps the best of the four. Without
+    # runs=4 here the unguided baseline would get a quarter of the search budget
+    # and no best-of-4 selection, so "SA vs SGSA" would not isolate the guidance.
     best_state, _ = annealing(
         a=A,
         b=None,
         temp=temp,
         steps=30000,
+        runs=4,
     )
     
     # Score against the configured objective (S or S'); the >n/2 fixed-point

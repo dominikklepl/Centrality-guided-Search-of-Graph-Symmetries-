@@ -71,10 +71,16 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
             np.random.seed(run_seed)
             
             run_start_time = time.time()
+            # runs=4 equalises the search budget with the guided variant, which is
+            # run with centrality_type="all" and therefore anneals four times per
+            # restart (one per centrality) and keeps the best. Matching it here is
+            # what makes "SA vs SGSA" an ablation of the guidance alone rather than
+            # of the guidance plus a 4x budget and a best-of-4 selection.
             permutation, optimizer_value = annealing(
-                A, 
+                A,
                 steps=steps,
-                temp=BEST_PARAMS['temp']
+                temp=BEST_PARAMS['temp'],
+                runs=4,
             )
             run_time = time.time() - run_start_time
             
