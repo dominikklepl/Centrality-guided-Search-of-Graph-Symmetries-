@@ -45,7 +45,6 @@ python run_annealing_centrality.py --steps 30000 --restarts 5 --graph-type BA
 
 # Other algorithms follow the same pattern
 python run_genetic_centrality.py --all
-python run_pso_centrality.py --all
 python run_qsa.py --all
 python run_basin.py --all
 ```
@@ -91,7 +90,7 @@ Rscript -e "rmarkdown::render('analyse.Rmd')"  # statistical analysis + figures
 - **`src/pso/pso_centrality.py`** — PSO with extra velocity term for centrality similarity. Continuous relaxation + greedy argmax to get discrete permutation.
 - **`src/aco/aco_centrality.py`** — ACO where pheromone matrix is initialized/biased by centrality similarity.
 - **`src/qsa/opt.py`** — Frank-Wolfe algorithm on doubly stochastic matrix relaxation; rounds to permutation via Hungarian algorithm.
-- **`src/basin/opt.py`** — BASIN. Bilinear low-rank factorisation of the relaxed permutation (embedding dim `m`), optimised by gradient descent with fixed-point, L2-embedding (`lambda_l2`) and orthogonality (`lambda_ortho`) penalties; rounded to a permutation via Hungarian assignment (`eval_mode`).
+- **`src/basin/opt.py`** — BASIN. Bilinear low-rank factorisation of the relaxed permutation (embedding dim `m`), optimised by gradient descent with fixed-point, L2-embedding (`lambda_l2`) and orthogonality (`lambda_ortho`) penalties; rounded to a permutation by taking the best of three roundings under S' -- Hungarian, greedy argmax, and Hungarian with the diagonal forbidden (see compute-09).
 - **`src/utils/experiment_utils.py`** — Shared utilities: `get_all_test_files()`, `is_already_processed()`, `save_permutation_result()`, `collect_results_for_file()`.
 
 ### Results Storage (`solutions/`)
@@ -111,7 +110,7 @@ Permutation CSVs contain columns: `Run, Value, Fixed_Points, Node_0, ..., Node_N
 
 **Centrality similarity matrix**: `M[i,j] = (|centrality[i] - centrality[j]| + beta)^-1` — used to bias moves toward swapping structurally similar nodes.
 
-**Parallel processing**: All `run_*.py` scripts use `multiprocessing` with `cpu_count() - 1` workers and skip already-processed graphs (`is_already_processed()`).
+**Parallel processing**: All `run_*.py` scripts use `multiprocessing` and skip already-processed graphs (`is_already_processed()`). Worker count comes from `available_cores()` (see below), not `cpu_count() - 1`.
 
 **Experiment tracking**: Optuna journal files under `runs/optuna/`. MLflow was removed
 in the V2 revision -- several processes can append to one journal, which is what the
