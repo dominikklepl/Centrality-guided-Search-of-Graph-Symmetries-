@@ -1,0 +1,13 @@
+{
+  "method": "sa",
+  "metric": "sprime",
+  "study_name": "sa_optimization_sprime",
+  "best_value": 0.1484596591308552,
+  "best_params": {
+    "temp": 2.8441591049060176e-05
+  },
+  "n_trials_total": 512,
+  "n_trials_complete": 33,
+  "seed": 42,
+  "data_dir": "data/training/"
+}

@@ -1,0 +1,15 @@
+{
+  "method": "sa_centrality",
+  "metric": "sprime",
+  "study_name": "sa_centrality_optimization_sprime",
+  "best_value": 0.10674717329616763,
+  "best_params": {
+    "temp": 1.377762516937881,
+    "division_constant": 0.4040858843472288,
+    "probability_constant": 0.0025147310842134557
+  },
+  "n_trials_total": 512,
+  "n_trials_complete": 35,
+  "seed": 42,
+  "data_dir": "data/training/"
+}
