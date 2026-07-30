@@ -128,16 +128,47 @@ Left alone deliberately: the runners' own `argmin`. It now only decides which
 permutation is stored in `{name}.p`, not any reported number, so changing it
 mid-study would desynchronise the finished arms for no gain.
 
-## Point 4 -- remaining pairs: NOT YET AUDITED
+## Point 4 -- PSO and ACO: CLOSED, they are not in the paper
 
-Same audit still owed for:
+Audited, and the premise was wrong: **neither PSO nor ACO is reported.** They
+appear nowhere in `67851be11a3b6b283ba98815/approx_sym_ga_ann.tex` (grep for
+"particle swarm", "PSO", "ant colony", "ACO" -- zero hits), nowhere in
+`results/combined_results.csv` (methods present: GA, annealing,
+annealing_centrality, basin, ga_cg, qsa, random) and there is no `solutions/pso*`
+or `solutions/aco*` directory at all. The `run_pso*.py` / `run_aco*.py` scripts
+and `src/pso/`, `src/aco/` are unused code. No published number depends on them,
+so there is no confound to remove.
 
-- PSO vs PSO-centrality. Note `run_pso_centrality.py` loads
-  `sa_centrality_hyperopt` -- wrong parameter directory, check before PSO is
-  used for anything.
-- ACO vs ACO-centrality.
-- QSA and BASIN have no guided/unguided pair, so nothing to isolate; they still
-  need the S' production rerun (compute-01).
+Recorded here because it changes what CLAUDE.md claims -- it lists PSO and ACO
+among the compared algorithms, which the manuscript does not.
+
+**But: fix these before PSO or ACO is used for anything** (relevant to compute-04,
+which asks for more baselines):
+
+1. **Neither method is tuned.** Both hardcode their parameters inline
+   (`n_particles=30, inertia_weight=0.7, cognitive_weight=1.5,
+   social_weight=1.5`; `n_ants=30, alpha=1.0, beta=2.0, rho=0.5`) and there is no
+   `hyperparameters/pso*` or `hyperparameters/aco*` directory. Adding them as
+   baselines while every other method is Optuna-tuned would be exactly the
+   unfairness R2 already objects to in text-12.
+2. **`run_pso_centrality.py:35` loads `hyperparameters/sa_centrality_hyperopt/best_params.pkl`
+   and never reads it.** `BEST_PARAMS` is printed and then ignored -- `pso_params`
+   is the hardcoded dict. So it is a dead load, not a live wrong-parameter bug,
+   but it prints an annealing configuration as if it were PSO's.
+3. **A 150x budget asymmetry between the PSO variants.** `run_pso.py` defaults to
+   `--max-iter 30000`, `run_pso_centrality.py` to `--max-iter 200`. Whichever way
+   it was ever invoked, the defaults favour the *unguided* variant, i.e. the
+   opposite direction to the SA defect in point 3. Level before use.
+
+Clean: the ACO pair differs only by `gamma = centrality_weight` and
+`centrality_division_constant`, with identical `n_ants`, `alpha`, `beta`, `rho`,
+`fixed_point_penalty`, `max_iter` (100) and `n_runs` (3). The PSO pair likewise
+differs only by `centrality_weight` and `centrality_division_constant` -- the
+asymmetry is entirely in the CLI defaults, not the algorithm parameters.
+
+QSA and BASIN have no guided/unguided pair, so nothing to isolate; they still need
+the S' production rerun (compute-01), and BASIN additionally needed the
+degeneracy fix (compute-09).
 
 ## Manuscript
 
