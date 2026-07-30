@@ -166,6 +166,31 @@ Matching k restores the margin.
        `hyperparameters/sa_hyperopt_sprime_wide/`. If the optimum runs to the new
        floor, corrected SA is effectively greedy descent -- itself reportable, and
        it would change how the ablation is described.
+4c.[x] **Clamp-only control complete (job 44715, 5460 rows, whole test set).**
+       Best-of-5 S' against the published SGSA, paired by graph:
+
+       | n | clamp-only S' | published S' | clamp-only fp | published fp |
+       |---|---|---|---|---|
+       | 20 | 0.1017 | 0.1050 | 4.56 | 7.33 |
+       | 50 | 0.1115 | 0.1127 | 1.74 | 3.91 |
+       | 100 | 0.1446 | 0.1446 | 1.13 | 1.39 |
+
+       The pilot holds at full scale, and in the favourable direction: barring
+       the identity leaves the score essentially unchanged (marginally better at
+       n=20 and n=50, identical at n=100) while roughly halving the fixed-point
+       counts. So the defect wasted search budget without materially depressing
+       the published numbers, and any V1-to-V2 difference is attributable to the
+       objective correction and the retune rather than to the clamp. Write it
+       that way; do not inflate it.
+
+4d.[x] **SA temperature boundary check complete (job 44714).** With the floor
+       dropped to 1e-8 the optimum moved *up*, to 9.82e-5 (against 2.84e-5 on the
+       1e-5 floor), writing to `hyperparameters/sa_hyperopt_sprime_wide/`. The
+       optimum did not run to the new floor, so the original search was not
+       truncated and corrected SA is not degenerating into greedy descent. Keep
+       `sa_hyperopt_sprime` as the production parameters and cite the wide search
+       only as the boundary check.
+
 5. [ ] Regenerate tables/figures and rerun the tests (analysis-01).
 
 ## Manuscript changes required (text side)
