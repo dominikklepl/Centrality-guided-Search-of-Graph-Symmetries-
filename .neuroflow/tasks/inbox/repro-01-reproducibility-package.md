@@ -12,6 +12,13 @@ reviewer could not find.
 
 Done:
 - input graphs now tracked in git (commit 4c164fe); generator uses `base_seed = 42`
+- **`run_random.py` recovered** (commit 3844927). The random baseline is reported in the
+  paper but no script for it existed in the tree: `41039b5` ("final results", 2026-01-23)
+  deleted it while adding the final figures. Recovered from `41039b5~1` and verified —
+  with its defaults (`--n-iter 10000 --restarts 5`) it reproduces
+  `solutions/random/BA/random_time_BA_nNodes20_density15.csv` **bit-exactly across all 39
+  graphs**, every value and every fixed-point count. So the random baseline is fully
+  reproducible and this hole is closed. Contrast with SGGA below, which is not.
 
 To do:
 - **Pin `requirements.txt`** — every dependency is currently `>=`, so the environment is
