@@ -85,3 +85,82 @@ nor S' fully discounts, not evidence that guidance fails on small graphs.
       the fixed-point counts alongside it.
 - [ ] Response letter: same feasible-set disclosure as the SA/SGSA one in
       compute-07, under the same heading. Do not overstate.
+
+## Correction and escalation (2026-07-30)
+
+Two claims in the section above are **wrong** and are corrected here. The
+underlying problem is real but larger than first diagnosed.
+
+**Wrong claim 1: "SGGA cannot create fixed points."** The
+`possibilities[ind.ind[pos]] = 0` line halves the rate, it does not eliminate
+it. Measured over 20000 random individuals on BA_nNodes20_density40:
+
+| operator | mutations that increase the fixed-point count |
+|---|---|
+| `Mutation.mutate` (guided) | 5.29% |
+| `mutate` (plain, used 10% of the time) | 10.07% |
+
+**Wrong claim 2: the published zeros are explained by the current code.** They
+are not. Running the committed `src/genetic_algorithm/genetic.py` today gives
+SGGA fixed-point counts that hit the n/2 cap exactly, in both sensitivity grids:
+
+| n | cap | published ga_cg fp (mean, max) | grid fp (mean, min, max) |
+|---|---|---|---|
+| 20 | 10 | 0, 0 | 9.50, 2, **10** |
+| 50 | 25 | 0, 0 | 4.09, 0, **25** |
+| 100 | 50 | 0, 0 | 3.28, 0, **50** |
+
+So the published SGGA results do not reproduce from this repository. Checked and
+ruled out: `fitness.py` is byte-identical at every commit back to the initial
+one (`1943185`, `3e75dd5`, `f532bdd`, `98ce800~1`), so the n/2 cap was always
+there; the only change to the GA sources since is the one-line NumPy >=1.25 fix
+in `Mutation.mutate` (`98ce800`), whose swap semantics are equivalent;
+`run_genetic_centrality.py` at the solutions-upload commit (`dec58a4`,
+2025-06-23) is the same script. The `solutions/ga_cg/` permutation CSVs are also
+in a different format from `solutions/GA/` -- headerless, permutations as
+columns, 10 restarts against GA's 5 -- consistent with having been produced by a
+working copy that was never committed.
+
+**What the effect was, empirically.** Running GA with `SYM_GA_MFP=0` (search
+restricted to derangements) on BA_nNodes20_density40 graph 0 gives S' =
+0.2000 / 0.2105 / 0.2000 over three seeds. The published ga_cg value for that
+graph is **exactly 0.2**. So whatever the uncommitted code did, its effect was a
+derangement-restricted search, and that is reproducible.
+
+**Consequence for the revision.** GA and SGGA both have to be re-run; the
+published numbers cannot be patched or reinterpreted. This is a reproducibility
+finding and belongs in repro-01 as well as here.
+
+## The fix (committed f72fcfa)
+
+1. `fitness.max_fixed_points(n) = n - 2` for **both** variants -- bars the
+   identity and nothing else, since no permutation has exactly n-1 fixed points.
+   `SYM_GA_MFP` overrides it; 0 gives derangements.
+2. `fitness.adjusted_diff` rescales `mdiff` onto the pair count S' is taken
+   over, so fixed points stop paying off. This was the real defect: both
+   fitnesses optimised `mdiff` (denominator n(n-1)) while the reported score
+   divides by n(n-1) - F(F-1), so the search was paid to fix nodes. Keeping the
+   result in `mdiff`'s units leaves the SGGA guidance weight untouched, so no
+   retuning is implied.
+
+Bounding alone is not enough and was tested: a random near-identity permutation
+genuinely has lower S' than a random derangement, so under `mfp = n-2` with the
+old objective the search drifts toward the identity. With `adjusted_diff` it
+does not -- GA on BA_nNodes20_density40 graph 0 returns fp = 2, 8, 2 over three
+seeds with S' identical at 0.1481 in all three. Fixed points became
+score-neutral rather than merely capped.
+
+Note for the paper: `mfp = n-2` costs GA nothing but the derangement restriction
+is expensive -- 0.1481 vs 0.2000 S' on that graph. If the published SGGA was
+derangement-restricted, part of its reported disadvantage at n=20 is that
+restriction rather than the guidance.
+
+## Rerun
+
+- [ ] GA and SGGA over the whole test set under the corrected fitness, into
+      `solutions_v2/`, **5 restarts for both** (V1 used 5 for GA and 10 for
+      SGGA; equalising removes a second budget asymmetry). Sharded via the new
+      `NUM_TASKS`/`TASK_INDEX` in `pbs/run_method.pbs`.
+- [ ] Optional companion arm with `SYM_GA_MFP=0` for both, to separate "same
+      feasible set" from "which feasible set" -- this is what makes the
+      derangement question a measurement.
