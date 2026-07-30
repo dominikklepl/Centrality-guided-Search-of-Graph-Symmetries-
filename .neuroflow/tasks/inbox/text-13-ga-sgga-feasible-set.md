@@ -198,3 +198,66 @@ Three things to carry into the text:
    when the wider feasible set is available. One graph is not evidence, but it is
    a hypothesis the full rerun will settle, and it means the published SGGA
    advantage cannot be attributed to guidance until this comes back.
+
+
+## RETRACTION (2026-07-30) -- the feasible-set finding was wrong
+
+Checked against the V1 source (`f72fcfa~1`) rather than inferred from behaviour.
+**Both** V1 fitnesses carried an identical fixed-point rejection:
+
+* `fitness.py` (guided/SGGA), line 48-51: `# let's allow only n/2 fix points` /
+  `if fix_points > n/2: return -LARGE_NUMBER, LARGE_NUMBER, -LARGE_NUMBER`
+* `genetic_nocg.py` (unguided/GA), line 41-43: `# Limit fixed points to at most
+  n/2` / `if fix_points > n/2: return -1000000, fix_points, -1000000`
+
+Same threshold, same optimised quantity (`mdiff`). **GA and SGGA already searched
+the same feasible set in V1.** The 5.29 % vs 10.07 % fixed-point creation rate I
+measured is a property of the guided mutation operator -- i.e. of the treatment
+being ablated -- not a confound.
+
+Nor was the objective/score mismatch a defect. Dominik's ruling (2026-07-30):
+the shared layers -- Optuna tuning and evaluation -- must use S'; each algorithm's
+*internal* objective stays whatever it was designed to be. GA/SGGA optimising the
+raw mismatch count with a hard n/2 rejection is the same arrangement as QSA
+(relaxation of raw S, no fixed-point term) and BASIN (relaxation of raw S plus a
+tuned soft `sum(diag^2)/n` penalty). All three are tuned and scored on S'. That is
+consistent and needs only to be stated, not changed.
+
+So commit `f72fcfa` was a mistake on two counts and has been reverted:
+
+* `adjusted_diff()` made the GA internals optimise a quantity exactly
+  proportional to S'. That is a change of algorithm, not a bug fix. **Removed.**
+* `max_fixed_points(n) = n - 2` *widened* both feasible sets relative to V1's
+  n/2, and contradicted the shared evaluation layer, which rejects above n/2
+  (`scripts/hyperopt_common.objective_score`). **Back to n/2.**
+
+Kept from that commit: the shared `max_fixed_points()` helper, so the identical
+bound is visible in one place instead of duplicated in two files (useful for the
+reviewer -- "same rule" becomes checkable); the `SYM_GA_MFP` override for an
+optional derangement arm; and the `NUM_TASKS`/`TASK_INDEX` sharding in
+`pbs/run_method.pbs`. Both `evaluate()` bodies were diffed against V1 and are
+identical modulo the helper call.
+
+Jobs 44732-44747 (running the `adjusted_diff` code) were killed ~50 min in and
+their 49 partial CSVs moved to `discarded/adjusted_diff_run/` on umbriel so the
+runners' skip logic cannot pick them up. Resubmitted as **44748-44763**.
+
+### Restarts: 5, not 3
+
+Counted from the V1 result files rather than the runner defaults. SA, SGSA, QSA,
+BASIN, GA and random all have 5 restarts per graph; SGGA (`ga_cg`) has 10 (its
+CSVs are transposed and headerless, so the restart count is the column count).
+The `--restarts 3` default in the runners was never used for a published run, and
+`solutions_v2/annealing*` already ran at 5. The rerun therefore uses 5 for both
+GA and SGGA, which removes the 10-vs-5 budget asymmetry without touching any
+other method.
+
+### What survives from this task
+
+* The **reproducibility failure** is untouched and still serious: published
+  `ga_cg` has 0 fixed points in 1092/1092 rows, which the committed code cannot
+  produce (it reaches the n/2 cap). V1 SGGA came from an uncommitted working
+  copy, plausibly derangement-restricted. -> repro-01.
+* The **n=20 sign flip** still needs explaining, but "GA exploits a cap SGGA
+  cannot reach" is no longer the explanation, because SGGA has the same cap.
+  Re-derive it from the rerun.

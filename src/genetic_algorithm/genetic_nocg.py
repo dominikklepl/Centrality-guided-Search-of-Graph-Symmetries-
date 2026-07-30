@@ -5,7 +5,7 @@ import numpy as np
 import pickle
 
 # Try using relative imports if these modules are in the same package
-from .fitness import adjusted_diff, max_fixed_points
+from .fitness import max_fixed_points
 from .population import Population
 from ..utils.cluster import available_cores
 
@@ -49,11 +49,8 @@ class SimpleFitness:
             x, y = permutation[i], permutation[j]
             matrix2[x, y] = 1
 
-        # Matrix difference, rescaled onto the pair count the reported score is
-        # taken over, so fixed points no longer pay off -- see
-        # fitness.adjusted_diff.
-        mdiff = adjusted_diff(np.absolute((self.matrix - matrix2)).sum(),
-                              fix_points, n)
+        # Matrix difference -- the quantity this variant optimises.
+        mdiff = np.absolute((self.matrix - matrix2)).sum()
 
         return (
             - mdiff,
