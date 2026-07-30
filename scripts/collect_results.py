@@ -1,8 +1,111 @@
+"""Aggregate the per-graph result files into one table for analyse.Rmd.
+
+Besides concatenating the timing CSVs this recomputes the across-restart order
+statistics against S', because the runners do not. Every ``run_*.py`` scores a
+restart with
+
+    value = ||A - PAP^T||_F^2 / (n(n-1))
+
+i.e. S, and then picks its best restart with ``np.argmin`` over those values.
+The paper reports S', which divides by ``n(n-1) - F(F-1)`` instead, so the two
+metrics disagree exactly when restarts differ in their number of fixed points:
+a restart with more fixed points can win on S and lose on S'. Rescaling
+``Min_Value`` afterwards -- what analyse.Rmd used to do -- therefore reports
+"S' of the S-best restart" rather than the minimum of S', and the same for the
+median and the max.
+
+The per-restart values and fixed-point counts are all stored in
+``{method}/{type}/Permutations/{method}_permutations_{stem}_sim{index}.csv``, so
+the correct statistics can be recovered without rerunning anything. They are
+added as ``SPrime_{min,median,max}`` alongside the original S columns, which are
+kept so both metrics remain available.
+"""
+
+import argparse
 import os
 import pandas as pd
+import numpy as np
 import re
 import glob
 from pathlib import Path
+
+
+def s_prime(s_value, fixed_points, n):
+    """Convert S to S' for a permutation with `fixed_points` fixed points.
+
+    S = D / (n(n-1)) and S' = D / (n(n-1) - F(F-1)), so the conversion only needs
+    the ratio of the two denominators. Returns NaN where the S' denominator is
+    non-positive, which happens only for the identity permutation.
+    """
+    full = n * (n - 1)
+    denominator = full - fixed_points * (fixed_points - 1)
+    return np.where(denominator > 0, s_value * full / denominator, np.nan)
+
+
+def sprime_stats_for_file(timing_path, size):
+    """Recompute the across-restart order statistics of S' for one timing file.
+
+    Reads the per-restart CSVs that sit beside `timing_path` and returns a frame
+    indexed the same way as the timing file (one row per Graph_Index), or None if
+    the per-restart files are missing or not in the expected layout.
+    """
+    try:
+        n = int(size)
+    except (TypeError, ValueError):
+        return None
+
+    directory, basename = os.path.split(timing_path)
+    # {method}_time_{stem}.csv  ->  {method}_permutations_{stem}_sim{index}.csv
+    if "_time_" not in basename:
+        return None
+    method, stem = basename[: -len(".csv")].split("_time_", 1)
+    perm_dir = os.path.join(directory, "Permutations")
+
+    rows = []
+    index = 0
+    while True:
+        perm_path = os.path.join(
+            perm_dir, f"{method}_permutations_{stem}_sim{index}.csv"
+        )
+        if not os.path.exists(perm_path):
+            break
+
+        runs = pd.read_csv(perm_path)
+        # V1 wrote at least one method's permutation files transposed and without
+        # a header; there is nothing to recompute from those here.
+        if not {"Value", "Fixed_Points"}.issubset(runs.columns):
+            return None
+
+        values = s_prime(
+            runs["Value"].to_numpy(dtype=float),
+            runs["Fixed_Points"].to_numpy(dtype=float),
+            n,
+        )
+        fps = runs["Fixed_Points"].to_numpy(dtype=float)
+        finite = np.isfinite(values)
+        if not finite.any():
+            return None
+        values, fps = values[finite], fps[finite]
+
+        order = np.argsort(values, kind="stable")
+        # The median restart is the middle one in S' order, so that the reported
+        # median score and the fixed-point count beside it describe the same run.
+        median_at = order[(len(order) - 1) // 2]
+        rows.append(
+            {
+                "Graph_Index": index,
+                "SPrime_min": values[order[0]],
+                "SPrime_median": values[median_at],
+                "SPrime_max": values[order[-1]],
+                "SPrime_min_fixed_points": fps[order[0]],
+                "SPrime_median_fixed_points": fps[median_at],
+                "SPrime_max_fixed_points": fps[order[-1]],
+                "SPrime_n_runs": len(values),
+            }
+        )
+        index += 1
+
+    return pd.DataFrame(rows) if rows else None
 
 def extract_graph_info(filename):
     """
@@ -80,10 +183,24 @@ def collect_results(base_dir, output_file):
                 
             # Read the CSV file
             df = pd.read_csv(file_path)
-            
+
             # Extract graph metadata
             graph_type, size, density, optimization_method, rewired = extract_graph_info(file_path)
-            
+
+            # Order statistics under S', recomputed from the per-restart files
+            # because the runners rank restarts by S. Merged on Graph_Index rather
+            # than assumed row-aligned; a method whose per-restart files are
+            # missing or unparseable simply gets NaNs and a warning.
+            if "Min_Value" in df.columns:
+                stats = sprime_stats_for_file(file_path, size)
+                if stats is None:
+                    print(f"  no per-restart S' recoverable for {file_path}")
+                else:
+                    df = df.merge(stats, on="Graph_Index", how="left")
+                    missing = int(df["SPrime_min"].isna().sum())
+                    if missing:
+                        print(f"  {missing} graphs without per-restart data in {file_path}")
+
             # Add metadata columns
             df['graph_type'] = graph_type
             df['size'] = size
@@ -112,17 +229,35 @@ def collect_results(base_dir, output_file):
     print(f"Total rows: {len(combined_df)}")
 
 if __name__ == "__main__":
-    # Base directory to search for CSV files
     base_directory = Path(__file__).parent.parent
-    
-    # Only search in the solutions directory
-    solutions_directory = os.path.join(base_directory, "solutions")
-    
-    # Output file path
-    output_filepath = os.path.join(base_directory, "results", "combined_results.csv")
-    
-    # Create results directory if it doesn't exist
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--solutions-dir",
+        default="solutions",
+        help="solutions tree to aggregate, relative to the repo root "
+        "(default: solutions; use solutions_v2 for the revision runs)",
+    )
+    parser.add_argument(
+        "--output",
+        default=None,
+        help="output CSV (default: results/combined_results.csv, or "
+        "results/combined_results_{suffix}.csv for a non-default solutions tree)",
+    )
+    args = parser.parse_args()
+
+    solutions_directory = os.path.join(base_directory, args.solutions_dir)
+
+    if args.output:
+        output_filepath = args.output
+    elif args.solutions_dir.rstrip("/") == "solutions":
+        output_filepath = os.path.join(base_directory, "results", "combined_results.csv")
+    else:
+        suffix = os.path.basename(args.solutions_dir.rstrip("/")).replace("solutions_", "")
+        output_filepath = os.path.join(
+            base_directory, "results", f"combined_results_{suffix}.csv"
+        )
+
     os.makedirs(os.path.dirname(output_filepath), exist_ok=True)
-    
-    # Collect and combine results
+
     collect_results(solutions_directory, output_filepath)

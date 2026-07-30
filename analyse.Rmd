@@ -394,28 +394,32 @@ compute_symmetry_score <- function(S_value, fixed_points, n) {
   return(S_raw/denominator)
 }
 
+# The S' order statistics come from scripts/collect_results.py, which recomputes
+# them from the per-restart files. They are NOT the same as rescaling S_min: the
+# runners rank restarts by S, so the S-best restart need not be the S'-best when
+# restarts differ in their number of fixed points. Rescaling S_min reports "S' of
+# the S-best restart", which overstates the score on ~3.5% of graphs (median:
+# ~7%). Fall back to the rescale only if the columns are absent, so an old
+# combined_results.csv still knits.
+if (!"SPrime_min" %in% names(results)) {
+  warning("SPrime_* columns missing -- rerun scripts/collect_results.py. ",
+          "Falling back to rescaling the S order statistics.")
+  results <- results %>%
+    mutate(size = as.numeric(size),
+           SPrime_min    = compute_symmetry_score(S_min,    FP_min,    as.numeric(size)),
+           SPrime_median = compute_symmetry_score(S_median, FP_median, as.numeric(size)),
+           SPrime_max    = compute_symmetry_score(S_max,    FP_max,    as.numeric(size)))
+}
 
 results <- results %>%
   group_by(type, size, density, Graph_Index) %>%
   mutate(
     size = as.numeric(size),
 
-    # --- symmetry scores ---
-    Score_min = compute_symmetry_score(
-      S_value = S_min,
-      fixed_points = FP_min,
-      n = size
-    ),
-    Score_median = compute_symmetry_score(
-      S_value = S_median,
-      fixed_points = FP_median,
-      n = size
-    ),
-    Score_max = compute_symmetry_score(
-      S_value = S_max,
-      fixed_points = FP_max,
-      n = size
-    ),
+    # --- symmetry scores: minimum, median and maximum of S' across restarts ---
+    Score_min = SPrime_min,
+    Score_median = SPrime_median,
+    Score_max = SPrime_max,
 
     # --- min–max normalisation: scores ---
     Score_min_norm =
