@@ -157,10 +157,44 @@ restriction rather than the guidance.
 
 ## Rerun
 
-- [ ] GA and SGGA over the whole test set under the corrected fitness, into
+- [x] GA and SGGA over the whole test set under the corrected fitness, into
       `solutions_v2/`, **5 restarts for both** (V1 used 5 for GA and 10 for
       SGGA; equalising removes a second budget asymmetry). Sharded via the new
       `NUM_TASKS`/`TASK_INDEX` in `pbs/run_method.pbs`.
 - [ ] Optional companion arm with `SYM_GA_MFP=0` for both, to separate "same
       feasible set" from "which feasible set" -- this is what makes the
       derangement question a measurement.
+
+
+## Rerun submitted (2026-07-30)
+
+Jobs 44732-44747 on umbriel: 8 shards of `run_genetic.py` and 8 of
+`run_genetic_centrality.py`, `--restarts 5 --parallel`, 137 graphs per shard,
+`SYM_PARAMS_SUFFIX=_sprime`, `SOLUTIONS_DIR=solutions_v2`. Ten run at once
+(qlong's own cap), the other six queue and start as slots free. Each job holds
+32 cores and uses 30: `restart_workers()` allows 3 concurrent restarts and each
+restart opens 10 island workers.
+
+### Pilot that authorised it (BA_nNodes20_density40 graph 0, seeds 1-3)
+
+| arm | fixed points | S' |
+|---|---|---|
+| GA, mfp = n-2 | 2, 8, 2 | 0.1481, 0.1481, 0.1481 |
+| SGGA, mfp = n-2 | 2, 8, 2 | 0.1481, **0.1235**, 0.1481 |
+| GA, mfp = 0 | 0, 0, 0 | 0.2000, 0.2105, 0.2000 |
+| SGGA, mfp = 0 | 0, 0, 0 | 0.2000, 0.2105, 0.2000 |
+
+Three things to carry into the text:
+
+1. **The correction works.** `adjusted_diff` is exactly proportional to S', so
+   the search now ranks candidates the way the paper scores them. Fixed points
+   neither pay nor cost: GA returns the same S' at fp=2 and fp=8, and where SGGA
+   prefers an fp=8 solution it is because that solution is genuinely better
+   (S' 0.1235 against 0.1481), not because fixing nodes shrank the denominator.
+2. **The two variants now search the same set**, so GA-vs-SGGA is at last a clean
+   ablation of the guidance alone.
+3. **On this graph, with fixed points barred, guidance buys nothing** -- the two
+   mfp=0 arms agree seed for seed to four decimals. Guidance separates them only
+   when the wider feasible set is available. One graph is not evidence, but it is
+   a hypothesis the full rerun will settle, and it means the published SGGA
+   advantage cannot be attributed to guidance until this comes back.
