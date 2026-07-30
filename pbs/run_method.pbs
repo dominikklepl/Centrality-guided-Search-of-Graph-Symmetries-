@@ -17,15 +17,26 @@
 # The run scripts parallelise internally over graphs with available_cores(),
 # which reads $NCPUS, so one job fills the whole chunk.
 #
+# GA and SGGA are too slow for one chunk, so they are sharded over graphs. The
+# shards are disjoint and each writes only its own graphs' files, so they can
+# run concurrently against the same OUTDIR:
+#
+#   for i in $(seq 0 7); do
+#       qsub -v RUNNER=run_genetic.py,NUM_TASKS=8,TASK_INDEX=$i,EXTRA="--restarts 5 --parallel" \
+#            pbs/run_method.pbs
+#   done
+#
 # Submit with:
 #   qsub -v RUNNER=run_annealing.py pbs/run_method.pbs
 #   qsub -v RUNNER=run_annealing_centrality.py pbs/run_method.pbs
 #
 # Variables:
-#   RUNNER   run_*.py entry point                       (required)
-#   SUFFIX   hyperparameter set to load                 (default _sprime)
-#   OUTDIR   solutions tree to write                    (default solutions_v2)
-#   EXTRA    extra flags passed through to the runner   (default empty)
+#   RUNNER      run_*.py entry point                     (required)
+#   SUFFIX      hyperparameter set to load               (default _sprime)
+#   OUTDIR      solutions tree to write                  (default solutions_v2)
+#   EXTRA       extra flags passed through to the runner (default empty)
+#   NUM_TASKS   shards to split the test set into        (default 1)
+#   TASK_INDEX  which shard this job runs, 0-based       (default 0)
 
 source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
 
@@ -33,8 +44,13 @@ RUNNER="${RUNNER:?set RUNNER=run_annealing.py|run_annealing_centrality.py|...}"
 SUFFIX="${SUFFIX:-_sprime}"
 OUTDIR="${OUTDIR:-solutions_v2}"
 EXTRA="${EXTRA:-}"
+NUM_TASKS="${NUM_TASKS:-1}"
+TASK_INDEX="${TASK_INDEX:-0}"
 
 TAG="run_$(basename "$RUNNER" .py)${SUFFIX}"
+if [[ "$NUM_TASKS" -gt 1 ]]; then
+    TAG="${TAG}_${TASK_INDEX}of${NUM_TASKS}"
+fi
 exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
 
 export SYM_PARAMS_SUFFIX="$SUFFIX"
@@ -44,10 +60,20 @@ echo "runner     : $RUNNER"
 echo "params     : hyperparameters/*_hyperopt${SUFFIX}"
 echo "solutions  : $OUTDIR"
 echo "cores      : $CORES"
+echo "shard      : $TASK_INDEX / $NUM_TASKS"
+echo "extra      : ${EXTRA:-none}"
 echo "started    : $(date -Is)"
+
+# Only run_genetic*.py accept --num-tasks; the other runners would reject it,
+# so the flags are added only when sharding was actually asked for.
+SHARD_ARGS=()
+if [[ "$NUM_TASKS" -gt 1 ]]; then
+    SHARD_ARGS=(--num-tasks "$NUM_TASKS" --task-index "$TASK_INDEX")
+fi
 
 # The runners skip graphs that already have results in $SOLUTIONS_DIR, so a
 # resubmission after a walltime kill resumes rather than restarting.
-python "$RUNNER" --all $EXTRA
+# shellcheck disable=SC2086  # EXTRA is a deliberate word list
+python "$RUNNER" --all "${SHARD_ARGS[@]}" $EXTRA
 
 echo "finished   : $(date -Is)"

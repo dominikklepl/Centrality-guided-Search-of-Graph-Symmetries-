@@ -5,6 +5,7 @@ import numpy as np
 import pickle
 
 # Try using relative imports if these modules are in the same package
+from .fitness import adjusted_diff, max_fixed_points
 from .population import Population
 from ..utils.cluster import available_cores
 
@@ -37,9 +38,9 @@ class SimpleFitness:
 
         # Count fixed points (nodes that remain in the same position)
         fix_points = (permutation == range(n)).sum()
-        
-        # Limit fixed points to at most n/2
-        if fix_points > n/2:
+
+        # Same bound as the guided fitness -- see fitness.max_fixed_points.
+        if fix_points > max_fixed_points(n):
             return -1000000, fix_points, -1000000
 
         # Create permuted matrix
@@ -48,9 +49,12 @@ class SimpleFitness:
             x, y = permutation[i], permutation[j]
             matrix2[x, y] = 1
 
-        # Calculate matrix difference (Frobenius norm squared)
-        mdiff = np.absolute((self.matrix - matrix2)).sum()
-        
+        # Matrix difference, rescaled onto the pair count the reported score is
+        # taken over, so fixed points no longer pay off -- see
+        # fitness.adjusted_diff.
+        mdiff = adjusted_diff(np.absolute((self.matrix - matrix2)).sum(),
+                              fix_points, n)
+
         return (
             - mdiff,
             fix_points,
