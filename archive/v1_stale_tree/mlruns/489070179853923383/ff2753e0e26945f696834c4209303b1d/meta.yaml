@@ -1,0 +1,14 @@
+artifact_uri: file:///home/dklepl/finding_symmetries/mlruns/489070179853923383/ff2753e0e26945f696834c4209303b1d/artifacts
+end_time: 1769076008418
+entry_point_name: ''
+experiment_id: '489070179853923383'
+lifecycle_stage: active
+run_id: ff2753e0e26945f696834c4209303b1d
+run_name: '37'
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1769076008410
+status: 3
+tags: []
+user_id: dklepl
