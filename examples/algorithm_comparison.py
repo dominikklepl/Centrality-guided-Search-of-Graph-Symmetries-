@@ -232,7 +232,6 @@ def main():
         beta=5.356129271916843,
         max_iter=N_ITERS,
         early_stopping_patience=100,
-        eval_mode="hungarian",
         lambda_l2=0.0,
         lambda_ortho=0.0,
         use_GPU=True,

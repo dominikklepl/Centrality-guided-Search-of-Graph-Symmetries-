@@ -31,7 +31,6 @@ class BASIN(torch.nn.Module):
         scheduler_patience: int = 10,
         scheduler_factor: float = 0.5,
         init_method: str = "random",
-        eval_mode: str = "hungarian",
         lambda_l2: float = 0.0,
         lambda_ortho: float = 0.0,
         verbose: bool = False,
@@ -49,7 +48,6 @@ class BASIN(torch.nn.Module):
         self.max_iter = max_iter
         self.early_stopping_patience = early_stopping_patience
         self.init_method = init_method
-        self.eval_mode = eval_mode
         self.device = torch.device("cuda" if use_GPU else "cpu")
         self.scheduler_patience = scheduler_patience
         self.scheduler_factor = scheduler_factor
@@ -175,11 +173,54 @@ class BASIN(torch.nn.Module):
 
         diag = torch.diagonal(P_soft)
         FP = torch.sum(diag**2)
-        denominator = (self.n * (self.n - 1)) - (2 * FP * (FP - 1))
+        # S' denominator, n(n-1) - F(F-1). Two corrections over the submitted
+        # version, which computed `n(n-1) - 2*FP*(FP-1)` with no lower bound:
+        #
+        #  * the factor 2 has no counterpart in Eq. (eq:s_fp_value) and halves the
+        #    number of fixed points the denominator can absorb;
+        #  * with no floor the denominator turns negative once FP grows (past
+        #    ~0.71n at n=100 with the factor 2), which flips the sign of
+        #    symmetry_loss and leaves it unbounded below. Descent is then
+        #    *rewarded* for creating fixed points, and no finite
+        #    fixed_point_penalty_weight can oppose it, because that penalty grows
+        #    only linearly in FP while -||.||^2/denominator diverges. Measured on
+        #    the S'-tuned configuration: 4.9% of restarts at n=100 returned the
+        #    identity permutation and 7.6% exceeded n/2 fixed points, against
+        #    0% at n=50, where the flip point is out of reach.
+        #
+        # No permutation has exactly n-1 fixed points, so barring the identity
+        # gives F <= n-2 and hence n(n-1) - F(F-1) >= 4n-6 > 0. Clamping there is
+        # the same bound src/annealing/sprime.py relies on, and it is inactive for
+        # every permutation the algorithm is allowed to return.
+        denominator = torch.clamp(
+            self.n * (self.n - 1) - FP * (FP - 1), min=float(4 * self.n - 6)
+        )
         symmetry_loss = torch.norm(A - PAPt, p="fro") ** 2 / denominator
 
-        fixed_point_penalty = torch.sum(diag**2) / self.n
-        fixed_point_penalty = self.fixed_point_penalty_weight * fixed_point_penalty
+        # Barrier, not a linear penalty. The submitted form was
+        #
+        #     fpw * sum(diag^2) / n
+        #
+        # which is bounded above by `fpw`, since sum(diag^2) <= n. The identity has
+        # symmetry_loss 0, so its total loss is just `fpw`, while a non-degenerate
+        # solution pays symmetry_loss ~ 0.3. Any fpw below that makes the identity
+        # the global minimiser of the loss -- and the search range starts at 0.01.
+        # Measured with the S'-tuned fpw = 0.2205: 5/5 restarts converged to the
+        # identity on BA n=100 d40.
+        #
+        # f / (1 - f) with f = sum(diag^2)/n diverges as the soft permutation
+        # approaches the identity, so no finite fpw admits it. This is the
+        # continuous counterpart of the hard `mfp = n-2` cap in
+        # src/annealing/sprime.py and of the `F > n/2` rejection in the GA family:
+        # the identity leaves the feasible set instead of being priced. Below
+        # f ~ 0.5 the barrier stays within a factor of two of the old linear
+        # penalty, so tuned weights keep their previous meaning in the regime the
+        # algorithm actually operates in. The clamp caps it at fpw * (n-1), which
+        # keeps the loss finite for autograd.
+        fp_fraction = torch.sum(diag**2) / self.n
+        fixed_point_penalty = self.fixed_point_penalty_weight * (
+            fp_fraction / torch.clamp(1.0 - fp_fraction, min=1.0 / self.n)
+        )
 
         if centrality_vector is not None:
             if centrality_vector.ndim == 1:
@@ -272,11 +313,53 @@ class BASIN(torch.nn.Module):
 
         return self.evaluate(P_best, A_orig)
 
+    def score(self, P_hard: np.ndarray, A_orig: np.ndarray) -> Tuple[float, float]:
+        """Score a hard permutation as (S, S').
+
+        S' is returned as ``inf`` for permutations with more than n/2 fixed
+        points, which is the same rejection ``hyperopt_common.objective_score``
+        applies and the same bound the GA family and the random baseline use. It
+        is what stops any selection step from returning the identity, whose S is
+        zero by construction and therefore globally minimal.
+        """
+        A_P = P_hard @ A_orig @ P_hard.T
+        D = float(np.linalg.norm(A_orig - A_P, ord="fro") ** 2)
+        s = D / (self.n * (self.n - 1))
+
+        fixed_points = int(round(float(np.trace(P_hard))))
+        denominator = self.n * (self.n - 1) - fixed_points * (fixed_points - 1)
+        if fixed_points > self.n / 2 or denominator <= 0:
+            return s, float("inf")
+        return s, D / denominator
+
     def evaluate(
         self, P_soft: torch.Tensor, A_orig: np.ndarray
-    ) -> Tuple[np.ndarray, float]:
+    ) -> Tuple[np.ndarray, np.ndarray, float]:
         """
         Convert soft permutation matrix to hard permutation and evaluate symmetry loss.
+
+        Three roundings are computed and the best kept -- the ``eval_mode``
+        argument this class used to take was never read here, so it described a
+        choice the code did not make.
+
+        The comparison is made on S', not S: S is minimised by the identity, so
+        ranking candidates by S made the rounding step prefer a degenerate
+        permutation whenever one was available.
+
+        The third rounding is Hungarian assignment with the diagonal forbidden. It
+        exists because the fixed-point penalty in ``_compute_loss`` sees the *soft*
+        diagonal, which at the tuned ``beta`` is near-uniform and so near-zero,
+        while the rounded permutation can still have many fixed points: measured on
+        BA n=100 d40, F ~ 70 with a soft penalty of effectively nothing. Fixed
+        points are therefore produced by the rounding, not by the descent, and no
+        weight on a soft penalty can prevent them. Forbidding the diagonal
+        guarantees an F = 0 candidate always exists, so the S' comparison always
+        has a non-degenerate option to choose. It is a candidate rather than a
+        constraint, so genuine fixed points are still available when they score
+        better under S'.
+
+        Ties (all candidates rejected for having more than n/2 fixed points) fall
+        back to whichever has fewest fixed points.
 
         Args:
             P_soft: Soft permutation matrix
@@ -285,21 +368,16 @@ class BASIN(torch.nn.Module):
         Returns:
             P_hard: Hard permutation matrix
             P_soft_np: Soft permutation matrix as numpy array
-            loss: Symmetry loss
+            loss: Symmetry score S of the returned permutation
         """
         P_soft_np = P_soft.detach().cpu().numpy()
 
-        # Hungarina method
+        # Hungarian method
         row_idx, col_idx = linear_sum_assignment(P_soft_np, maximize=True)
         P_hard_hungarian = np.zeros_like(P_soft_np)
         P_hard_hungarian[row_idx, col_idx] = 1
 
-        A_P = P_hard_hungarian @ A_orig @ P_hard_hungarian.T
-        loss_hungarian = np.linalg.norm(A_orig - A_P, ord="fro") ** 2 / (
-            self.n * (self.n - 1)
-        )
-
-        # Greddy argmax method
+        # Greedy argmax method
         P_hard_argmax = np.zeros_like(P_soft_np)
         # Make a copy to modify values as we assign
         scores = P_soft_np.copy()
@@ -310,18 +388,19 @@ class BASIN(torch.nn.Module):
             scores[i, :] = -1
             scores[:, j] = -1
 
-        A_P = P_hard_argmax @ A_orig @ P_hard_argmax.T
-        loss_argmax = np.linalg.norm(A_orig - A_P, ord="fro") ** 2 / (
-            self.n * (self.n - 1)
-        )
+        # Hungarian assignment with i -> i made unavailable
+        scores_offdiag = P_soft_np.copy()
+        np.fill_diagonal(scores_offdiag, P_soft_np.min() - 1.0)
+        row_idx, col_idx = linear_sum_assignment(scores_offdiag, maximize=True)
+        P_hard_derangement = np.zeros_like(P_soft_np)
+        P_hard_derangement[row_idx, col_idx] = 1
 
-        # Choose the best method based on the loss
-        if loss_hungarian < loss_argmax:
-            P_hard = P_hard_hungarian
-            loss = loss_hungarian
-        else:
-            P_hard = P_hard_argmax
-            loss = loss_argmax
+        candidates = []
+        for P_hard in (P_hard_hungarian, P_hard_argmax, P_hard_derangement):
+            s, s_prime = self.score(P_hard, A_orig)
+            candidates.append((s_prime, int(round(float(np.trace(P_hard)))), s, P_hard))
+
+        s_prime, _, loss, P_hard = min(candidates, key=lambda c: (c[0], c[1]))
 
         return P_hard, P_soft_np, loss
 
@@ -342,8 +421,13 @@ def multi_restart(
 
     Returns:
         P_best: hard permutation matrix from best run
-        S_best: symmetry value from best run
+        S_best: symmetry value S of the best run
         all_runs: list of (P, S_value) for each run
+
+    The best run is chosen by S', not by the returned S: restarts differ in their
+    number of fixed points, and S ranks a degenerate restart above a good one.
+    ``S_best`` is still reported as S so the stored per-restart values keep the
+    meaning ``scripts/collect_results.py`` expects.
     """
     best_final_loss = float("inf")
     best_result = None
@@ -367,8 +451,10 @@ def multi_restart(
         P, _, S_value = optimizer.fit(centrality_vector)
         all_runs.append((P, S_value))
 
-        final_loss = S_value
-        if final_loss < best_final_loss:
+        _, final_loss = optimizer.score(P, optimizer.A_orig)
+        # `or best_result is None` covers the case where every restart is rejected
+        # for having more than n/2 fixed points, so every S' is inf.
+        if final_loss < best_final_loss or best_result is None:
             best_final_loss = final_loss
             best_result = (P, S_value)
 

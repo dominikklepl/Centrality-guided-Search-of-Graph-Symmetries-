@@ -79,7 +79,6 @@ def process_graph(args_tuple):
             "learning_rate": params.get("learning_rate", 0.01),
             "fixed_point_penalty_weight": params.get("fixed_point_penalty_weight", 100.0),
             "beta": params.get("beta", 0.1),
-            "eval_mode": params.get("eval_mode", "hungarian"),
             "lambda_l2": lambda_l2,
             "lambda_ortho": lambda_ortho,
             "scheduler_factor": scheduler_factor,

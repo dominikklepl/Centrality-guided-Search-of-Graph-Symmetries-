@@ -42,7 +42,10 @@ def _basin_config(params: Dict) -> Dict:
     """Translate a BASIN parameter pickle into BASIN() keyword arguments.
 
     Mirrors run_basin.py: each penalty is only applied when its own
-    ``constrain_*`` flag was selected by the search.
+    ``constrain_*`` flag was selected by the search. Pickles written by the
+    corrected ``scripts/hyperopt_basin.py`` carry no ``constrain_*`` flags at all,
+    because every penalty weight is now searched unconditionally; the ``True``
+    defaults below are what makes those pickles apply all of them.
     """
     m = (params.get("m_float", 10) if params.get("m_is_ratio", True)
          else int(params.get("m_int", 10)))
