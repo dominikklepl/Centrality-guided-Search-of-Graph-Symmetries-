@@ -8,9 +8,19 @@ Research project comparing metaheuristic optimization algorithms for finding app
 
 $$S(A) = \|A - PAP^T\|_F^2 / n(n-1)$$
 
-where A is the adjacency matrix and P is the corresponding permutation matrix.
+where A is the adjacency matrix and P is the corresponding permutation matrix. The
+paper reports the fixed-point-normalised variant
 
-Algorithms compared: Simulated Annealing (SA), Genetic Algorithm (GA), Particle Swarm Optimization (PSO), Ant Colony Optimization (ACO), Quadratic Symmetry Approximation (QSA), and BASIN — each with and without centrality-guided variants.
+$$S'(A,P) = \|A - PAP^T\|_F^2 / (n(n-1) - F(F-1)), \quad F = \mathrm{tr}(P)$$
+
+**Methods actually reported** (these are the seven columns of
+`results/combined_results.csv`): Simulated Annealing (SA) and its centrality-guided
+variant SGSA, Genetic Algorithm (GA) and SGGA (`ga_cg`), Quadratic Symmetry
+Approximation (QSA), BASIN, and a random baseline.
+
+`src/pso/` and `src/aco/` with their `run_pso*.py` / `run_aco*.py` entry points exist
+but are **not part of the study** — no results, no manuscript mention, no tuned
+parameters. See `.neuroflow/tasks/inbox/compute-08-*.md` point 4 before using them.
 
 ## Setup
 
@@ -18,7 +28,9 @@ Algorithms compared: Simulated Annealing (SA), Genetic Algorithm (GA), Particle 
 pip install -r requirements.txt
 ```
 
-Key dependencies: NumPy, NetworkX, SciPy, Optuna, MLflow, PyTorch, PyTorch Geometric, Click, Pandas.
+Key dependencies: NumPy, NetworkX, SciPy, Optuna, PyTorch, PyTorch Geometric, Click,
+Pandas. (MLflow was removed in the V2 revision; Optuna writes to journal files under
+`runs/optuna/`.)
 
 ## Running Algorithms
 
@@ -41,10 +53,19 @@ python run_basin.py --all
 ## Hyperparameter Optimization
 
 ```bash
-python scripts/hyperopt_sa_centrality.py   # uses Optuna + MLflow tracking
+# V1 objective (raw S), single process
+python scripts/hyperopt_sa_centrality.py
+
+# V2: tune against the reported objective S', several processes sharing a journal
+python scripts/hyperopt_basin.py --metric sprime --trials 500 \
+    --storage runs/optuna/basin_sprime.journal --study-name basin_sprime
 ```
 
-Best params saved to `hyperparameters/{algorithm}_hyperopt/best_params.pkl`.
+`--metric` and the shared-journal plumbing live in `scripts/hyperopt_common.py`, so
+all four searches enumerate the training graphs in the same order and reject
+`F > n/2` the same way. Best params go to
+`hyperparameters/{algorithm}_hyperopt[_sprime]/best_params.pkl` -- `_sprime` for the
+V2 retunes, the bare directory holds the V1 values byte-identically.
 
 ## Data Generation
 
@@ -92,4 +113,10 @@ Permutation CSVs contain columns: `Run, Value, Fixed_Points, Node_0, ..., Node_N
 
 **Parallel processing**: All `run_*.py` scripts use `multiprocessing` with `cpu_count() - 1` workers and skip already-processed graphs (`is_already_processed()`).
 
-**Experiment tracking**: MLflow logs hyperparameter search runs to `mlruns/`.
+**Experiment tracking**: Optuna journal files under `runs/optuna/`. MLflow was removed
+in the V2 revision -- several processes can append to one journal, which is what the
+32-core cluster searches need.
+
+**Parallelism on the cluster**: use `available_cores()` from `src/utils/cluster.py`, not
+`cpu_count()`. PBS advertises 32 `ncpus` per umbriel node while the OS exposes 64 logical
+cores and no cpuset, so `cpu_count()` overshoots by 2-8x inside a job.
