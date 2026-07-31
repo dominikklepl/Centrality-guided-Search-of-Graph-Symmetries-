@@ -14,6 +14,12 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_
 # of overwriting it.
 SOLUTIONS_DIR = os.environ.get("SOLUTIONS_DIR", "solutions")
 
+# Which tree of graph pickles the run scripts enumerate. The synthetic test set
+# stays the default; the real-connectome case study (task card compute-02) points
+# this at its own tree so the two never mix in one --all sweep:
+#   SYM_TEST_DIR=data/real/graphs python run_basin.py --all --graph-type SC
+TEST_DIR = os.environ.get("SYM_TEST_DIR", "data/test")
+
 # Which hyperparameter search a run script should load. V1 tuned against the raw
 # score S and wrote hyperparameters/{method}_hyperopt/; the V2 searches tune
 # against the reported metric S' and write hyperparameters/{method}_hyperopt_sprime/.
@@ -38,7 +44,7 @@ def get_all_test_files(specific_type=None):
     Returns:
         Dict mapping graph types to lists of file paths
     """
-    test_dir = os.path.join(PROJECT_ROOT, 'data/test')
+    test_dir = os.path.join(PROJECT_ROOT, TEST_DIR)
     
     subdirs = [d for d in os.listdir(test_dir) if os.path.isdir(os.path.join(test_dir, d))]
     if specific_type:

@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
 import os
 import sys
-import pickle
 import numpy as np
 import optuna
-import time
-# from optuna.visualization import plot_optimization_history, plot_param_importances
 from scipy.optimize import linear_sum_assignment
 
 # Define project root relative to this script's location
@@ -32,20 +29,24 @@ get_all_files = hc.get_all_files
 N_TRIALS = 500
 SEED = 42
 
+# Set in __main__ from the CLI: the stratified graph batches and the size of the
+# pool that evaluates one batch. See hyperopt_common's module docstring for why
+# the cores go here rather than into concurrent trials.
+BATCHES = []
+GRAPH_WORKERS = 1
 
-def run_one_graph(A, params):
-    """Run QSA with the given parameters on a single graph."""
-    start_time = time.time()
 
-    # Extract parameters
-    c = params.get("c", 10.0)
-    init_method = params.get("init_method", "random_doubly_stochastic")
-    max_iter = params.get("max_iter", 30000)
+def evaluate_graph(A, params, metric, seed):
+    """One graph, one configuration -- the unit of work handed to a worker.
 
-    # Run QSA
-    qsa = QSA(max_iter=max_iter, tol=1e-8, rng=SEED, verbose=0)
+    Pure by construction: every input is an argument rather than a module global,
+    so the function behaves identically in-process and under any start method.
+    The seed is passed explicitly for the same reason -- it used to be read from
+    the module-level SEED, which a spawned worker would not have seen.
+    """
+    qsa = QSA(max_iter=params.get("max_iter", 30000), tol=1e-8, rng=seed, verbose=0)
 
-    result = qsa.solve(A=A, c=c, P0=init_method)
+    result = qsa.solve(A=A, c=params["c"], P0=params["init_method"])
 
     # Extract the doubly stochastic matrix P
     P_ds = result["P"]
@@ -60,60 +61,49 @@ def run_one_graph(A, params):
 
     # Score against the configured objective (S or S'); the >n/2 fixed-point
     # rejection of V1 is applied inside objective_score.
-    score = hc.objective_score(A, P, metric=METRIC)
-    run_time = time.time() - start_time
-
-    return score, run_time
+    return hc.objective_score(A, P, metric=metric)
 
 
 def objective(trial):
     """Objective function for hyperparameter optimization."""
     # Define the hyperparameters to optimize
+    # `c` is the diagonal penalty added to the Frank-Wolfe gradient
+    # (grad = -2 A P A + diag(c)), so it is what discourages P from placing mass
+    # on the diagonal, i.e. from fixing points. The submitted search bounded it
+    # at [1, 30] and the S'-tuned rerun settled at c = 1.0044 -- flat against the
+    # floor, which means the bound chose the value rather than the data.
+    # Overridable so the floor can be pushed toward the c -> 0 limit (no diagonal
+    # penalty at all); below 1 the interesting variation is in orders of
+    # magnitude, so the scale switches to logarithmic there.
+    c_min = float(os.environ.get("SYM_QSA_C_MIN", 1.0))
+    c_max = float(os.environ.get("SYM_QSA_C_MAX", 30.0))
     params = {
-        "c": trial.suggest_float("c", 1.0, 30.0),
+        "c": trial.suggest_float("c", c_min, c_max, log=c_min < 1.0),
         "init_method": trial.suggest_categorical(
             "init_method",
             ["barycenter", "random_permutation", "random_doubly_stochastic"],
         ),
     }
 
-    # Get all training files
-    files = get_all_files(dir=DATA_DIR)
-
-    if not files:
-        raise ValueError(
-            "No training files found. Make sure data/training/ directory exists and contains graph data."
-        )
-
-    # Track metrics for this trial
+    # One stratified batch at a time, each batch evaluated across GRAPH_WORKERS
+    # processes. Pruning is checked between batches, so a hopeless configuration
+    # still dies early -- but on a balanced sample of every graph family rather
+    # than on whichever family happens to come first in the enumeration. The old
+    # loop reported every 5 graphs, which with Hyperband meant most trials were
+    # judged on the smallest BA graphs alone: 65 of 512 trials completed.
     res = []
-    run_times = []
+    for step, batch in enumerate(BATCHES, start=1):
+        tasks = [(A, params, METRIC, SEED) for A in batch]
+        res.extend(hc.map_graphs(evaluate_graph, tasks, GRAPH_WORKERS))
 
-    for f in files:
-        with open(f, "rb") as file:
-            data = pickle.load(file)
+        # No prune check after the final batch: the trial is finished, and
+        # pruning it there would discard a complete observation.
+        if step < len(BATCHES):
+            trial.report(float(np.mean(res)), step)
+            if trial.should_prune():
+                raise optuna.TrialPruned()
 
-        for _, A in data.items():
-            S_value, run_time = run_one_graph(A, params)
-            res.append(S_value)
-            run_times.append(run_time)
-
-            # Pruning: report intermediate value and check if trial should be pruned
-            if len(res) % 5 == 0:
-                intermediate_value = np.mean(res)
-                trial.report(intermediate_value, len(res))
-                if trial.should_prune():
-                    raise optuna.TrialPruned()
-
-    # Return the average energy value across all graphs
-    if not res:
-        return float("inf")  # Return infinity if no valid results
-
-    mean_S_value = np.mean(res)
-    mean_time = np.mean(run_times)
-
-
-    return mean_S_value
+    return float(np.mean(res))
 
 
 # Main execution when script is run directly
@@ -128,6 +118,13 @@ if __name__ == "__main__":
     print(f"  trials    : {cfg.trials}")
     print(f"  storage   : {cfg.storage or 'in-memory'}")
     print(f"  output    : {cfg.output_dir}")
+
+    BATCHES = hc.load_graph_batches(dir=cfg.data_dir, n_batches=cfg.prune_batches)
+    GRAPH_WORKERS = cfg.graph_workers
+    print(f"  graphs    : {sum(len(b) for b in BATCHES)} in "
+          f"{len(BATCHES)} batches of {[len(b) for b in BATCHES]}")
+    print(f"  workers   : {GRAPH_WORKERS} per batch ({hc.start_method()} start)")
+    print(f"  pruner    : {cfg.pruner}")
 
     study = hc.build_study(cfg)
 

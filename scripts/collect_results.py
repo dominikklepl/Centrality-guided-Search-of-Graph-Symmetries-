@@ -129,13 +129,15 @@ def extract_graph_info(filename):
     # Extract graph type from path
     graph_type = None
     for part in path_parts:
-        if part in ['BA', 'ER', 'LRM_ER_rewired']:
+        # 'SC' is the real-connectome case study (task card compute-02); it only
+        # appears when the runners were pointed at data/real/graphs.
+        if part in ['BA', 'ER', 'LRM_ER_rewired', 'SC']:
             graph_type = part
             break
     
     # If not found in path, try to extract from filename
     if not graph_type:
-        graph_type_match = re.search(r'_(BA|ER|LRM_ER_rewired)_', basename)
+        graph_type_match = re.search(r'_(BA|ER|LRM_ER_rewired|SC)_', basename)
         if graph_type_match:
             graph_type = graph_type_match.group(1)
     
@@ -144,7 +146,7 @@ def extract_graph_info(filename):
     size = size_match.group(1) if size_match else 'unknown'
     
     # Extract density parameter
-    density_match = re.search(r'density(\d+)', basename)
+    density_match = re.search(r'density(\d+|OMSTk?\d*)', basename)
     density = density_match.group(1) if density_match else 'unknown'
     
     # Extract rewired parameter for LRM_ER_rewired graphs

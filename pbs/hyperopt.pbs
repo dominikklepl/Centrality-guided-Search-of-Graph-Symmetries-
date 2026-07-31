@@ -7,10 +7,21 @@
 
 # Hyperparameter search for one method against one tuning objective.
 #
-# One worker process per allocated core, all sharing a single Optuna journal
-# file, so the TPE sampler still learns across every trial while they run in
-# parallel. Each worker is pinned to one BLAS thread by pbs/env.sh, so the job
-# sits at exactly the 32 cores it asked for.
+# One Optuna process, sequential in trials, with the allocated cores spent
+# evaluating the 60 training graphs of a single configuration in parallel.
+#
+# This replaces an earlier fan-out of 32 concurrent search processes sharing a
+# journal. That was faster per trial but censored the search: cheap
+# configurations finished first and seeded the sampler while expensive ones were
+# still in flight or were pruned on a 3-graph prefix, so TPE was fitted to a
+# fast-and-cheap subsample. Sequential trials cost parallel efficiency -- 60
+# graphs over 32 cores is two waves, the second only 28 wide -- and buy a
+# sampler that sees every observation before proposing the next point.
+#
+# Each graph worker is pinned to one BLAS thread by pbs/env.sh and to one torch
+# intraop thread by the pool initialiser, so the job sits at the 32 cores it
+# asked for. The workers are spawned, not forked: forking a process whose
+# autograd engine has started its threads fails outright on torch 2.9.
 #
 # The per-user cap on umbriel counts chunks (12 server-wide, 10 in qlong), not
 # cores, so asking for a whole node costs the same as asking for 8 cores and
@@ -27,12 +38,26 @@
 #   qsub -v METHOD=sa,LABEL=wide,SYM_TEMP_MIN=1e-8 pbs/hyperopt.pbs
 #
 # Variables (all optional except METHOD):
-#   METHOD  sa | sa_centrality | qsa | basin        (required)
+#   METHOD  sa | sa_centrality | qsa | basin | pso | pso_centrality | aco |
+#           aco_centrality | de | de_centrality      (required)
 #   METRIC  s | sprime                             (default sprime)
-#   TRIALS  total trials across all workers        (default 500)
-#   WORKERS worker processes                       (default $NCPUS)
+#   TRIALS  trials to run in sequence               (default 500)
+#   WORKERS graph workers per trial                 (default $NCPUS)
+#   BATCHES stratified batches per trial            (default 2)
+#   PRUNER  none | median | hyperband               (default median)
 #   LABEL   suffix isolating a variant search      (default none)
 #   SYM_TEMP_MIN / SYM_TEMP_MAX  annealing temperature bounds (sa* only)
+#   SYM_BASIN_M_FORM  both | ratio | int -- pin the embedding-dimension
+#                     parametrisation instead of searching it (basin only)
+#   SYM_BASIN_M_RATIO_MAX  upper bound on m/n in the ratio form  (default 50)
+#   SYM_BASIN_M_INT_MAX    upper bound on absolute m             (default 5000)
+#   SYM_QSA_C_MIN / SYM_QSA_C_MAX  diagonal-penalty bounds (qsa only; the scale
+#                     turns logarithmic when the floor drops below 1)
+#   SYM_POP_MAX_ITER / SYM_POP_PATIENCE  iteration budget for the population
+#                     methods (pso/aco/de and their guided variants). Fixed
+#                     rather than tuned, and shared by both ablation arms, so
+#                     that neither arm can buy a larger budget than the other --
+#                     set these only deliberately, and set them for both arms.
 
 source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
 
@@ -40,6 +65,8 @@ METHOD="${METHOD:?set METHOD=sa|sa_centrality|qsa|basin}"
 METRIC="${METRIC:-sprime}"
 TRIALS="${TRIALS:-500}"
 WORKERS="${WORKERS:-$CORES}"
+BATCHES="${BATCHES:-2}"
+PRUNER="${PRUNER:-median}"
 LABEL="${LABEL:-}"
 
 # hyperopt_common derives its defaults from --metric alone, so a labelled run
@@ -57,9 +84,6 @@ OUTDIR="$PROJECT_DIR/hyperparameters/${METHOD}_hyperopt${SUFFIX}${LABEL:+_$LABEL
 TAG="hyperopt_${NAME}"
 exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
 
-# Ceiling division, so the total is never short of TRIALS.
-PER_WORKER=$(( (TRIALS + WORKERS - 1) / WORKERS ))
-
 JOURNAL="$PROJECT_DIR/runs/optuna/${NAME}.journal"
 LOGDIR="$PROJECT_DIR/logs/${TAG}"
 mkdir -p "$LOGDIR"
@@ -72,34 +96,56 @@ fi
 if [[ -n "${SYM_TEMP_MAX:-}" ]]; then
     export SYM_TEMP_MAX
 fi
+if [[ -n "${SYM_BASIN_M_FORM:-}" ]]; then
+    export SYM_BASIN_M_FORM
+fi
+if [[ -n "${SYM_BASIN_M_RATIO_MAX:-}" ]]; then
+    export SYM_BASIN_M_RATIO_MAX
+fi
+if [[ -n "${SYM_BASIN_M_INT_MAX:-}" ]]; then
+    export SYM_BASIN_M_INT_MAX
+fi
+if [[ -n "${SYM_QSA_C_MIN:-}" ]]; then
+    export SYM_QSA_C_MIN
+fi
+if [[ -n "${SYM_QSA_C_MAX:-}" ]]; then
+    export SYM_QSA_C_MAX
+fi
+if [[ -n "${SYM_POP_MAX_ITER:-}" ]]; then
+    export SYM_POP_MAX_ITER
+fi
+if [[ -n "${SYM_POP_PATIENCE:-}" ]]; then
+    export SYM_POP_PATIENCE
+fi
 
 echo "method     : $METHOD"
 echo "metric     : $METRIC"
 echo "label      : ${LABEL:-none}"
-echo "trials     : $TRIALS  ($WORKERS workers x $PER_WORKER)"
+echo "trials     : $TRIALS sequential"
+echo "workers    : $WORKERS graph workers x $BATCHES batches"
+echo "pruner     : $PRUNER"
 echo "journal    : $JOURNAL"
 echo "study      : $STUDY"
 echo "out-dir    : $OUTDIR"
 echo "temp range : ${SYM_TEMP_MIN:-default}..${SYM_TEMP_MAX:-default}"
+echo "m form     : ${SYM_BASIN_M_FORM:-both}"
+echo "m bounds   : ratio<=${SYM_BASIN_M_RATIO_MAX:-50} int<=${SYM_BASIN_M_INT_MAX:-5000}"
+echo "qsa c      : ${SYM_QSA_C_MIN:-1.0}..${SYM_QSA_C_MAX:-30.0}"
 
-for i in $(seq 1 "$WORKERS"); do
-    OPTUNA_WORKER_ID="$i" \
-    python "scripts/hyperopt_${METHOD}.py" \
-        --metric "$METRIC" \
-        --trials "$PER_WORKER" \
-        --storage "$JOURNAL" \
-        --study-name "$STUDY" \
-        --out-dir "$OUTDIR" \
-        > "$LOGDIR/worker_${i}.log" 2>&1 &
-done
-
-# Fail the job if any worker fails, rather than silently finalising a partial
-# search.
+# One process. OPTUNA_WORKER_ID is deliberately left unset: it offsets the
+# sampler seed, which is only wanted when several processes share a study.
 failed=0
-for _ in $(seq 1 "$WORKERS"); do
-    wait -n || failed=$((failed + 1))
-done
-echo "workers finished, $failed failed"
+python "scripts/hyperopt_${METHOD}.py" \
+    --metric "$METRIC" \
+    --trials "$TRIALS" \
+    --graph-workers "$WORKERS" \
+    --prune-batches "$BATCHES" \
+    --pruner "$PRUNER" \
+    --storage "$JOURNAL" \
+    --study-name "$STUDY" \
+    --out-dir "$OUTDIR" \
+    > "$LOGDIR/search.log" 2>&1 || failed=1
+echo "search finished, failed=$failed"
 
 python scripts/hyperopt_finalize.py "$METHOD" \
     --metric "$METRIC" \

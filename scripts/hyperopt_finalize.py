@@ -13,7 +13,13 @@ the completed study read-only and writes ``best_params.pkl`` /
 import os
 import sys
 
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.append(_SCRIPTS_DIR)
+# parse_args() falls back to src.utils.cluster.available_cores() whenever
+# --graph-workers is left at its default of 0, so the project root has to be
+# importable too -- scripts/ alone is not enough when this is run from a shell
+# rather than from one of the hyperopt_*.py entry points.
+sys.path.append(os.path.dirname(_SCRIPTS_DIR))
 
 import hyperopt_common as hc  # noqa: E402
 

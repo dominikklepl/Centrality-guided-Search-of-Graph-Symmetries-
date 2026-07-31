@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
 import os
 import sys
-import pickle
 import numpy as np
 import optuna
-import time
-# from optuna.visualization import plot_optimization_history, plot_param_importances
 
 # Define project root relative to this script's location
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,14 +28,19 @@ get_all_files = hc.get_all_files
 N_TRIALS = 500
 SEED = 42
 
+# Set in __main__ from the CLI: the stratified graph batches and the size of the
+# pool that evaluates one batch. See hyperopt_common's module docstring for why
+# the cores go here rather than into concurrent trials.
+BATCHES = []
+GRAPH_WORKERS = 1
 
-def run_one_graph(A, params):
-    """Run annealing with the given parameters on a single graph."""
-    start_time = time.time()
-    
-    # Extract parameters
-    temp = params.get("temp", 1.0)
-    
+
+def evaluate_graph(A, params, metric):
+    """One graph, one configuration -- the unit of work handed to a worker.
+
+    Pure by construction: every input is an argument rather than a module global,
+    so the function behaves identically in-process and under any start method.
+    """
     # Run annealing. runs=4 matches the guided variant's budget: SGSA is run with
     # centrality_type="all", which anneals once per centrality (eigenvector,
     # betweenness, degree, clustering) and keeps the best of the four. Without
@@ -47,17 +49,14 @@ def run_one_graph(A, params):
     best_state, _ = annealing(
         a=A,
         b=None,
-        temp=temp,
+        temp=params["temp"],
         steps=30000,
         runs=4,
     )
-    
+
     # Score against the configured objective (S or S'); the >n/2 fixed-point
     # rejection of V1 is applied inside objective_score_from_perm.
-    score = hc.objective_score_from_perm(A, best_state, metric=METRIC)
-    run_time = time.time() - start_time
-
-    return score, run_time
+    return hc.objective_score_from_perm(A, best_state, metric=metric)
 
 
 def objective(trial):
@@ -70,42 +69,25 @@ def objective(trial):
         "temp": trial.suggest_float("temp", t_lo, t_hi, log=True),
     }
 
-    # Get all training files
-    files = get_all_files(dir=DATA_DIR)
-    
-    if not files:
-        raise ValueError("No training files found. Make sure data/training/ directory exists and contains graph data.")
-
-    # Track metrics for this trial
+    # One stratified batch at a time, each batch evaluated across GRAPH_WORKERS
+    # processes. Pruning is checked between batches, so a hopeless configuration
+    # still dies early -- but on a balanced sample of every graph family rather
+    # than on whichever family happens to come first in the enumeration. The old
+    # loop reported every 5 graphs, which with Hyperband meant most trials were
+    # judged on the smallest BA graphs alone.
     res = []
-    run_times = []
+    for step, batch in enumerate(BATCHES, start=1):
+        tasks = [(A, params, METRIC) for A in batch]
+        res.extend(hc.map_graphs(evaluate_graph, tasks, GRAPH_WORKERS))
 
-    
-    for f in files:
-        with open(f, "rb") as file:
-            data = pickle.load(file)
-            
-        for _, A in data.items():
-            S_value, run_time = run_one_graph(A, params)
-            res.append(S_value)
-            run_times.append(run_time)
-                
-            # Pruning: report intermediate value and check if trial should be pruned
-            if len(res) % 5 == 0:
-                intermediate_value = np.mean(res)
-                trial.report(intermediate_value, len(res))
-                if trial.should_prune():
-                    raise optuna.TrialPruned()
+        # No prune check after the final batch: the trial is finished, and
+        # pruning it there would discard a complete observation.
+        if step < len(BATCHES):
+            trial.report(float(np.mean(res)), step)
+            if trial.should_prune():
+                raise optuna.TrialPruned()
 
-    # Return the average energy value across all graphs
-    if not res:
-        return float('inf')  # Return infinity if no valid results
-        
-    mean_S_value = np.mean(res)
-    mean_time = np.mean(run_times)
-    
-
-    return mean_S_value
+    return float(np.mean(res))
 
 
 # Main execution when script is run directly
@@ -120,6 +102,13 @@ if __name__ == "__main__":
     print(f"  trials    : {cfg.trials}")
     print(f"  storage   : {cfg.storage or 'in-memory'}")
     print(f"  output    : {cfg.output_dir}")
+
+    BATCHES = hc.load_graph_batches(dir=cfg.data_dir, n_batches=cfg.prune_batches)
+    GRAPH_WORKERS = cfg.graph_workers
+    print(f"  graphs    : {sum(len(b) for b in BATCHES)} in "
+          f"{len(BATCHES)} batches of {[len(b) for b in BATCHES]}")
+    print(f"  workers   : {GRAPH_WORKERS} per batch ({hc.start_method()} start)")
+    print(f"  pruner    : {cfg.pruner}")
 
     study = hc.build_study(cfg)
 

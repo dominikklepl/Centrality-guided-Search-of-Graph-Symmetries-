@@ -10,8 +10,18 @@ Added for the V2 revision. Provides three things the per-method
    agree, so the objective is now selectable and S' is available in closed
    form from the same quantities the scripts already compute.
 
-2. **Multi-process Optuna**, so one 32-core node runs 32 workers against a
-   shared journal file instead of 500 trials in series.
+2. **Parallelism inside the trial, not across trials.** A 32-core node
+   evaluates the 60 training graphs of a *single* configuration concurrently,
+   and the Optuna study itself stays sequential: TPE observes every finished
+   trial before proposing the next one. Running 32 concurrent trials instead --
+   as an earlier version of this file did -- censors the search by runtime.
+   Configurations that are cheap to evaluate finish first and seed the sampler,
+   while expensive ones are still in flight or are pruned on a short prefix of
+   the graph set, so the surrogate is fitted to a fast-and-cheap subsample of
+   the space. Measured on a 128-trial BASIN search: 90 trials were judged on 3
+   of the 60 graphs, surviving trials had a median embedding dimension of 382
+   against 1590 among the killed ones, and the search never recovered the
+   region its own reference configuration lives in.
 
 3. **A separate output directory per objective**, so retuned parameters land
    in ``hyperparameters/{method}_hyperopt_sprime/`` and the V1 files under
@@ -21,11 +31,13 @@ Added for the V2 revision. Provides three things the per-method
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
+import multiprocessing
 import os
 import pickle
 from dataclasses import dataclass
-from typing import Dict, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence
 
 import numpy as np
 
@@ -186,6 +198,174 @@ def iter_graphs(files: Sequence[str]):
             yield path, key, data[key]
 
 
+def load_graphs(dir: str = "data/training/") -> List[np.ndarray]:
+    """Every training adjacency matrix, in the order the searches enumerate.
+
+    Loaded once per process rather than once per trial: the pickles are small
+    and re-reading them 500 times is pure overhead. Order is the same as the
+    nested ``get_all_files`` / ``data.items()`` loops the searches used before,
+    so a trial value from this code is comparable to one from that code.
+    """
+    return [A for _, _, A in iter_graphs(get_all_files(dir=dir))]
+
+
+def load_graph_batches(
+    dir: str = "data/training/", n_batches: int = 2
+) -> List[List[np.ndarray]]:
+    """The training graphs split into stratified batches for pruning.
+
+    A trial evaluates one batch at a time, reports the mean over everything
+    seen so far, and may be pruned between batches. Two things matter:
+
+    * **Each batch spans every graph family.** The natural enumeration order is
+      grouped by pickle file, so a prefix of it is one graph type at one size:
+      the first three graphs are all BA n=100 density 15. Pruning on that
+      prefix decides a configuration's fate on a single family. Graphs are
+      therefore dealt round-robin across batches within each family, which
+      makes every batch a balanced sample of type x size x density.
+    * **A batch is at least as wide as the worker pool.** With 60 graphs, 32
+      cores and two batches, each wave keeps 30 of 32 workers busy, so a trial
+      that runs to completion costs no more wall-clock than it would without
+      pruning, while a pruned one costs half.
+
+    Order within a batch is deterministic, so a trial value does not depend on
+    the number of workers.
+    """
+    entries = list(iter_graphs(get_all_files(dir=dir)))
+    batches: List[List[np.ndarray]] = [[] for _ in range(max(1, n_batches))]
+
+    families: Dict[str, List[np.ndarray]] = {}
+    for path, _, A in entries:
+        families.setdefault(os.path.basename(path), []).append(A)
+
+    # One running counter across families rather than one per family, so the
+    # remainder of an odd-sized family lands in a different batch each time and
+    # the batches stay balanced in size.
+    i = 0
+    for _, mats in families.items():
+        for A in mats:
+            batches[i % len(batches)].append(A)
+            i += 1
+
+    return [b for b in batches if b]
+
+
+# --------------------------------------------------------------------------
+# Graph-level parallelism
+# --------------------------------------------------------------------------
+
+
+def _init_worker():
+    """Keep each graph worker single-threaded.
+
+    ``pbs/env.sh`` exports ``OMP_NUM_THREADS=1`` and friends, which covers BLAS,
+    but torch caches its own thread count at import time and reads
+    ``TORCH_NUM_THREADS`` only through the OMP variable on some builds. Setting
+    it explicitly in the child is cheap insurance: with 32 workers on 32 cores,
+    a worker that starts 64 intraop threads turns the node into a thrash test.
+    """
+    try:
+        import torch
+
+        torch.set_num_threads(1)
+    except Exception:  # torch not installed for this method
+        pass
+
+
+def start_method() -> str:
+    """Multiprocessing start method for the graph workers.
+
+    ``spawn``, not ``fork``. Forking a process whose autograd engine has already
+    started its threads fails outright on torch 2.9:
+
+        RuntimeError: Unable to handle autograd's threading in combination
+        with fork-based multiprocessing
+
+    and even where it does not raise, it deadlocks intermittently. ``spawn``
+    starts each worker from a clean interpreter, which is safe because every
+    ``eval_fn`` below takes its whole configuration as arguments and reads no
+    state inherited from the parent. Overridable for diagnosis:
+
+        SYM_MP_START=forkserver python scripts/hyperopt_basin.py ...
+    """
+    requested = os.environ.get("SYM_MP_START", "spawn")
+    available = multiprocessing.get_all_start_methods()
+    if requested not in available:
+        print(f"start method {requested!r} unavailable, using {available[0]!r}")
+        return available[0]
+    return requested
+
+
+#: One pool for the whole study, keyed by (start method, size). Under ``spawn``
+#: each worker pays a fresh ``import torch`` -- about a second -- so creating a
+#: pool per batch would spend more on process startup than on optimisation.
+#: Workers are stateless, so reuse across trials cannot leak a configuration
+#: from one trial into the next.
+_POOL = None
+_POOL_KEY = None
+
+
+def get_pool(n_workers: int):
+    """The shared worker pool, created on first use."""
+    global _POOL, _POOL_KEY
+    key = (start_method(), n_workers)
+    if _POOL is not None and _POOL_KEY == key:
+        return _POOL
+
+    close_pool()
+    ctx = multiprocessing.get_context(key[0])
+    _POOL = ctx.Pool(processes=n_workers, initializer=_init_worker)
+    _POOL_KEY = key
+    return _POOL
+
+
+def close_pool():
+    """Shut the shared pool down; safe to call when there is none."""
+    global _POOL, _POOL_KEY
+    if _POOL is not None:
+        _POOL.close()
+        _POOL.join()
+    _POOL = None
+    _POOL_KEY = None
+
+
+# Left alive, the pool is torn down by the interpreter instead of by us, and
+# Pool.__del__ raises `AttributeError: 'NoneType' object has no attribute
+# 'dumps'` after the search has already printed its results, followed by a
+# leaked-semaphore warning. Harmless, but it makes a clean run look failed.
+atexit.register(close_pool)
+
+
+def map_graphs(
+    eval_fn: Callable,
+    tasks: Sequence[tuple],
+    n_workers: int,
+) -> List[float]:
+    """Evaluate one configuration on every graph in ``tasks``, in parallel.
+
+    Args:
+        eval_fn: module-level function taking the elements of one ``tasks``
+            entry and returning that graph's objective value. Must be pure --
+            no reliance on globals set at import or in ``__main__``, since a
+            spawned worker inherits neither.
+        tasks: one argument tuple per graph.
+        n_workers: processes to use. 1 evaluates in-process, which is the
+            reference path the parallel one is checked against.
+
+    Returns:
+        Values in ``tasks`` order, so the mean is independent of completion
+        order and a trial value does not depend on the number of workers.
+    """
+    if n_workers <= 1 or len(tasks) <= 1:
+        return [eval_fn(*task) for task in tasks]
+
+    # chunksize=1 because per-graph cost varies by an order of magnitude with n;
+    # a larger chunk would leave workers idle at the tail of a batch.
+    # Pool sized by n_workers, not by len(tasks): batches can differ in size by
+    # one, and keying the pool on task count would rebuild it every batch.
+    return list(get_pool(n_workers).starmap(eval_fn, tasks, chunksize=1))
+
+
 # --------------------------------------------------------------------------
 # CLI and study construction
 # --------------------------------------------------------------------------
@@ -202,6 +382,9 @@ class HyperoptConfig:
     output_dir: str
     n_jobs: int
     data_dir: str
+    graph_workers: int
+    pruner: str
+    prune_batches: int
 
 
 def parse_args(method: str, default_trials: int = 500, default_seed: int = 42):
@@ -236,10 +419,43 @@ def parse_args(method: str, default_trials: int = 500, default_seed: int = 42):
         "--n-jobs",
         type=int,
         default=1,
-        help="Optuna threads within this process. Prefer several processes "
-        "sharing --storage instead; numpy/torch already use several cores.",
+        help="concurrent Optuna trials in this process. Leave at 1: concurrent "
+        "trials censor the sampler by runtime (see module docstring). Use "
+        "--graph-workers to spend cores instead.",
+    )
+    p.add_argument(
+        "--graph-workers",
+        type=int,
+        default=0,
+        help="processes evaluating the training graphs of one trial in "
+        "parallel. 0 means available_cores(), 1 means evaluate in-process.",
+    )
+    p.add_argument(
+        "--pruner",
+        choices=["none", "hyperband", "median"],
+        default="median",
+        help="trial pruner, applied between stratified batches. Median rather "
+        "than Hyperband: with a handful of batches Hyperband's resource ladder "
+        "(1, 3, 9, ...) degenerates to a single rung, and its aggressive "
+        "reduction factor is what made the earlier searches decide on 3 of 60 "
+        "graphs.",
+    )
+    p.add_argument(
+        "--prune-batches",
+        type=int,
+        default=2,
+        help="batches the training graphs are split into. Each is evaluated in "
+        "parallel and pruning is checked between them, so this is the "
+        "granularity of pruning. Keep batches at least as wide as "
+        "--graph-workers or cores sit idle.",
     )
     args = p.parse_args()
+
+    graph_workers = args.graph_workers
+    if graph_workers <= 0:
+        from src.utils.cluster import available_cores
+
+        graph_workers = available_cores()
 
     suffix = "" if args.metric == "s" else "_sprime"
     out_dir = args.out_dir or os.path.join(
@@ -257,6 +473,9 @@ def parse_args(method: str, default_trials: int = 500, default_seed: int = 42):
         output_dir=out_dir,
         n_jobs=args.n_jobs,
         data_dir=args.data_dir,
+        graph_workers=graph_workers,
+        pruner=args.pruner,
+        prune_batches=args.prune_batches,
     )
 
 
@@ -279,28 +498,41 @@ def build_storage(storage: Optional[str]):
     return JournalStorage(JournalFileBackend(storage))
 
 
+def build_pruner(name: str):
+    """The pruner named by ``--pruner``; ``none`` disables pruning."""
+    import optuna
+
+    if name == "none":
+        return optuna.pruners.NopPruner()
+    if name == "hyperband":
+        return optuna.pruners.HyperbandPruner()
+    if name == "median":
+        return optuna.pruners.MedianPruner()
+    raise ValueError(f"unknown pruner {name!r}")
+
+
 def build_study(cfg: HyperoptConfig):
     """Create or attach to the study described by ``cfg``.
 
-    The TPE sampler is seeded per worker: with several processes sharing one
-    study, identical seeds would make every worker propose the same points.
-    ``PYTHONHASHSEED``-independent offset comes from the PBS array index when
-    present, else the process id.
+    The sampler seed is ``cfg.seed`` exactly, so a search is reproducible from
+    its seed alone. It is offset only when an explicit worker id is present
+    (``OPTUNA_WORKER_ID`` or ``PBS_ARRAY_INDEX``), which several processes
+    sharing one study need to avoid every worker proposing the same points.
+    Earlier this fell back to the process id, which silently made every single
+    process run unreproducible -- ``str(os.getpid()).isdigit()`` is always true.
     """
     import optuna
 
-    worker = os.environ.get("PBS_ARRAY_INDEX") or os.environ.get(
-        "OPTUNA_WORKER_ID", str(os.getpid())
-    )
-    sampler_seed = cfg.seed + (int(worker) % 100000 if str(worker).isdigit() else 0)
+    worker = os.environ.get("PBS_ARRAY_INDEX") or os.environ.get("OPTUNA_WORKER_ID")
+    offset = int(worker) % 100000 if worker and worker.isdigit() else 0
 
     return optuna.create_study(
         study_name=cfg.study_name,
         storage=build_storage(cfg.storage),
         direction="minimize",
         load_if_exists=True,
-        sampler=optuna.samplers.TPESampler(seed=sampler_seed),
-        pruner=optuna.pruners.HyperbandPruner(),
+        sampler=optuna.samplers.TPESampler(seed=cfg.seed + offset),
+        pruner=build_pruner(cfg.pruner),
     )
 
 
@@ -309,9 +541,17 @@ def save_best(cfg: HyperoptConfig, study, notes: str = "") -> str:
     os.makedirs(cfg.output_dir, exist_ok=True)
     best = study.best_trial
 
+    # A conditional search space only reports the parameters the winning trial
+    # happened to sample, so `study.best_params` silently omits every weight that
+    # sat behind an unselected boolean -- which is why the V1 basin pickle carries
+    # no `lambda_ortho` and no scheduler settings and cannot be replayed without
+    # guessing. An objective that resolves its gates into a complete configuration
+    # records it under `resolved_params`, and that is what gets pickled.
+    resolved = best.user_attrs.get("resolved_params", study.best_params)
+
     params_path = os.path.join(cfg.output_dir, "best_params.pkl")
     with open(params_path, "wb") as fh:
-        pickle.dump(study.best_params, fh)
+        pickle.dump(resolved, fh)
 
     # A json sidecar so the tuning objective is recoverable from the artefact
     # itself -- the V1 pickles do not record which metric produced them.
@@ -323,12 +563,23 @@ def save_best(cfg: HyperoptConfig, study, notes: str = "") -> str:
                 "study_name": cfg.study_name,
                 "best_value": best.value,
                 "best_params": study.best_params,
+                "resolved_params": resolved,
                 "n_trials_total": len(study.trials),
                 "n_trials_complete": len(
                     [t for t in study.trials if t.state.name == "COMPLETE"]
                 ),
+                "n_trials_pruned": len(
+                    [t for t in study.trials if t.state.name == "PRUNED"]
+                ),
                 "seed": cfg.seed,
                 "data_dir": cfg.data_dir,
+                # Recorded because they change what the search sees, not just
+                # how fast it runs: concurrent trials and a pruner both bias
+                # which configurations reach the sampler.
+                "pruner": cfg.pruner,
+                "prune_batches": cfg.prune_batches,
+                "graph_workers": cfg.graph_workers,
+                "concurrent_trials": cfg.n_jobs,
             },
             fh,
             indent=2,

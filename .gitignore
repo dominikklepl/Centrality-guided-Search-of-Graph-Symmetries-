@@ -60,3 +60,4 @@ run_genetic_all.sh
 # V1 archive tarball (kept in project root, not in git)
 archive/*.tar.zst
 archive/*.tar.gz
+scratchpad/
