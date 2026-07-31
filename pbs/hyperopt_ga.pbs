@@ -1,40 +1,164 @@
 #!/bin/bash
-#PBS -q qprodu
-#PBS -l walltime=24:00:00
-#PBS -l select=1:ncpus=32:mem=64gb
+#PBS -N symga
+#PBS -q qlong
+#PBS -l select=6:ncpus=32:mem=120gb
+#PBS -l walltime=120:00:00
+#PBS -j oe
 
-# One grid point of the SGGA guided-fitness search. Parameterised via -v:
+# Hyperparameter search for one arm of the genetic algorithm.
 #
-#   qsub -N gagrid_0 -v CONFIG=0 pbs/hyperopt_ga.pbs
+# Same objective, same training graphs, same one-run-per-graph protocol and the
+# same sequential-trials rule as the SA, SGSA, QSA and BASIN searches. The only
+# thing that differs is where the cores of a trial come from, and that is forced
+# by the algorithm: islands() opens a pool of 10 island workers per graph, so a
+# 32-core chunk evaluates three graphs at a time and one configuration costs
+# twenty waves -- about nine hours. Spreading a trial over six chunks makes it
+# four waves instead, which is what brings a search of this shape inside a week.
 #
-# Each grid point runs all 60 training graphs once, scored by the same
-# hyperopt_common objective the other searches use (--metric sprime
-# --weighting pairs). That is ~26 core-hours, or ~9 h wall here: only three
-# graphs run at a time because each one opens an island pool of k=10 workers,
-# so the concurrency is ncpus/10 rather than ncpus.
+# What is emphatically *not* done here is running several samplers at once. The
+# header of pbs/hyperopt.pbs explains why: concurrent trials let the cheap
+# configurations report first and fit TPE to a fast-and-cheap subsample. So this
+# job has exactly one Optuna process -- on the mother superior -- and every
+# other core in the allocation is a graph worker waiting on its queue.
 #
-# Per-graph scores are appended to
-# hyperparameters/ga_hyperopt_sprime/trials/<tag>.jsonl and skipped on rerun,
-# so a job killed at walltime resumes by being resubmitted unchanged.
+# Layout:
+#   chunk 0   leader (Optuna, one mostly idle core) + 3 graph workers
+#   chunk 1+  3 graph workers each
+# The workers attach to a multiprocessing queue on the leader (see
+# scripts/dist_pool.py) and are dismissed by a sentinel when the search ends.
+#
+# Trials are fewer than the other methods get -- 100 against 500 -- because a GA
+# trial costs hours where a BASIN trial costs seconds. The search space is cut to
+# match (six dimensions for GA, nine for SGGA), so the trials-per-dimension the
+# sampler actually works with stays in a usable range, and four stratified
+# batches let the pruner drop a hopeless configuration after 15 graphs.
+# Everything else about the protocol is identical to the other searches, so the
+# resulting parameters remain comparable.
+#
+# Submit with:
+#   qsub -v SYM_GA_VARIANT=sgga,TRIALS=100 pbs/hyperopt_ga.pbs
+# or, for both arms one after the other, bash pbs/submit_ga_tuning.sh
+#
+# Variables (all optional):
+#   SYM_GA_VARIANT  sgga | ga    which arm to tune            (default sgga)
+#   METRIC          s | sprime | sprime_rel                   (default sprime)
+#   WEIGHTING       graph | nodes | pairs                     (default pairs)
+#   TRIALS          trials to run in sequence                (default 100)
+#   BATCHES         stratified batches per trial               (default 4)
+#   PRUNER          none | median | hyperband                 (default median)
+#   LABEL           suffix isolating a variant search         (default none)
+#   ISLANDS         island-pool size, also the cores per worker  (default 10)
 
 source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
 
-CONFIG="${CONFIG:?set CONFIG via -v}"
+VARIANT="${SYM_GA_VARIANT:-sgga}"
+export SYM_GA_VARIANT="$VARIANT"
 METRIC="${METRIC:-sprime}"
 WEIGHTING="${WEIGHTING:-pairs}"
-VARIANT="${VARIANT:-sgga}"
+TRIALS="${TRIALS:-100}"
+BATCHES="${BATCHES:-4}"
+PRUNER="${PRUNER:-median}"
+LABEL="${LABEL:-}"
+ISLANDS="${ISLANDS:-10}"
 
-mkdir -p logs hyperparameters/ga_hyperopt_sprime
-exec > "logs/${PBS_JOBNAME:-gagrid}.out" 2> "logs/${PBS_JOBNAME:-gagrid}.err"
+# The guided arm owns the ga_cg artefacts the manuscript reports, so the two
+# arms must never share a study or an output directory.
+ART="ga"
+if [[ "$VARIANT" == "sgga" ]]; then
+    ART="ga_cg"
+fi
 
-echo "config     : $CONFIG"
-echo "metric     : $METRIC  weighting: $WEIGHTING  variant: $VARIANT"
+SUFFIX=""
+if [[ "$METRIC" == "sprime" ]]; then
+    SUFFIX="_sprime"
+elif [[ "$METRIC" == "sprime_rel" ]]; then
+    SUFFIX="_rel"
+fi
+if [[ "$WEIGHTING" != "graph" ]]; then
+    SUFFIX="${SUFFIX}_${WEIGHTING}"
+fi
 
-python -u scripts/hyperopt_ga.py \
-    --config-index "$CONFIG" \
+NAME="${ART}_${METRIC}${WEIGHTING:+_$WEIGHTING}${LABEL:+_$LABEL}"
+STUDY="${ART}_optimization${SUFFIX}${LABEL:+_$LABEL}"
+OUTDIR="$PROJECT_DIR/hyperparameters/${ART}_hyperopt${SUFFIX}${LABEL:+_$LABEL}"
+TAG="hyperopt_${NAME}"
+
+exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
+
+JOURNAL="$PROJECT_DIR/runs/optuna/${NAME}.journal"
+LOGDIR="$PROJECT_DIR/logs/${TAG}"
+mkdir -p "$LOGDIR"
+
+# One line per chunk in PBS Pro, so this counts the allocation whatever the
+# submit line asked for.
+CHUNKS=$(wc -l < "${PBS_NODEFILE:-/dev/null}")
+if ! [[ "$CHUNKS" =~ ^[0-9]+$ ]] || [[ "$CHUNKS" -lt 1 ]]; then
+    CHUNKS=1
+fi
+PER_CHUNK=$(( CORES / ISLANDS ))
+if [[ "$PER_CHUNK" -lt 1 ]]; then
+    PER_CHUNK=1
+fi
+TOTAL_WORKERS=$(( CHUNKS * PER_CHUNK ))
+
+LEADER_HOST=$(hostname)
+# Derived from the job number so the two arms can share a node without
+# colliding; the queue is authenticated with a key derived from the same id.
+JOBNUM="${PBS_JOBID%%.*}"
+JOBNUM="${JOBNUM//[^0-9]/}"
+PORT=$(( 20000 + (10#${JOBNUM:-0} % 20000) ))
+
+export SYM_GA_DIST_PORT="$PORT"
+export SYM_GA_DIST_WORKERS="$TOTAL_WORKERS"
+export WORKER_LOGDIR="$LOGDIR/workers"
+
+echo "arm        : $VARIANT (artefacts: $ART)"
+echo "metric     : $METRIC"
+echo "weighting  : $WEIGHTING"
+echo "trials     : $TRIALS sequential"
+echo "chunks     : $CHUNKS x $CORES cores"
+echo "workers    : $TOTAL_WORKERS graphs at a time x $ISLANDS islands"
+echo "queue      : $LEADER_HOST:$PORT"
+echo "journal    : $JOURNAL"
+echo "study      : $STUDY"
+echo "out-dir    : $OUTDIR"
+
+# Workers first: they retry the connection for five minutes, so starting them
+# before the leader has opened the queue is fine and saves the leader's startup.
+PIDS=()
+for (( c = 0; c < CHUNKS; c++ )); do
+    pbsdsh -n "$c" -- /bin/bash "$PROJECT_DIR/pbs/ga_worker_launch.sh" \
+        "$PROJECT_DIR" "$LEADER_HOST" "$PORT" "$PER_CHUNK" \
+        > "$LOGDIR/pbsdsh_$c.log" 2>&1 &
+    PIDS+=("$!")
+done
+
+failed=0
+python "$PROJECT_DIR/scripts/hyperopt_ga.py" \
     --metric "$METRIC" \
     --weighting "$WEIGHTING" \
-    --variant "$VARIANT" \
-    --workers 3
+    --trials "$TRIALS" \
+    --prune-batches "$BATCHES" \
+    --pruner "$PRUNER" \
+    --storage "$JOURNAL" \
+    --study-name "$STUDY" \
+    --out-dir "$OUTDIR" \
+    > "$LOGDIR/search.log" 2>&1 || failed=1
+echo "search finished, failed=$failed"
+
+# The leader sends a sentinel per worker on the way out, so these should already
+# be exiting; kill them if the leader died before it could.
+for pid in "${PIDS[@]}"; do
+    kill "$pid" 2>/dev/null || true
+done
+wait 2>/dev/null || true
+
+python "$PROJECT_DIR/scripts/hyperopt_finalize.py" "$ART" \
+    --metric "$METRIC" \
+    --weighting "$WEIGHTING" \
+    --storage "$JOURNAL" \
+    --study-name "$STUDY" \
+    --out-dir "$OUTDIR"
 
 echo "finished   : $(date -Is)"
+exit $(( failed > 0 ? 1 : 0 ))

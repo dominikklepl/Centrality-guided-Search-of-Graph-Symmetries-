@@ -1,5 +1,6 @@
 import numpy as np
 from .individual import Individual, order_crossover, tournament_select, mutate, cyclic_crossover
+from .params import CX_ORDER_P, ELITE_SIZE, RANDOM_MUTATION_P
 
 
 class Population():
@@ -19,7 +20,7 @@ class Population():
         for ind in self.population:
             ind.evaluate(fitness.evaluate)
 
-        self.elitte_size = 30
+        self.elitte_size = ELITE_SIZE
         self.elitte = []
         self.pmut = None
         self.thau = 0
@@ -66,7 +67,9 @@ class Population():
             p1 = tournament_select(self.population, rng=self.rng)
             p2 = tournament_select(self.population, rng=self.rng)
 
-            cx = self.rng.choice([order_crossover, cyclic_crossover], p=(0.3, 0.7))
+            cx = self.rng.choice(
+                [order_crossover, cyclic_crossover], p=(CX_ORDER_P, 1 - CX_ORDER_P)
+            )
             if self.rng.random() < pcx:
                 ch1, ch2 = cx(p1, p2, rng=self.rng)
                 ch1.evaluate(self.fitness.evaluate)
@@ -76,7 +79,7 @@ class Population():
 
             for child in ch1, ch2:
                 if self.rng.random() < self.pmut:
-                    if self.rng.random() < 0.1:# + 0.2*self.thau:
+                    if self.rng.random() < RANDOM_MUTATION_P:# + 0.2*self.thau:
                         mutate(child, rng=self.rng)
                     else:
                         self.mutation.mutate(child, rng=self.rng) #mutation in place

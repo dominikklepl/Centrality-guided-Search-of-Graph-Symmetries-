@@ -40,7 +40,12 @@
 # Variables (all optional except METHOD):
 #   METHOD  sa | sa_centrality | qsa | basin | pso | pso_centrality | aco |
 #           aco_centrality | de | de_centrality      (required)
-#   METRIC  s | sprime                             (default sprime)
+#   METRIC  s | sprime | sprime_rel                  (default sprime)
+#   WEIGHTING  graph | nodes | pairs -- how per-graph scores are averaged into
+#           the trial value. `graph` is the V1 macro-average, one vote per
+#           graph; `pairs` weights by n(n-1), making the objective the
+#           micro-average of the reported metric over the training corpus.
+#                                                   (default pairs)
 #   TRIALS  trials to run in sequence               (default 500)
 #   WORKERS graph workers per trial                 (default $NCPUS)
 #   BATCHES stratified batches per trial            (default 2)
@@ -63,6 +68,7 @@ source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
 
 METHOD="${METHOD:?set METHOD=sa|sa_centrality|qsa|basin}"
 METRIC="${METRIC:-sprime}"
+WEIGHTING="${WEIGHTING:-pairs}"
 TRIALS="${TRIALS:-500}"
 WORKERS="${WORKERS:-$CORES}"
 BATCHES="${BATCHES:-2}"
@@ -76,8 +82,19 @@ LABEL="${LABEL:-}"
 SUFFIX=""
 if [[ "$METRIC" == "sprime" ]]; then
     SUFFIX="_sprime"
+elif [[ "$METRIC" == "sprime_rel" ]]; then
+    SUFFIX="_rel"
 fi
-NAME="${METHOD}_${METRIC}${LABEL:+_$LABEL}"
+# A weighting other than the V1 one selects a different configuration, so it
+# gets its own journal, study and output directory rather than overwriting the
+# artefacts of a search run under a different convention.
+if [[ "$WEIGHTING" != "graph" ]]; then
+    SUFFIX="${SUFFIX}_${WEIGHTING}"
+fi
+# The genetic algorithm does not come through here: islands() needs a chunk's
+# worth of cores per graph, so its trials are spread over several chunks by
+# pbs/hyperopt_ga.pbs. METHOD=ga is not a valid value for this script.
+NAME="${METHOD}_${METRIC}${WEIGHTING:+_$WEIGHTING}${LABEL:+_$LABEL}"
 STUDY="${METHOD}_optimization${SUFFIX}${LABEL:+_$LABEL}"
 OUTDIR="$PROJECT_DIR/hyperparameters/${METHOD}_hyperopt${SUFFIX}${LABEL:+_$LABEL}"
 
@@ -120,6 +137,7 @@ fi
 
 echo "method     : $METHOD"
 echo "metric     : $METRIC"
+echo "weighting  : $WEIGHTING"
 echo "label      : ${LABEL:-none}"
 echo "trials     : $TRIALS sequential"
 echo "workers    : $WORKERS graph workers x $BATCHES batches"
@@ -137,6 +155,7 @@ echo "qsa c      : ${SYM_QSA_C_MIN:-1.0}..${SYM_QSA_C_MAX:-30.0}"
 failed=0
 python "scripts/hyperopt_${METHOD}.py" \
     --metric "$METRIC" \
+    --weighting "$WEIGHTING" \
     --trials "$TRIALS" \
     --graph-workers "$WORKERS" \
     --prune-batches "$BATCHES" \
@@ -149,6 +168,7 @@ echo "search finished, failed=$failed"
 
 python scripts/hyperopt_finalize.py "$METHOD" \
     --metric "$METRIC" \
+    --weighting "$WEIGHTING" \
     --storage "$JOURNAL" \
     --study-name "$STUDY" \
     --out-dir "$OUTDIR"

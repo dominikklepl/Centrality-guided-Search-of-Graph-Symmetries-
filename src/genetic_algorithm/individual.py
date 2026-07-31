@@ -1,5 +1,7 @@
 import numpy as np
 
+from .params import TOURNAMENT_SIZE
+
 
 class Individual:
 
@@ -157,7 +159,7 @@ def partially_mapped_crossover(p1, p2, rng):
     return ch1, ch2
 
 def tournament_select(population, rng):
-    inds = rng.choice(population, size=3, replace=False)
+    inds = rng.choice(population, size=TOURNAMENT_SIZE, replace=False)
     best = None
     best_f = -100000000000
     best_c = 100000 # TODO put here someting reasonable

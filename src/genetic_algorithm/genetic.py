@@ -10,6 +10,7 @@ import numpy as np
 from .individual import Mutation
 from .fitness import Fitness
 from .population import Population
+from . import params
 from ..utils.cluster import available_cores
 
 # Alternatively, if the modules are in the same directory but not in a package:
@@ -21,12 +22,15 @@ from ..utils.cluster import available_cores
 # from population import Population
 
 
-N = 90  # size of populations
-k = 10  # number of populations
+# Read from src/genetic_algorithm/params.py, which defaults every one of them to
+# the value that was hardcoded here. The names are kept because run_genetic*.py
+# and scripts/hyperopt_ga.py import `k` from this module.
+N = params.N        # size of populations
+k = params.ISLANDS  # number of populations
 
-PCX = 0.1 # 0.95
-PMUT = 0.15
-steps = 100
+PCX = params.PCX
+PMUT = params.PMUT
+steps = params.STEPS
 
 
 def run(pop):
@@ -126,10 +130,10 @@ def islands(sourcename, sim, rng):
                 stay_same_thau += 1
                 for pop in populations:
                     pop.thau = 0.1*stay_same_thau/10
-                if stay_same == 50:
+                if stay_same == params.STAGNATION_LIMIT:
                     print(" No progress. Exiting. ")
                     return time_to_sol, best_ind.ind # END OF THE WHOLE THING
-                if stay_same % 10 == 0:
+                if stay_same % params.RESTART_PERIOD == 0:
                     # restarting
                     print("Restarting.")
                     stay_same_thau = 0

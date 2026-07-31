@@ -7,15 +7,19 @@ import pickle
 # Try using relative imports if these modules are in the same package
 from .fitness import max_fixed_points
 from .population import Population
+from . import params
 from ..utils.cluster import available_cores
 
-# Genetic algorithm parameters
-N = 90  # size of populations
-k = 10  # number of populations
+# Genetic algorithm parameters, read from params.py, which defaults each one to
+# the value that was hardcoded here. GA and SGGA share the module, so a search
+# that sets these moves both arms together and the two keep differing only in
+# guidance.
+N = params.N        # size of populations
+k = params.ISLANDS  # number of populations
 
-PCX = 0.1 # Crossover probability
-PMUT = 0.15 # Mutation probability
-steps = 100 # Steps per generation
+PCX = params.PCX    # Crossover probability
+PMUT = params.PMUT  # Mutation probability
+steps = params.STEPS  # Steps per generation
 
 class SimpleFitness:
     def __init__(self, filename, sim):
@@ -159,11 +163,11 @@ def islands(sourcename, sim, rng):
             for pop in populations:
                 pop.thau = 0.1*stay_same_thau/10
                 
-            if stay_same == 50:
-                print("No progress after 50 generations. Exiting.")
+            if stay_same == params.STAGNATION_LIMIT:
+                print(f"No progress after {params.STAGNATION_LIMIT} generations. Exiting.")
                 return time_to_sol, best_ind.ind
-                
-            if stay_same % 10 == 0:
+
+            if stay_same % params.RESTART_PERIOD == 0:
                 # Restart populations but keep unique elites
                 print("Restarting populations.")
                 stay_same_thau = 0
