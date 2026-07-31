@@ -10,6 +10,41 @@ LARGE_NUMBER = 1000000
 _MFP_OVERRIDE = os.environ.get("SYM_GA_MFP", "")
 _MFP_OVERRIDE = int(_MFP_OVERRIDE) if _MFP_OVERRIDE.lstrip("-").isdigit() else None
 
+# Sensitivity knobs for the two halves of the guided objective. Both default to
+# the published behaviour and are read once at import, for the same reason as
+# SYM_GA_MFP above and by the same mechanism -- the islands model starts its
+# workers with spawn/forkserver, which re-import this module and inherit the
+# environment, so an env var reaches every worker where a constructor argument
+# would have to be threaded through islands() and every run_genetic*.py.
+#
+# SYM_GA_GUIDANCE_WEIGHT replaces the hardcoded 10 on the centrality term.
+#
+# SYM_GA_MISMATCH_NORM selects how the mismatch count enters the objective:
+#   "published" -- mdiff / n * (n-1) / 2, i.e. (mdiff/n)(n-1)/2 ~ mdiff/2, which
+#                  is what the submitted code computes. Note this is *not*
+#                  mdiff / (n(n-1)/2): the expression has no parentheses around
+#                  the denominator, so it does not normalise by the pair count.
+#   "pairs"     -- mdiff / (n(n-1)/2), the per-pair normalisation the expression
+#                  reads as if it intended.
+# The choice is invisible to a within-graph ranking of the mismatch term alone
+# (it is a positive constant factor), but it sets the *relative* weight of
+# mismatch against guidance, and that ratio is strongly size-dependent: measured
+# over random permutations, the centrality term is 17.2% of the objective at
+# n=20, 4.5% at n=50 and 1.8% at n=100 under "published". Sweeping these two is
+# how the GA/SGGA sensitivity analysis stands in for the hyperparameter search
+# that the method is far too slow to admit.
+_GUIDANCE_WEIGHT = os.environ.get("SYM_GA_GUIDANCE_WEIGHT", "")
+try:
+    _GUIDANCE_WEIGHT = float(_GUIDANCE_WEIGHT)
+except ValueError:
+    _GUIDANCE_WEIGHT = 10.0
+
+_MISMATCH_NORM = os.environ.get("SYM_GA_MISMATCH_NORM", "published")
+if _MISMATCH_NORM not in ("published", "pairs"):
+    raise ValueError(
+        f"SYM_GA_MISMATCH_NORM must be 'published' or 'pairs', got {_MISMATCH_NORM!r}"
+    )
+
 
 def max_fixed_points(n):
     """Largest number of fixed points a candidate may have.
@@ -105,8 +140,14 @@ class Fitness:
         matrix2 = self.matrix[np.ix_(inverse, inverse)]
 
         mdiff = np.absolute((self.matrix - matrix2)).sum()
+        # Written out rather than branched per call: see _MISMATCH_NORM. The
+        # "published" arm is the submitted expression, character for character.
+        if _MISMATCH_NORM == "published":
+            mismatch = mdiff / n*(n-1)/2
+        else:
+            mismatch = mdiff / (n*(n-1)/2)
         return (
-            - mdiff / n*(n-1)/2  - 10*same_vertices,
+            - mismatch - _GUIDANCE_WEIGHT*same_vertices,
             fix_points,
             - mdiff
         )
