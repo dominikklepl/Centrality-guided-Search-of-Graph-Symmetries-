@@ -33,6 +33,7 @@ class BASIN(torch.nn.Module):
         init_method: str = "random",
         lambda_l2: float = 0.0,
         lambda_ortho: float = 0.0,
+        ortho_form: str = "column",
         verbose: bool = False,
         seed: Optional[int] = None,
     ):
@@ -53,6 +54,12 @@ class BASIN(torch.nn.Module):
         self.scheduler_factor = scheduler_factor
         self.lambda_l2 = lambda_l2
         self.lambda_ortho = lambda_ortho
+        # "column": ||S^T S - I_m||, the submitted form. "auto": penalise the Gram
+        # of whichever side is smaller, i.e. ||S S^T - I_n|| when m > n. See
+        # _compute_loss for why the two differ.
+        if ortho_form not in ("column", "auto"):
+            raise ValueError(f"ortho_form must be 'column' or 'auto', got {ortho_form!r}")
+        self.ortho_form = ortho_form
         self.verbose = verbose
         self.seed = seed
 
@@ -75,6 +82,17 @@ class BASIN(torch.nn.Module):
             self.m = int(self.m_ratio * self.n)
         else:
             self.m = self.m_ratio if self.m_ratio is not None else self.n - 1
+
+        # Identity for the orthogonality penalty, allocated once per graph rather
+        # than twice per iteration. At m = 4910 that allocation is 96 MB of eye
+        # per call and dominated the descent loop.
+        if self.lambda_ortho > 0:
+            self._ortho_rows = self.ortho_form == "auto" and self.m > self.n
+            k = self.n if self._ortho_rows else self.m
+            self._ortho_eye = torch.eye(k, device=self.device)
+        else:
+            self._ortho_rows = False
+            self._ortho_eye = None
 
         # Initialize parameters
         self._init_parameters()
@@ -255,14 +273,27 @@ class BASIN(torch.nn.Module):
         else:
             l2_reg = 0.0
 
-        # Orthogonality penalty
+        # Orthogonality penalty. S and T are n x m, so ||S^T S - I_m|| asks the m
+        # columns to be orthonormal, which needs m <= n: the Gram of an n x m
+        # matrix has rank at most n, so for m > n the target is unreachable and the
+        # term has an irreducible floor of ~sqrt(m - n). It then acts as shrinkage
+        # rather than as orthogonality, and it costs O(n m^2) per iteration -- 60x
+        # the rest of the step at m = 4910, n = 100.
+        #
+        # ortho_form="auto" penalises the Gram of the smaller side instead, so for
+        # m > n the constraint becomes row orthonormality, ||S S^T - I_n||, which is
+        # attainable whenever m >= n and costs O(n^2 m). The submitted
+        # configuration had constrain_ortho=False, so the published results never
+        # evaluated either branch.
         if self.lambda_ortho > 0:
-            ortho_S = torch.norm(
-                self.S.T @ self.S - torch.eye(self.m, device=self.device)
-            )
-            ortho_T = torch.norm(
-                self.T.T @ self.T - torch.eye(self.m, device=self.device)
-            )
+            if self._ortho_rows:
+                gram_S = self.S @ self.S.T
+                gram_T = self.T @ self.T.T
+            else:
+                gram_S = self.S.T @ self.S
+                gram_T = self.T.T @ self.T
+            ortho_S = torch.norm(gram_S - self._ortho_eye)
+            ortho_T = torch.norm(gram_T - self._ortho_eye)
             ortho_penalty = self.lambda_ortho * (ortho_S + ortho_T)
         else:
             ortho_penalty = 0.0

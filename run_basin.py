@@ -49,6 +49,18 @@ def get_params():
 
 # We'll configure the parameters for each graph individually in the process_graph function
 
+
+def _init_worker():
+    """Keep each spawned graph worker single-threaded.
+
+    pbs/env.sh exports OMP_NUM_THREADS=1, which covers BLAS, but torch caches
+    its own intraop thread count at import and does not always take it from the
+    OMP variable. With 31 workers on 32 cores, a worker that starts 64 intraop
+    threads turns the node into a thrash test.
+    """
+    torch.set_num_threads(1)
+
+
 def process_graph(args_tuple):
     """Process a single graph using BASIN with multiple restarts.
     
@@ -67,7 +79,15 @@ def process_graph(args_tuple):
         params = get_params()
         
         # Extract parameter values
-        m_param = params.get("m_float", 10) if params.get("m_is_ratio", True) else int(params.get("m_int", 10))
+        # The V2 searches (hyperopt_common.save_best) write a *resolved* "m"
+        # alongside m_is_ratio; V1 pickles carry the raw Optuna keys m_float /
+        # m_int. Prefer the resolved key and fall back to the V1 pair, so both
+        # formats load. Without this a V2 pickle matched neither key and ran
+        # with the m=10 default instead of the tuned embedding dimension.
+        if "m" in params:
+            m_param = params["m"] if params.get("m_is_ratio", True) else int(params["m"])
+        else:
+            m_param = params.get("m_float", 10) if params.get("m_is_ratio", True) else int(params.get("m_int", 10))
         gamma = params.get("gamma", 0.1) if params.get("constrain_dstoch", True) else 0.0
         lambda_l2 = params.get("lambda_l2", 0.01) if params.get("constrain_l2", True) else 0.0
         lambda_ortho = params.get("lambda_ortho", 0.01) if params.get("constrain_ortho", True) else 0.0
@@ -81,6 +101,9 @@ def process_graph(args_tuple):
             "beta": params.get("beta", 0.1),
             "lambda_l2": lambda_l2,
             "lambda_ortho": lambda_ortho,
+            # V1 pickles predate this key and had constrain_ortho=False anyway,
+            # so the default reproduces them exactly.
+            "ortho_form": params.get("ortho_form", "column"),
             "scheduler_factor": scheduler_factor,
             "scheduler_patience": params.get("scheduler_patience", 10) if params.get("use_scheduler", True) else 100,
             "init_method": params.get("init_method", "random"),
@@ -294,8 +317,19 @@ def main():
         # Disable PyTorch threading to avoid conflicts
         import torch
         torch.set_num_threads(1)
-        
-        with multiprocessing.Pool(processes=num_cpus) as pool:
+
+        # Spawn, not fork. torch is imported at module scope here, so by the
+        # time the pool is built the autograd engine has already started its
+        # threads, and forking such a process raises
+        #   RuntimeError: Unable to handle autograd's threading in combination
+        #   with fork-based multiprocessing
+        # on torch 2.9 -- which is why --parallel was documented as unreliable
+        # and every production run so far fell back to one core out of 32.
+        # process_graph takes its whole configuration in the argument tuple and
+        # reads no state set in __main__, so a clean interpreter per worker is
+        # safe. Each worker re-imports torch (~1 s), amortised over 1092 graphs.
+        ctx = multiprocessing.get_context(os.environ.get("SYM_MP_START", "spawn"))
+        with ctx.Pool(processes=num_cpus, initializer=_init_worker) as pool:
             process_args = [(file, idx, args.steps, args.restarts, 42 + idx) for file, idx in all_tasks]
             
             # Use imap_unordered for better progress tracking with tqdm

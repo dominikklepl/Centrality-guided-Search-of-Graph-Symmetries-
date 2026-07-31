@@ -1,0 +1,42 @@
+{
+  "method": "basin",
+  "metric": "sprime",
+  "study_name": "basin_optimization_sprime_serial",
+  "best_value": 0.1034625003221874,
+  "best_params": {
+    "learning_rate": 0.0002794784446200041,
+    "init_method": "random",
+    "fixed_point_penalty_weight": 0.20096627987264123,
+    "beta": 7.597479658503418,
+    "m_is_ratio": false,
+    "m_int": 4531,
+    "constrain_dstoch": true,
+    "gamma": 0.024025882017849397,
+    "constrain_l2": false,
+    "constrain_ortho": false,
+    "use_scheduler": false
+  },
+  "resolved_params": {
+    "learning_rate": 0.0002794784446200041,
+    "init_method": "random",
+    "fixed_point_penalty_weight": 0.20096627987264123,
+    "beta": 7.597479658503418,
+    "m_is_ratio": false,
+    "m": 4531,
+    "gamma": 0.024025882017849397,
+    "lambda_l2": 0.0,
+    "lambda_ortho": 0.0,
+    "ortho_form": "column",
+    "scheduler_factor": null,
+    "scheduler_patience": 10
+  },
+  "n_trials_total": 500,
+  "n_trials_complete": 189,
+  "n_trials_pruned": 311,
+  "seed": 42,
+  "data_dir": "data/training/",
+  "pruner": "median",
+  "prune_batches": 2,
+  "graph_workers": 32,
+  "concurrent_trials": 1
+}

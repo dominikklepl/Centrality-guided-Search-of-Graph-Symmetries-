@@ -27,31 +27,74 @@ get_all_files = hc.get_all_files
 # Number of trials to run
 N_TRIALS = 500
 SEED = 42
+# 2000, matching run_basin.py; see evaluate_graph.
+MAX_ITER = 2000
+# umbriel has no GPU nodes (pbsnodes reports ngpus 0/0), so this is opt-in via
+# the environment rather than hard-coded on.
+USE_GPU = os.environ.get("BASIN_USE_GPU", "0") == "1"
+
+# Set in __main__ from the CLI: the stratified graph batches and the size of
+# the pool that evaluates one batch.
+BATCHES = []
+GRAPH_WORKERS = 1
 
 
-def run_one_graph(A, optimiser):
-    optimiser.reset(A)
-    P, S_value, _ = multi_restart(
-        optimizer=optimiser, num_restarts=1, seed=SEED, verbose=False
+def evaluate_graph(A, params, metric, max_iter, seed, use_gpu):
+    """One graph, one configuration -- the unit of work handed to a worker.
+
+    Pure by construction: every input is an argument rather than a module
+    global, so the function behaves identically under ``fork``, ``spawn`` and
+    ``forkserver``, and calling it in-process is a valid reference for the
+    parallel path.
+    """
+    optimiser = BASIN(
+        A=A,
+        m=params["m"],
+        gamma=params["gamma"],
+        learning_rate=params["learning_rate"],
+        fixed_point_penalty_weight=params["fixed_point_penalty_weight"],
+        beta=params["beta"],
+        scheduler_factor=params["scheduler_factor"],
+        scheduler_patience=params["scheduler_patience"],
+        lambda_l2=params["lambda_l2"],
+        lambda_ortho=params["lambda_ortho"],
+        ortho_form=params.get("ortho_form", "column"),
+        init_method=params["init_method"],
+        # 2000, matching run_basin.py. The submitted search used 1000 while
+        # production ran 2000, so the tuned configuration was selected under half
+        # the descent budget it is then deployed with -- and the extra 1000
+        # iterations are exactly where the fixed-point collapse developed.
+        max_iter=max_iter,
+        use_GPU=use_gpu,
+        seed=seed,
+    )
+    P, _, _ = multi_restart(
+        optimizer=optimiser, num_restarts=1, seed=seed, verbose=False
     )
 
     # multi_restart already returns S, but rescoring here keeps the objective
     # selectable (S vs S') and applies the V1 >n/2 fixed-point rejection.
-    return hc.objective_score(A, P, metric=METRIC)
+    return hc.objective_score(A, P, metric=metric)
 
 
 def objective(trial):
-    # Every penalty weight is searched unconditionally, on a log scale whose floor
-    # (1e-6) is small enough to be equivalent to switching the penalty off. The
-    # submitted search gated each weight behind its own boolean
-    # (`constrain_dstoch`, `constrain_l2`, `constrain_ortho`, `use_scheduler`),
-    # which made the space conditional. TPE models conditional spaces poorly, and
-    # the resulting best_params silently omitted `lambda_ortho` and both scheduler
-    # parameters, so the pickle did not describe a complete configuration. The
-    # manuscript describes all penalty weights as tuned, so this makes code and
-    # text agree.
+    # Each regularisation term keeps its own on/off boolean, as in V1. Searching
+    # the weights unconditionally with a 1e-6 log floor looks equivalent -- the
+    # term contributes nothing numerically -- but it is not, because `lambda_ortho
+    # > 0` also decides whether the O(n m^2) Gram is *computed*. At m = 4910,
+    # n = 100 that term costs 1.03 s per iteration against 0.017 s for the whole
+    # rest of the step, so an always-on penalty makes a large-m trial ~60x more
+    # expensive than a small-m one and the search selects on runtime rather than
+    # on quality. The booleans restore the V1 cost structure and, for
+    # `constrain_ortho`, encode a real structural choice rather than a nuisance.
     #
-    # `m_is_ratio` is the one categorical kept, because it is not an on/off switch
+    # The conditional space has one known failure mode: `study.best_params` omits
+    # the gated parameters, which is why the V1 pickle carries no `lambda_ortho`
+    # and no scheduler settings. `resolved_params` below closes that hole -- the
+    # full configuration, gates already applied, is what `save_best` pickles.
+    #
+    # `m_is_ratio` is the one categorical kept for a different reason: it is not an
+    # on/off switch
     # for a penalty but a structural choice: a float `m` makes BASIN set
     # m = round(ratio * n) (see `init_with_adjacency`), so the embedding dimension
     # scales with the graph, whereas an int pins one absolute dimension across all
@@ -67,69 +110,99 @@ def objective(trial):
             "fixed_point_penalty_weight", 0.01, 10.
         ),
         "beta": trial.suggest_float("beta", 1.0, 200.0),
-        # deviation from double stochasticity
-        "gamma": trial.suggest_float("gamma", 1e-6, 1.0, log=True),
-        # L2 norm of the learnable embeddings
-        "lambda_l2": trial.suggest_float("lambda_l2", 1e-6, 1.0, log=True),
-        # orthogonality of the learnable embeddings
-        "lambda_ortho": trial.suggest_float("lambda_ortho", 1e-6, 1.0, log=True),
-        "scheduler_factor": trial.suggest_float("scheduler_factor", 0.5, 0.999),
-        "scheduler_patience": trial.suggest_int("scheduler_patience", 1, 20),
-        "m_is_ratio": trial.suggest_categorical("m_is_ratio", [True, False]),
     }
 
+    # SYM_BASIN_M_FORM pins the parametrisation instead of searching it, so the
+    # two forms can be compared on equal terms. Left free ("both"), TPE spends
+    # its budget where the size-weighted mean is lowest -- 45 integer trials
+    # against 12 ratio ones in the first serial search -- and the ratio branch is
+    # never paired with a working gamma, so its 12% deficit there confounds the
+    # parametrisation with the other penalties. Pinning it removes the categorical
+    # from the space entirely rather than fixing its value, which keeps the
+    # sampler from modelling a constant.
+    m_form = os.environ.get("SYM_BASIN_M_FORM", "both")
+    if m_form not in ("both", "ratio", "int"):
+        raise ValueError(
+            f"SYM_BASIN_M_FORM must be 'both', 'ratio' or 'int', got {m_form!r}"
+        )
+    if m_form == "both":
+        params["m_is_ratio"] = trial.suggest_categorical("m_is_ratio", [True, False])
+    else:
+        params["m_is_ratio"] = m_form == "ratio"
+
+    # Both ceilings are overridable because the first pinned pair of searches ran
+    # into them: the ratio search settled at m = 49.91 n against a ceiling of 50,
+    # pressed flat against the bound, so its optimum was truncated rather than
+    # found. A bound the optimum sits on is not a result.
+    ratio_max = float(os.environ.get("SYM_BASIN_M_RATIO_MAX", 50.0))
+    int_max = int(os.environ.get("SYM_BASIN_M_INT_MAX", 5000))
     if params["m_is_ratio"]:
         # float -> BASIN reads it as a ratio of n
-        params["m"] = trial.suggest_float("m_float", 1.0, 50.0)
+        params["m"] = trial.suggest_float("m_float", 1.0, ratio_max)
     else:
-        params["m"] = trial.suggest_int("m_int", 1, 5000)
+        params["m"] = trial.suggest_int("m_int", 1, int_max)
 
-    # Initialize the BASIN optimizer with proper parameter handling
-    optimiser = BASIN(
-        A=np.zeros(
-            (10, 10)
-        ),  # a dummy to initialize the optimiser, gets replaced with reset
-        m=params.get("m", 10),
-        gamma=params.get("gamma", 0.0),
-        learning_rate=params.get("learning_rate", 1e-3),
-        fixed_point_penalty_weight=params.get("fixed_point_penalty_weight", 0.0),
-        beta=params.get("beta", 100.0),
-        scheduler_factor=params.get("scheduler_factor", None),
-        scheduler_patience=params.get("scheduler_patience", 10),
-        lambda_l2=params.get("lambda_l2", 0.0),
-        lambda_ortho=params.get("lambda_ortho", 0.0),
-        init_method=params.get("init_method", "random"),
-        # 2000, matching run_basin.py. The submitted search used 1000 while
-        # production ran 2000, so the tuned configuration was selected under half
-        # the descent budget it is then deployed with -- and the extra 1000
-        # iterations are exactly where the fixed-point collapse developed.
-        max_iter=2000,
-        # umbriel has no GPU nodes (pbsnodes reports ngpus 0/0), so this is
-        # opt-in via the environment rather than hard-coded on.
-        use_GPU=os.environ.get("BASIN_USE_GPU", "0") == "1",
-    )
+    # deviation from double stochasticity
+    if trial.suggest_categorical("constrain_dstoch", [True, False]):
+        params["gamma"] = trial.suggest_float("gamma", 1e-6, 1.0, log=True)
+    else:
+        params["gamma"] = 0.0
 
-    files = get_all_files(dir=DATA_DIR)
+    # L2 norm of the learnable embeddings
+    if trial.suggest_categorical("constrain_l2", [True, False]):
+        params["lambda_l2"] = trial.suggest_float("lambda_l2", 1e-6, 1.0, log=True)
+    else:
+        params["lambda_l2"] = 0.0
 
+    # Orthogonality of the learnable embeddings. Only "auto" is searched: it
+    # penalises ||S S^T - I_n|| whenever m > n, where the submitted
+    # ||S^T S - I_m|| is unsatisfiable (an n x m matrix has rank <= n) and costs
+    # O(n m^2) instead of O(n^2 m). Measured at n = 100, m ~ 4000: "auto" matches
+    # or beats "column" on S' while a whole trial takes 6-60 s against >10 min.
+    # "column" survives only as the constructor default, so V1 pickles -- which
+    # predate the key and had constrain_ortho = False -- still replay exactly.
+    if trial.suggest_categorical("constrain_ortho", [True, False]):
+        params["lambda_ortho"] = trial.suggest_float(
+            "lambda_ortho", 1e-6, 1.0, log=True
+        )
+        params["ortho_form"] = "auto"
+    else:
+        params["lambda_ortho"] = 0.0
+        params["ortho_form"] = "column"
 
+    if trial.suggest_categorical("use_scheduler", [True, False]):
+        params["scheduler_factor"] = trial.suggest_float(
+            "scheduler_factor", 0.5, 0.999
+        )
+        params["scheduler_patience"] = trial.suggest_int("scheduler_patience", 1, 20)
+    else:
+        # BASIN treats scheduler_factor=None as "no scheduler"; patience is then
+        # unused but still recorded so the configuration stays complete.
+        params["scheduler_factor"] = None
+        params["scheduler_patience"] = 10
+
+    # The complete configuration, gates already applied. save_best pickles this
+    # instead of study.best_params, which would drop whatever the winning trial
+    # never sampled.
+    trial.set_user_attr("resolved_params", params)
+
+    # One stratified batch at a time, each batch evaluated across GRAPH_WORKERS
+    # processes. Pruning is checked between batches, so a hopeless configuration
+    # still dies early -- but on a balanced sample of every graph family rather
+    # than on whichever family happens to come first in the enumeration.
     res = []
-    for f in files:
-        with open(f, "rb") as file:
-            data = pickle.load(file)
-        for _, A in data.items():
-            S_value = run_one_graph(A, optimiser)
-            res.append(S_value)
-            # Pruning: report intermediate value and check if trial should be pruned
-            intermediate_value = np.mean(res)
-            trial.report(intermediate_value, len(res))
+    for step, batch in enumerate(BATCHES, start=1):
+        tasks = [(A, params, METRIC, MAX_ITER, SEED, USE_GPU) for A in batch]
+        res.extend(hc.map_graphs(evaluate_graph, tasks, GRAPH_WORKERS))
+
+        # No prune check after the final batch: the trial is finished, and
+        # pruning it there would discard a complete observation.
+        if step < len(BATCHES):
+            trial.report(float(np.mean(res)), step)
             if trial.should_prune():
                 raise optuna.TrialPruned()
 
-    # Return the average S_value across all graphs
-    mean_s_value = np.mean(res)
-
-
-    return mean_s_value
+    return float(np.mean(res))
 
 
 # Main execution when script is run directly
@@ -144,6 +217,13 @@ if __name__ == "__main__":
     print(f"  trials    : {cfg.trials}")
     print(f"  storage   : {cfg.storage or 'in-memory'}")
     print(f"  output    : {cfg.output_dir}")
+
+    BATCHES = hc.load_graph_batches(dir=cfg.data_dir, n_batches=cfg.prune_batches)
+    GRAPH_WORKERS = cfg.graph_workers
+    print(f"  graphs    : {sum(len(b) for b in BATCHES)} in "
+          f"{len(BATCHES)} batches of {[len(b) for b in BATCHES]}")
+    print(f"  workers   : {GRAPH_WORKERS} per batch ({hc.start_method()} start)")
+    print(f"  pruner    : {cfg.pruner}")
 
     study = hc.build_study(cfg)
 

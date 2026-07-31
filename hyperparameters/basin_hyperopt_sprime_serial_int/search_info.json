@@ -1,0 +1,43 @@
+{
+  "method": "basin",
+  "metric": "sprime",
+  "study_name": "basin_optimization_sprime_serial_int",
+  "best_value": 0.10453136207522173,
+  "best_params": {
+    "learning_rate": 0.000782822293881194,
+    "init_method": "random",
+    "fixed_point_penalty_weight": 3.520994772483696,
+    "beta": 5.619261714277893,
+    "m_int": 4015,
+    "constrain_dstoch": true,
+    "gamma": 0.021582361966218752,
+    "constrain_l2": true,
+    "lambda_l2": 5.23458455300897e-06,
+    "constrain_ortho": true,
+    "lambda_ortho": 1.1198969645765485e-05,
+    "use_scheduler": false
+  },
+  "resolved_params": {
+    "learning_rate": 0.000782822293881194,
+    "init_method": "random",
+    "fixed_point_penalty_weight": 3.520994772483696,
+    "beta": 5.619261714277893,
+    "m_is_ratio": false,
+    "m": 4015,
+    "gamma": 0.021582361966218752,
+    "lambda_l2": 5.23458455300897e-06,
+    "lambda_ortho": 1.1198969645765485e-05,
+    "ortho_form": "auto",
+    "scheduler_factor": null,
+    "scheduler_patience": 10
+  },
+  "n_trials_total": 500,
+  "n_trials_complete": 179,
+  "n_trials_pruned": 321,
+  "seed": 42,
+  "data_dir": "data/training/",
+  "pruner": "median",
+  "prune_batches": 2,
+  "graph_workers": 64,
+  "concurrent_trials": 1
+}
