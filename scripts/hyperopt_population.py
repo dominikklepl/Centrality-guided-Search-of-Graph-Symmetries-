@@ -1,0 +1,198 @@
+"""Shared Optuna search machinery for PSO, ACO, DE and their guided variants.
+
+Six methods, one file, for the same reason the six ``run_*.py`` entry points
+share a driver: an ablation that compares a guided method with its unguided
+counterpart is only interpretable if both were tuned under identical conditions,
+and independent copies of a search script drift.
+
+Two decisions are deliberate and are what keep the ablation clean:
+
+**The iteration budget is not tuned.** ``max_iter`` and ``patience`` are fixed at
+the values below, identical for every method and both arms. Letting the search
+choose them would let one arm buy a larger budget than the other and report the
+difference as an effect of guidance -- which is precisely the failure compute-08
+found in the original runners, where the unguided PSO ran 150x the guided one's
+iterations. Fixing the budget means a tuned configuration differs from another
+only in how it spends a common allowance.
+
+**The guided arms search the guidance parameters and nothing else extra.** The
+guided space is the unguided space plus ``centrality_weight``,
+``centrality_type`` and ``centrality_division_constant``. Every other bound is
+shared, so a guided win cannot come from a wider search space over the common
+parameters.
+
+Everything else -- graph enumeration order, the stratified batches, the
+``F > n/2`` rejection, pruning at batch boundaries -- comes from
+``hyperopt_common``, so these searches are directly comparable with the annealing,
+GA, QSA and BASIN ones.
+"""
+
+import os
+import sys
+from typing import Callable, Dict
+
+import numpy as np
+import optuna
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(PROJECT_ROOT)
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+import hyperopt_common as hc  # noqa: E402
+
+# Fixed for every method and both arms. Overridable only through the
+# environment, so that changing the budget is a deliberate, recorded act rather
+# than something a search can do to itself.
+MAX_ITER = int(os.environ.get("SYM_POP_MAX_ITER", 2000))
+PATIENCE = int(os.environ.get("SYM_POP_PATIENCE", 400))
+
+N_TRIALS = 300
+SEED = 42
+
+
+def guidance_space(trial) -> Dict:
+    """The only parameters a guided arm searches beyond its unguided counterpart."""
+    return {
+        "centrality_weight": trial.suggest_float("centrality_weight", 0.01, 5.0, log=True),
+        "centrality_type": trial.suggest_categorical(
+            "centrality_type",
+            ["eigenvector", "betweenness", "degree", "clustering"],
+        ),
+        "centrality_division_constant": trial.suggest_float(
+            "centrality_division_constant", 1e-3, 10.0, log=True
+        ),
+    }
+
+
+def pso_space(trial) -> Dict:
+    # The inertia weight is annealed from `inertia_weight` to
+    # `inertia_weight_final`. The final value is expressed as a fraction of the
+    # initial one so the search cannot propose an increasing schedule, which
+    # inverts the intended explore-then-refine behaviour.
+    w0 = trial.suggest_float("inertia_weight", 0.4, 1.0)
+    return {
+        "n_particles": trial.suggest_int("n_particles", 10, 60),
+        "inertia_weight": w0,
+        "inertia_weight_final": w0 * trial.suggest_float("inertia_decay", 0.2, 1.0),
+        "cognitive_weight": trial.suggest_float("cognitive_weight", 0.1, 3.0),
+        "social_weight": trial.suggest_float("social_weight", 0.1, 3.0),
+        "v_max": trial.suggest_float("v_max", 0.01, 1.0, log=True),
+    }
+
+
+def aco_space(trial) -> Dict:
+    return {
+        "n_ants": trial.suggest_int("n_ants", 10, 80),
+        "alpha": trial.suggest_float("alpha", 0.1, 5.0),
+        # beta scales the heuristic, which is the constant 1 in the unguided arm.
+        # It is searched there too, so that both arms have the same number of
+        # free parameters over the shared space even though it is inert without
+        # a heuristic to scale.
+        "beta": trial.suggest_float("beta", 0.1, 5.0),
+        "rho": trial.suggest_float("rho", 0.005, 0.5, log=True),
+    }
+
+
+def de_space(trial) -> Dict:
+    return {
+        "pop_size": trial.suggest_int("pop_size", 10, 80),
+        "F": trial.suggest_float("F", 0.1, 1.5),
+        "CR": trial.suggest_float("CR", 0.05, 1.0),
+    }
+
+
+SPACES = {"pso": pso_space, "aco": aco_space, "de": de_space}
+
+
+def evaluate_graph(A, params, metric, optimize, seed):
+    """One graph, one configuration -- the unit of work handed to a worker.
+
+    Pure by construction: every input is an argument rather than a module
+    global, so it behaves identically in-process and under any start method.
+    """
+    P, _, _ = optimize(A, n_runs=1, seed=seed, **params)
+    # Rescored here rather than trusting the optimiser's own value, so the
+    # objective stays selectable (S vs S') and the >n/2 rejection is applied by
+    # the same code path as every other method's search.
+    return hc.objective_score(A, P, metric=metric)
+
+
+def build_objective(family: str, optimize: Callable, guided: bool, state: Dict):
+    """Optuna objective for one method. ``state`` carries the CLI-set globals."""
+
+    def objective(trial):
+        params = SPACES[family](trial)
+        if guided:
+            params.update(guidance_space(trial))
+        params["max_iter"] = MAX_ITER
+        params["patience"] = PATIENCE
+        params["metric"] = state["metric"]
+
+        # The full configuration, so save_best pickles something complete even
+        # for parameters a later trial might not sample.
+        trial.set_user_attr("resolved_params", params)
+
+        res = []
+        for step, batch in enumerate(state["batches"], start=1):
+            tasks = [
+                (A, params, state["metric"], optimize, state["seed"]) for A in batch
+            ]
+            res.extend(hc.map_graphs(evaluate_graph, tasks, state["workers"]))
+
+            # No prune check after the final batch: the trial is complete, and
+            # pruning it there would discard a full observation.
+            if step < len(state["batches"]):
+                trial.report(float(np.mean(res)), step)
+                if trial.should_prune():
+                    raise optuna.TrialPruned()
+
+        return float(np.mean(res))
+
+    return objective
+
+
+def run(method: str, family: str, optimize: Callable, guided: bool) -> None:
+    """Body of every ``scripts/hyperopt_{pso,aco,de}[_centrality].py``."""
+    cfg = hc.parse_args(method, default_trials=N_TRIALS, default_seed=SEED)
+
+    print(f"==== {cfg.method} hyperparameter search ====")
+    print(f"  objective : {cfg.metric}")
+    print(f"  trials    : {cfg.trials}")
+    print(f"  storage   : {cfg.storage or 'in-memory'}")
+    print(f"  output    : {cfg.output_dir}")
+    print(f"  budget    : max_iter={MAX_ITER} patience={PATIENCE} (fixed, not tuned)")
+    print(f"  guided    : {guided}")
+
+    batches = hc.load_graph_batches(dir=cfg.data_dir, n_batches=cfg.prune_batches)
+    print(
+        f"  graphs    : {sum(len(b) for b in batches)} in "
+        f"{len(batches)} batches of {[len(b) for b in batches]}"
+    )
+    print(f"  workers   : {cfg.graph_workers} per batch ({hc.start_method()} start)")
+    print(f"  pruner    : {cfg.pruner}")
+
+    state = {
+        "metric": cfg.metric,
+        "seed": cfg.seed,
+        "batches": batches,
+        "workers": cfg.graph_workers,
+    }
+
+    study = hc.build_study(cfg)
+    study.optimize(
+        build_objective(family, optimize, guided, state),
+        n_trials=cfg.trials,
+        n_jobs=cfg.n_jobs,
+        show_progress_bar=cfg.n_jobs == 1,
+    )
+
+    hc.save_best(
+        cfg,
+        study,
+        notes=(
+            f"Iteration budget fixed at max_iter={MAX_ITER}, patience={PATIENCE} "
+            "for every population method and both ablation arms; see the module "
+            "docstring of scripts/hyperopt_population.py."
+        ),
+    )
+    print("Optimization complete!")

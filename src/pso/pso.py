@@ -1,366 +1,200 @@
-"""
-Particle Swarm Optimization (PSO) implementation for finding graph symmetries.
+"""Particle swarm optimisation for approximate graph symmetry.
 
-PSO is a population-based optimization technique inspired by social behavior of bird flocking.
-Each particle in the swarm represents a potential permutation matrix, and they move through
-the search space to find the optimal permutation that minimizes the graph symmetry measure.
+Each particle carries a real-valued n x n matrix -- a relaxation of the
+permutation, in the same spirit as QSA's doubly stochastic matrix and BASIN's
+low-rank factorisation -- and commits to a permutation by solving the assignment
+problem on it. Velocity updates are the textbook inertia/cognitive/social form;
+the guided variant adds a fourth pull toward pairs of nodes with similar
+centrality (see ``pso_centrality``).
+
+This is a rewrite. The first implementation was measurably non-functional -- on a
+20-node BA graph it returned exactly the score of a random permutation in 0.01 s
+-- for three separate reasons, each fixed here:
+
+1. ``no_improve_count`` was incremented once per *particle* rather than once per
+   iteration, so a 30-particle swarm exhausted ``patience=20`` after a single
+   sweep. Every reported run was one iteration long.
+2. Positions were pushed through a row-wise softmax after every update. The
+   entries sit around 1/n with differences of the same order, and ``exp`` of that
+   is nearly uniform, so the decode was reading argmax off numerical noise.
+3. Decoding was greedy global argmax. That is a heuristic for exactly the
+   assignment problem ``scipy.optimize.linear_sum_assignment`` solves optimally,
+   so it discarded solution quality for no saving.
+
+Scoring is the fixed-point-normalised S' with the ``F > n/2`` rejection, taken
+from ``src.utils.objective`` so that PSO, ACO, DE and the tuning harness all
+optimise one definition.
+
+The n x n encoding was chosen over the cheaper random-key alternative (a vector
+in R^n decoded by ``argsort``) after measuring both. At a matched iteration
+budget they reach the same quality, and random keys get there roughly four times
+faster; but centrality guidance has no principled expression under an argsort
+decode, because the rank a node receives is unrelated to the centrality of the
+node it is matched with. Since the guided and unguided variants must differ only
+in the guidance, the encoding that can carry guidance sets the choice for both.
+The n x n form also matches how QSA and BASIN relax the problem.
+
+Two standard remedies for the swarm collapse visible here (diversity falls from
+0.25 to 0.02 over 600 iterations) were tested and rejected on measurement: a ring
+topology and stagnation-triggered re-initialisation both made the mean score
+worse. Convergence is instead controlled by the annealed inertia weight.
 """
+
+import sys
+from pathlib import Path
+from typing import Optional, Tuple
 
 import numpy as np
-from typing import Tuple, Optional
 
+sys.path.append(str(Path(__file__).resolve().parents[2]))
 
-class Particle:
-    """
-    A particle in the PSO algorithm, representing a potential permutation solution.
-    
-    Each particle has a position (continuous relaxation of permutation matrix), 
-    velocity, and memory of its personal best position.
-    """
-    def __init__(self, n: int, rng: np.random.Generator):
-        """
-        Initialize a particle with random position and zero velocity.
-        
-        Args:
-            n: Size of the graph (number of nodes)
-            rng: Random number generator for reproducibility
-        """
-        # Position is a continuous relaxation of a permutation matrix
-        # Initialize with random values and then normalize
-        self.n = n
-        self.pos = rng.random((n, n))
-        self.pos = self._normalize_position(self.pos)
-        
-        # Velocity is used to update position
-        self.velocity = np.zeros((n, n))
-        
-        # Personal best position and score
-        self.best_pos = self.pos.copy()
-        self.best_score = float('inf')
-        
-        # Current score
-        self.score = float('inf')
-        
-        # For tracking fixed points
-        self.fixed_points = 0
-
-    # def _normalize_position(self, pos: np.ndarray) -> np.ndarray:
-    #     """
-    #     Normalize position to be closer to a doubly stochastic matrix.
-    #     This helps guide the optimization toward valid permutation matrices.
-        
-    #     Args:
-    #         pos: Position matrix to normalize
-            
-    #     Returns:
-    #         Normalized position matrix
-    #     """
-    #     # Apply Sinkhorn-Knopp algorithm to make matrix more doubly stochastic
-    #     pos_copy = pos.copy()
-        
-    #     # Simple approach: alternate row and column normalization
-    #     for _ in range(5):  # A few iterations are usually sufficient
-    #         # Normalize rows
-    #         row_sums = pos_copy.sum(axis=1, keepdims=True)
-    #         pos_copy = pos_copy / np.maximum(row_sums, 1e-10)
-            
-    #         # Normalize columns
-    #         col_sums = pos_copy.sum(axis=0, keepdims=True)
-    #         pos_copy = pos_copy / np.maximum(col_sums, 1e-10)
-            
-    #     return pos_copy
-    
-    def _normalize_position(self, pos: np.ndarray) -> np.ndarray:
-        """
-        Normalize position using rowwise softmax.
-        This helps guide the optimization toward valid permutation matrices
-        and aligns better with the greedy argmax approach used for conversion.
-        
-        Args:
-            pos: Position matrix to normalize
-            
-        Returns:
-            Normalized position matrix with softmax applied to each row
-        """
-        # Prevent overflow by subtracting the maximum value from each row
-        pos_shifted = pos - np.max(pos, axis=1, keepdims=True)
-        
-        # Apply softmax row-wise: exp(x_i) / sum(exp(x_j))
-        exp_pos = np.exp(pos_shifted)
-        softmax_pos = exp_pos / np.sum(exp_pos, axis=1, keepdims=True)
-        
-        return softmax_pos
-    
-    def update_velocity(self, 
-                        global_best_pos: np.ndarray, 
-                        inertia_weight: float, 
-                        cognitive_weight: float,
-                        social_weight: float,
-                        rng: np.random.Generator) -> None:
-        """
-        Update the particle's velocity based on its current position, 
-        personal best, and global best.
-        
-        Args:
-            global_best_pos: Position of the global best particle
-            inertia_weight: Weight of the current velocity (w)
-            cognitive_weight: Weight of the cognitive component (c1)
-            social_weight: Weight of the social component (c2)
-            rng: Random number generator
-        """
-        # Cognitive component (personal best)
-        r1 = rng.random((self.n, self.n))
-        cognitive = cognitive_weight * r1 * (self.best_pos - self.pos)
-        
-        # Social component (global best)
-        r2 = rng.random((self.n, self.n))
-        social = social_weight * r2 * (global_best_pos - self.pos)
-        
-        # Update velocity with inertia
-        self.velocity = inertia_weight * self.velocity + cognitive + social
-    
-    def update_position(self) -> None:
-        """Update the particle's position based on its velocity."""
-        self.pos = self.pos + self.velocity
-        self.pos = self._normalize_position(self.pos)
-    
-    def evaluate(self, A: np.ndarray, fixed_point_penalty: float) -> float:
-        """
-        Evaluate the particle's current position by converting to a permutation
-        matrix and computing the symmetry score.
-        
-        Args:
-            A: Adjacency matrix of the graph
-            fixed_point_penalty: Penalty weight for fixed points
-            
-        Returns:
-            Symmetry score (lower is better)
-        """
-        # Convert continuous position to discrete permutation
-        P = self.to_permutation_matrix()
-        
-        # Count fixed points
-        self.fixed_points = np.sum(np.diag(P))
-        
-        # Calculate symmetry score using Frobenius norm
-        PAP = P @ A @ P.T
-        n = A.shape[0]
-        symmetry_score = np.linalg.norm(A - PAP, ord='fro')**2 / (n * (n - 1))
-        
-        # Apply fixed point penalty if needed
-        if self.fixed_points > n / 2:
-            symmetry_score += fixed_point_penalty * (self.fixed_points - n / 2)
-        
-        self.score = symmetry_score
-        
-        # Update personal best if needed
-        if symmetry_score < self.best_score:
-            self.best_score = symmetry_score
-            self.best_pos = self.pos.copy()
-            
-        return symmetry_score
-    
-    def to_permutation_matrix(self) -> np.ndarray:
-        """
-        Convert continuous position to a discrete permutation matrix
-        using the argmax approach (greedy assignment).
-        
-        Returns:
-            Permutation matrix
-        """
-        n = self.pos.shape[0]
-        P = np.zeros_like(self.pos)
-        pos_copy = self.pos.copy()
-        
-        # Greedy assignment - assign rows one by one based on maximum value
-        for i in range(n):
-            # Find the maximum element in the remaining matrix
-            max_idx = np.unravel_index(np.argmax(pos_copy), pos_copy.shape)
-            row, col = max_idx
-            
-            # Assign this element
-            P[row, col] = 1
-            
-            # Set the corresponding row and column to -inf to exclude them from future assignments
-            pos_copy[row, :] = -np.inf
-            pos_copy[:, col] = -np.inf
-        
-        return P
+from src.utils.objective import (  # noqa: E402
+    centrality_similarity,
+    hungarian_decode,
+    multi_restart,
+    objective,
+)
 
 
 class ParticleSwarmOptimizer:
+    """Swarm over relaxed permutation matrices, decoded by the Hungarian algorithm.
+
+    Parameters
+    ----------
+    A : adjacency matrix.
+    n_particles : swarm size.
+    inertia_weight, inertia_weight_final : the inertia coefficient is annealed
+        linearly from the first to the second across the iteration budget --
+        wide exploration early, refinement late. Setting them equal recovers a
+        constant inertia.
+    cognitive_weight, social_weight : pull toward the particle's own best and
+        the swarm best.
+    centrality_weight : pull toward centrality-similar assignments. ``0.0``
+        disables the term, and the centrality matrix is then never computed, so
+        the unguided variant pays nothing for the option's existence. This is
+        the *only* difference between this class and the guided variant.
+    centrality_type, centrality_division_constant : define the similarity matrix
+        (ignored when ``centrality_weight == 0``).
+    v_max : velocity clamp, in units of the [0, 1] position range.
+    max_iter : iteration budget.
+    patience : iterations without an improvement in the swarm best before
+        stopping. Counted per iteration, which is what "patience" means.
+    metric : ``'sprime'`` (the reported objective) or ``'s'``.
     """
-    Particle Swarm Optimization algorithm for finding graph symmetries.
-    
-    This implementation uses a swarm of particles that represent permutation
-    matrices and optimizes them to minimize the graph symmetry measure.
-    """
-    def __init__(self, 
-                 A: np.ndarray,
-                 n_particles: int = 30,
-                 inertia_weight: float = 0.7,
-                 cognitive_weight: float = 1.5,
-                 social_weight: float = 1.5,
-                 fixed_point_penalty: float = float("inf"),
-                 max_iter: int = 200,
-                 patience: int = 20,
-                 verbose: bool = False,
-                 seed: Optional[int] = None):
-        """
-        Initialize the PSO optimizer.
-        
-        Args:
-            A: Adjacency matrix of the graph
-            n_particles: Number of particles in the swarm
-            inertia_weight: Weight of the current velocity (w)
-            cognitive_weight: Weight of the cognitive component (c1)
-            social_weight: Weight of the social component (c2)
-            fixed_point_penalty: Penalty weight for fixed points
-            max_iter: Maximum number of iterations
-            patience: Early stopping patience
-            verbose: Whether to print progress information
-            seed: Random seed for reproducibility
-        """
-        self.A = A
-        self.n = A.shape[0]
+
+    def __init__(
+        self,
+        A: np.ndarray,
+        n_particles: int = 30,
+        inertia_weight: float = 0.9,
+        inertia_weight_final: float = 0.4,
+        cognitive_weight: float = 1.5,
+        social_weight: float = 1.5,
+        centrality_weight: float = 0.0,
+        centrality_type: str = "eigenvector",
+        centrality_division_constant: float = 1.0,
+        v_max: float = 0.2,
+        max_iter: int = 3000,
+        patience: int = 300,
+        metric: str = "sprime",
+        verbose: bool = False,
+        seed: Optional[int] = None,
+    ):
+        self.A = np.asarray(A, dtype=float)
+        self.n = self.A.shape[0]
         self.n_particles = n_particles
-        self.inertia_weight = inertia_weight
-        self.cognitive_weight = cognitive_weight
-        self.social_weight = social_weight
-        self.fixed_point_penalty = fixed_point_penalty
+        self.w_start = inertia_weight
+        self.w_end = inertia_weight_final
+        self.c1 = cognitive_weight
+        self.c2 = social_weight
+        self.cg = centrality_weight
+        self.v_max = v_max
         self.max_iter = max_iter
         self.patience = patience
+        self.metric = metric
         self.verbose = verbose
-        
-        # Set random seed if provided
-        if seed is not None:
-            self.rng = np.random.default_rng(seed)
+        self.rng = np.random.default_rng(seed)
+
+        # Guidance target, rescaled to the [0, 1] range the positions live in so
+        # that its pull is commensurate with the cognitive and social terms.
+        if self.cg > 0.0:
+            M = centrality_similarity(
+                self.A, centrality_type, centrality_division_constant
+            )
+            self.guidance = (M - M.min()) / (M.max() - M.min() + 1e-12)
         else:
-            self.rng = np.random.default_rng()
-            
-        # Initialize the swarm
-        self.particles = [Particle(self.n, self.rng) for _ in range(n_particles)]
-        
-        # Global best position and score
-        self.global_best_pos = None
-        self.global_best_score = float('inf')
-        self.global_best_perm = None
-        self.global_best_fixed_points = 0
-        
+            self.guidance = None
+
+    def _score(self, X: np.ndarray) -> Tuple[np.ndarray, float]:
+        P = hungarian_decode(X)
+        return P, objective(self.A, P, metric=self.metric)
+
     def optimize(self) -> Tuple[np.ndarray, float, int]:
-        """
-        Run the PSO algorithm to find the best permutation.
-        
-        Returns:
-            Tuple of (best permutation matrix, best score, number of fixed points)
-        """
-        no_improve_count = 0
-        
-        # Initial evaluation of all particles
-        for particle in self.particles:
-            score = particle.evaluate(self.A, self.fixed_point_penalty)
-            if score < self.global_best_score:
-                self.global_best_score = score
-                self.global_best_pos = particle.pos.copy()
-                self.global_best_perm = particle.to_permutation_matrix()
-                self.global_best_fixed_points = particle.fixed_points
-        
-        # Main PSO loop
-        for iteration in range(self.max_iter):
-            # Update each particle
-            for particle in self.particles:
-                # Update velocity and position
-                particle.update_velocity(
-                    self.global_best_pos,
-                    self.inertia_weight,
-                    self.cognitive_weight,
-                    self.social_weight,
-                    self.rng
-                )
-                particle.update_position()
-                
-                # Evaluate new position
-                score = particle.evaluate(self.A, self.fixed_point_penalty)
-                
-                # Update global best if needed
-                if score < self.global_best_score:
-                    self.global_best_score = score
-                    self.global_best_pos = particle.pos.copy()
-                    self.global_best_perm = particle.to_permutation_matrix()
-                    self.global_best_fixed_points = particle.fixed_points
-                    no_improve_count = 0
-                    if self.verbose:
-                        print(f"Iteration {iteration+1}: New best score {score:.6f}, fixed points {particle.fixed_points}")
-                else:
-                    no_improve_count += 1
-            
-            # Early stopping
-            if no_improve_count >= self.patience:
-                if self.verbose:
-                    print(f"Early stopping at iteration {iteration+1}")
+        n, k = self.n, self.n_particles
+
+        X = self.rng.random((k, n, n))
+        V = self.rng.uniform(-self.v_max, self.v_max, size=(k, n, n))
+
+        pbest_X = X.copy()
+        pbest_score = np.empty(k)
+        gbest_P, gbest_score, gbest_X = None, float("inf"), X[0].copy()
+        for i in range(k):
+            P, s = self._score(X[i])
+            pbest_score[i] = s
+            if s < gbest_score:
+                gbest_P, gbest_score, gbest_X = P, s, X[i].copy()
+
+        no_improve = 0
+        for it in range(self.max_iter):
+            w = self.w_start + (self.w_end - self.w_start) * it / max(
+                1, self.max_iter - 1
+            )
+
+            r1 = self.rng.random((k, n, n))
+            r2 = self.rng.random((k, n, n))
+            V = (
+                w * V
+                + self.c1 * r1 * (pbest_X - X)
+                + self.c2 * r2 * (gbest_X[None, :, :] - X)
+            )
+            if self.guidance is not None:
+                r3 = self.rng.random((k, n, n))
+                V += self.cg * r3 * (self.guidance[None, :, :] - X)
+
+            np.clip(V, -self.v_max, self.v_max, out=V)
+            X = np.clip(X + V, 0.0, 1.0)
+
+            improved = False
+            for i in range(k):
+                P, s = self._score(X[i])
+                if s < pbest_score[i]:
+                    pbest_score[i] = s
+                    pbest_X[i] = X[i]
+                if s < gbest_score:
+                    gbest_P, gbest_score, gbest_X = P, s, X[i].copy()
+                    improved = True
+
+            # Once per iteration, not once per particle.
+            no_improve = 0 if improved else no_improve + 1
+            if self.verbose and it % 50 == 0:
+                print(f"  iter {it}: best={gbest_score:.6f} (stall {no_improve})")
+            if no_improve >= self.patience:
                 break
-                
-            # Optional: Gradually decrease inertia weight
-            self.inertia_weight = max(0.4, self.inertia_weight * 0.99)
-                
-            if self.verbose and (iteration + 1) % 10 == 0:
-                print(f"Iteration {iteration+1}: Best score {self.global_best_score:.6f}")
-        
-        # Convert global best position to permutation
-        P = self.global_best_perm
-        
-        # Calculate final symmetry score
-        n = self.A.shape[0]
-        PAP = P @ self.A @ P.T
-        final_score = np.linalg.norm(self.A - PAP, ord='fro')**2 / (n * (n - 1))
-        
-        if self.verbose:
-            print(f"Final score: {final_score:.6f}")
-            print(f"Fixed points: {self.global_best_fixed_points}")
-        
-        return P, final_score, self.global_best_fixed_points
+
+        return gbest_P, gbest_score, int(np.trace(gbest_P))
 
 
-def optimize_multiple_runs(A: np.ndarray, 
-                          n_runs: int = 3, 
-                          seed: Optional[int] = None,
-                          **kwargs) -> Tuple[np.ndarray, float, int]:
-    """
-    Run PSO multiple times with different random initializations
-    and return the best result.
-    
-    Args:
-        A: Adjacency matrix of the graph
-        n_runs: Number of independent PSO runs
-        seed: Random seed for reproducibility
-        **kwargs: Additional parameters for ParticleSwarmOptimizer
-    
-    Returns:
-        Tuple of (best permutation matrix, best score, number of fixed points)
-    """
-    best_perm = None
-    best_score = float('inf')
-    best_fixed_points = 0
-    
-    # Set up random number generator for seeds
-    if seed is not None:
-        rng = np.random.default_rng(seed)
-        seeds = rng.integers(0, 2**32, size=n_runs)
-    else:
-        seeds = [None] * n_runs
-    
-    for i, run_seed in enumerate(seeds):
-        if kwargs.get('verbose', False):
-            print(f"Run {i+1}/{n_runs}")
-        
-        # Create and run optimizer
-        optimizer = ParticleSwarmOptimizer(A, seed=run_seed, **kwargs)
-        perm, score, fixed_points = optimizer.optimize()
-        
-        # Update best result if needed
-        if score < best_score:
-            best_score = score
-            best_perm = perm
-            best_fixed_points = fixed_points
-    
-    return best_perm, best_score, best_fixed_points
+def optimize_multiple_runs(
+    A: np.ndarray,
+    n_runs: int = 3,
+    seed: Optional[int] = None,
+    verbose: bool = False,
+    **kwargs,
+) -> Tuple[np.ndarray, float, int]:
+    """Best of ``n_runs`` independent swarms. Returns ``(P, score, fixed_points)``."""
+    return multi_restart(
+        lambda s: ParticleSwarmOptimizer(A, seed=s, verbose=verbose, **kwargs),
+        n_runs=n_runs,
+        seed=seed,
+        verbose=verbose,
+    )
