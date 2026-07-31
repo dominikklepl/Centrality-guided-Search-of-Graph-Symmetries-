@@ -24,7 +24,12 @@ class SimpleFitness:
             source = pickle.load(f)
 
         self.matrix = source[sim]
-        
+
+        # See Fitness.__init__ -- evaluate() is the innermost loop, so its
+        # scratch arrays are allocated once here.
+        self._identity = np.arange(self.matrix.shape[0])
+        self._inverse = np.empty(self.matrix.shape[0], dtype=int)
+
     def evaluate(self, individual):
         """Returns fitness value based purely on matrix difference.
         Returns tuple of three values:
@@ -37,17 +42,20 @@ class SimpleFitness:
         n, _ = self.matrix.shape
 
         # Count fixed points (nodes that remain in the same position)
-        fix_points = (permutation == range(n)).sum()
+        identity = self._identity
+        fix_points = (permutation == identity).sum()
 
         # Same bound as the guided fitness -- see fitness.max_fixed_points.
         if fix_points > max_fixed_points(n):
             return -1000000, fix_points, -1000000
 
-        # Create permuted matrix
-        matrix2 = np.zeros(self.matrix.shape)
-        for i, j in zip(*self.matrix.nonzero()):
-            x, y = permutation[i], permutation[j]
-            matrix2[x, y] = 1
+        # Permuted matrix P A P^T, by inverse-permutation indexing. Identical
+        # to the nonzero loop it replaces for the 0/1 graphs in data/, and the
+        # same rewrite is applied to the guided Fitness so that neither arm
+        # gains an advantage from it. See fitness.Fitness.evaluate.
+        inverse = self._inverse
+        inverse[permutation] = identity
+        matrix2 = self.matrix[np.ix_(inverse, inverse)]
 
         # Matrix difference -- the quantity this variant optimises.
         mdiff = np.absolute((self.matrix - matrix2)).sum()
