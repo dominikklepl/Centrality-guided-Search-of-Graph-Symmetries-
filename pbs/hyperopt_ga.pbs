@@ -1,0 +1,40 @@
+#!/bin/bash
+#PBS -q qprodu
+#PBS -l walltime=24:00:00
+#PBS -l select=1:ncpus=32:mem=64gb
+
+# One grid point of the SGGA guided-fitness search. Parameterised via -v:
+#
+#   qsub -N gagrid_0 -v CONFIG=0 pbs/hyperopt_ga.pbs
+#
+# Each grid point runs all 60 training graphs once, scored by the same
+# hyperopt_common objective the other searches use (--metric sprime
+# --weighting pairs). That is ~26 core-hours, or ~9 h wall here: only three
+# graphs run at a time because each one opens an island pool of k=10 workers,
+# so the concurrency is ncpus/10 rather than ncpus.
+#
+# Per-graph scores are appended to
+# hyperparameters/ga_hyperopt_sprime/trials/<tag>.jsonl and skipped on rerun,
+# so a job killed at walltime resumes by being resubmitted unchanged.
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+CONFIG="${CONFIG:?set CONFIG via -v}"
+METRIC="${METRIC:-sprime}"
+WEIGHTING="${WEIGHTING:-pairs}"
+VARIANT="${VARIANT:-sgga}"
+
+mkdir -p logs hyperparameters/ga_hyperopt_sprime
+exec > "logs/${PBS_JOBNAME:-gagrid}.out" 2> "logs/${PBS_JOBNAME:-gagrid}.err"
+
+echo "config     : $CONFIG"
+echo "metric     : $METRIC  weighting: $WEIGHTING  variant: $VARIANT"
+
+python -u scripts/hyperopt_ga.py \
+    --config-index "$CONFIG" \
+    --metric "$METRIC" \
+    --weighting "$WEIGHTING" \
+    --variant "$VARIANT" \
+    --workers 3
+
+echo "finished   : $(date -Is)"
