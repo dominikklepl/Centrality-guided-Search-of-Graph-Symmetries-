@@ -40,6 +40,7 @@ Usage:
 """
 
 import argparse
+import atexit
 import csv
 import json
 import os
@@ -56,6 +57,47 @@ import numpy as np
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
+
+# Live child process groups, so the parent can take them down with it.
+#
+# Each child is started with `start_new_session=True` (see `_run_task`), which
+# the per-method timeout needs: it puts the child in its own process group so a
+# single `killpg` removes the child *and* whatever workers torch or the GA left
+# behind. The cost is that a new session is also outside the job's session, so
+# PBS's `qdel` -- which signals the job session -- reaps this parent, frees the
+# queue slot, and leaves every child running. That happened on 2026-08-01: 33
+# orphaned children survived a `qdel` across five nodes at ~100% CPU each, with
+# PBS believing the nodes were free.
+#
+# Keeping the session and cleaning up explicitly gets both properties. The set
+# is guarded because `_run_task` runs on a ThreadPoolExecutor.
+_LIVE_PGIDS = set()
+_LIVE_LOCK = threading.Lock()
+
+
+def _reap_children(signum=None, frame=None):
+    """SIGKILL every live child process group, then re-raise fatal signals.
+
+    Registered for SIGTERM and SIGINT and on normal exit. SIGKILL rather than
+    SIGTERM because the point is to guarantee nothing survives the parent --
+    a child that ignores or is slow to handle SIGTERM is exactly the failure
+    mode being fixed, and the children hold no state worth flushing.
+    """
+    with _LIVE_LOCK:
+        pgids = list(_LIVE_PGIDS)
+        _LIVE_PGIDS.clear()
+    for pgid in pgids:
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    if signum is not None:
+        # Exit with the conventional 128+n so PBS records the signal rather
+        # than a clean 0; the default handler is restored first so the exit
+        # status is the real one.
+        signal.signal(signum, signal.SIG_DFL)
+        os.kill(os.getpid(), signum)
+
 
 # Every worker is a separate process running one graph, so any BLAS-level
 # threading inside it multiplies the load by an unknown factor and destroys the
@@ -607,16 +649,26 @@ def _run_task(task, args, env, knob=None, timeout=None, seed=None):
            "fixed_points": "", "rss_mb": "", "knob": "", "rung": "",
            "runs": 1, "detail": ""}
     t0 = time.time()
+    pgid = None
     try:
         # start_new_session so a timeout can kill the whole process group --
         # the GA and torch both leave workers behind that a bare kill misses.
+        # It also takes the child out of the job's session, so it has to be
+        # registered with _LIVE_PGIDS or a qdel of the parent orphans it.
         proc = subprocess.Popen(cmd, cwd=PROJECT_ROOT, env=env, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 start_new_session=True)
+        # start_new_session makes the child its own group leader, so the pgid
+        # is the pid. Captured here rather than re-derived later: communicate()
+        # reaps the child, after which getpgid raises ProcessLookupError and a
+        # stale entry would be left in the set.
+        pgid = proc.pid
+        with _LIVE_LOCK:
+            _LIVE_PGIDS.add(pgid)
         try:
             out, err = proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
-            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            os.killpg(pgid, signal.SIGKILL)
             proc.communicate()
             row.update(status="timeout", seconds=round(time.time() - t0, 1),
                        detail=f"killed at {timeout}s")
@@ -638,6 +690,12 @@ def _run_task(task, args, env, knob=None, timeout=None, seed=None):
                    fixed_points=res["fixed_points"], rss_mb=round(res["rss_mb"], 1))
     except Exception as exc:  # noqa: BLE001 -- a probe must record its own failures
         row.update(status="error", detail=f"{type(exc).__name__}: {exc}"[:300])
+    finally:
+        # Deregister on every path, so _reap_children never signals a pgid that
+        # has been recycled onto some other user's process.
+        if pgid is not None:
+            with _LIVE_LOCK:
+                _LIVE_PGIDS.discard(pgid)
     return row
 
 
@@ -688,6 +746,13 @@ def main():
 
     if args.child:
         return run_child(args)
+
+    # Parent only. Registered before the first child is spawned so a qdel --
+    # which sends SIGTERM to the job session, then SIGKILL -- takes the
+    # children down with the parent instead of orphaning them onto the node.
+    signal.signal(signal.SIGTERM, _reap_children)
+    signal.signal(signal.SIGINT, _reap_children)
+    atexit.register(_reap_children)
 
     from src.utils.cluster import available_cores
     sizes = [int(x) for x in args.sizes.split(",")]
