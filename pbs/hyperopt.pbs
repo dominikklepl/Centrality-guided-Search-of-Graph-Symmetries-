@@ -67,13 +67,14 @@
 #   SYM_TABU_MAX_FP   cap on tr(P) during the search (default n-2, the same cap
 #                     SA uses and the same one the tabu runners apply at
 #                     evaluation; set it only to deviate deliberately)
-#   SYM_TABU_ITERATIONS  pin the tabu iteration budget instead of tuning it. Set
-#                     it for both arms or for neither, for the same reason
-#                     SYM_POP_MAX_ITER is shared below.
+#   SYM_TABU_ITER_LO / SYM_TABU_ITER_HI  bounds of the tabu iteration budget,
+#                     which is tuned on a log scale (default 1000..200000). The
+#                     range must bracket the collapse onset (~7758/run at
+#                     n=100), or the search-only F > n/2 rejection never fires.
 #   SYM_TABU_PATIENCE  stop a tabu run after this many iterations without an
 #                     improvement of the incumbent best. Unset means stock Ro-TS,
 #                     which always spends the full budget. Shared by both arms,
-#                     like SYM_TABU_ITERATIONS.
+#                     like the budget bounds.
 #   SYM_POP_MAX_ITER / SYM_POP_PATIENCE  iteration budget for the population
 #                     methods (pso/aco/de and their guided variants). Fixed
 #                     rather than tuned, and shared by both ablation arms, so
@@ -140,13 +141,15 @@ fi
 if [[ -n "${SYM_TABU_GUIDANCE_MODE:-}" ]]; then
     export SYM_TABU_GUIDANCE_MODE
 fi
-# Pins the iteration budget instead of tuning it, which is what keeps the
-# TS/SGTS ablation about guidance rather than about budget. Set it for *both*
-# arms or for neither -- the same rule SYM_POP_MAX_ITER carries for pso/aco/de.
-if [[ -n "${SYM_TABU_ITERATIONS:-}" ]]; then
-    export SYM_TABU_ITERATIONS
+# Bounds of the tuned iteration budget. Set them for *both* arms or for
+# neither -- the same rule SYM_POP_MAX_ITER carries for pso/de.
+if [[ -n "${SYM_TABU_ITER_LO:-}" ]]; then
+    export SYM_TABU_ITER_LO
 fi
-# The stagnation stop that makes a large SYM_TABU_ITERATIONS affordable: the
+if [[ -n "${SYM_TABU_ITER_HI:-}" ]]; then
+    export SYM_TABU_ITER_HI
+fi
+# The stagnation stop that makes a large budget affordable: the
 # incumbent is monotone in the budget, so stopping after this many barren
 # iterations discards only iterations that had produced nothing. Shared by both
 # arms for the same reason the cap is.
@@ -212,7 +215,7 @@ echo "temp range : ${SYM_TEMP_MIN:-default}..${SYM_TEMP_MAX:-default}"
 echo "m form     : ${SYM_BASIN_M_FORM:-both}"
 echo "m bounds   : ratio<=${SYM_BASIN_M_RATIO_MAX:-50} int<=${SYM_BASIN_M_INT_MAX:-5000}"
 echo "qsa c      : ${SYM_QSA_C_MIN:-1.0}..${SYM_QSA_C_MAX:-30.0}"
-echo "tabu arm   : ${SYM_TABU_VARIANT:-n/a}, max F ${SYM_TABU_MAX_FP:-n-2}, iterations ${SYM_TABU_ITERATIONS:-tuned}, patience ${SYM_TABU_PATIENCE:-none}"
+echo "tabu arm   : ${SYM_TABU_VARIANT:-n/a}, max F ${SYM_TABU_MAX_FP:-n-2}, iterations ${SYM_TABU_ITER_LO:-1000}..${SYM_TABU_ITER_HI:-200000} tuned, patience ${SYM_TABU_PATIENCE:-none}"
 
 # One process. OPTUNA_WORKER_ID is deliberately left unset: it offsets the
 # sampler seed, which is only wanted when several processes share a study.

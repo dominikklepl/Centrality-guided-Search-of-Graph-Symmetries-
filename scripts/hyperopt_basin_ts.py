@@ -43,7 +43,7 @@ from src.basin.memetic import basin_ts  # noqa: E402
 
 import hyperopt_common as hc  # noqa: E402
 
-METRIC = "s"
+METRIC = "sprime"
 WEIGHTING = "graph"
 DATA_DIR = "data/training/"
 N_TRIALS = 500

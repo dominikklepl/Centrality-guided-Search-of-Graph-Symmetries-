@@ -223,7 +223,7 @@ def random_baseline_sprime(A: np.ndarray, samples: int = BASELINE_SAMPLES) -> fl
     return value
 
 
-def objective_score(A: np.ndarray, P: np.ndarray, metric: str = "s") -> float:
+def objective_score(A: np.ndarray, P: np.ndarray, metric: str = "sprime") -> float:
     """Value to minimise for one graph, with the V1 fixed-point rejection.
 
     Solutions mapping more than n/2 nodes to themselves are rejected outright,
@@ -256,7 +256,7 @@ def objective_score(A: np.ndarray, P: np.ndarray, metric: str = "s") -> float:
 
 
 def objective_score_from_perm(
-    A: np.ndarray, perm: Sequence[int], metric: str = "s"
+    A: np.ndarray, perm: Sequence[int], metric: str = "sprime"
 ) -> float:
     """``objective_score`` for methods that return a permutation vector."""
     return objective_score(A, perm_to_matrix(perm, A.shape[0]), metric=metric)
@@ -509,7 +509,9 @@ def parse_args(method: str, default_trials: int = 500, default_seed: int = 42):
     p.add_argument(
         "--metric",
         choices=["s", "sprime", "sprime_rel"],
-        default="s",
+        # S' is the adopted V2 objective, so it is the default: a search run
+        # without --metric must not silently tune against V1's S.
+        default="sprime",
         help="tuning objective: raw symmetry score S, fixed-point-normalised "
         "S', or S' divided by the graph's chance-level S' (size-balanced)",
     )
@@ -579,7 +581,12 @@ def parse_args(method: str, default_trials: int = 500, default_seed: int = 42):
 
         graph_workers = available_cores()
 
-    suffix = {"s": "", "sprime": "_sprime", "sprime_rel": "_rel"}[args.metric]
+    # The adopted objective writes to the bare hyperparameters/{method}_hyperopt/,
+    # which is what a runner loads when SYM_PARAMS_SUFFIX is unset; a variant
+    # metric gets a suffixed directory and can never overwrite it. Same mapping
+    # pbs/hyperopt.pbs applies, so a local search and a cluster search of the
+    # same configuration land in the same place.
+    suffix = {"sprime": "", "s": "_s", "sprime_rel": "_rel"}[args.metric]
     # A weighting other than the V1 one changes which configuration wins, so it
     # must not overwrite an artefact produced under a different convention.
     if args.weighting != "graph":

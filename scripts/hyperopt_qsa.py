@@ -15,8 +15,8 @@ from src.utils.objective import hungarian_decode_feasible  # noqa: E402
 import hyperopt_common as hc  # noqa: E402
 
 # Set from the CLI in __main__; module level so objective() can read them.
-# Defaults reproduce the V1 behaviour (tune against the raw score S).
-METRIC = "s"
+# The default is the adopted V2 objective S'; --metric s is the V1 variant.
+METRIC = "sprime"
 DATA_DIR = "data/training/"
 
 # get_all_files lives in hyperopt_common so all four searches enumerate the

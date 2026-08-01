@@ -101,7 +101,7 @@ ITERATIONS_HI = int(os.environ.get("SYM_TABU_ITER_HI", 200000))
 _PATIENCE_ENV = os.environ.get("SYM_TABU_PATIENCE", "").strip()
 PATIENCE = int(_PATIENCE_ENV) if _PATIENCE_ENV else None
 
-METRIC = "s"
+METRIC = "sprime"
 DATA_DIR = "data/training/"
 N_TRIALS = 500
 SEED = 42

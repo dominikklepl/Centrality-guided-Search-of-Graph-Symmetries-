@@ -15,8 +15,8 @@ from src.basin.opt import BASIN, multi_restart  # noqa: E402
 import hyperopt_common as hc  # noqa: E402
 
 # Set from the CLI in __main__; module level so objective() can read them.
-# Defaults reproduce the V1 behaviour (tune against the raw score S).
-METRIC = "s"
+# The default is the adopted V2 objective S'; --metric s is the V1 variant.
+METRIC = "sprime"
 DATA_DIR = "data/training/"
 
 # get_all_files lives in hyperopt_common so all four searches enumerate the
@@ -93,7 +93,7 @@ def evaluate_graph(A, params, metric, max_iter, seed, use_gpu):
     )
 
     # multi_restart already returns S, but rescoring here keeps the objective
-    # selectable (S vs S') and applies the V1 >n/2 fixed-point rejection.
+    # selectable (S vs S') and applies the search-only >n/2 rejection.
     return hc.objective_score(A, P, metric=metric)
 
 
