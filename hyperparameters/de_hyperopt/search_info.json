@@ -1,0 +1,29 @@
+{
+  "method": "de",
+  "metric": "sprime",
+  "weighting": "graph",
+  "study_name": "de_optimization",
+  "best_value": 0.16356385602439832,
+  "best_params": {
+    "pop_size": 69,
+    "F": 1.456353216074509,
+    "CR": 0.8737627222184057
+  },
+  "resolved_params": {
+    "pop_size": 69,
+    "F": 1.456353216074509,
+    "CR": 0.8737627222184057,
+    "max_iter": 2000,
+    "patience": 400,
+    "metric": "sprime"
+  },
+  "n_trials_total": 500,
+  "n_trials_complete": 168,
+  "n_trials_pruned": 332,
+  "seed": 42,
+  "data_dir": "data/training/",
+  "pruner": "median",
+  "prune_batches": 2,
+  "graph_workers": 32,
+  "concurrent_trials": 1
+}

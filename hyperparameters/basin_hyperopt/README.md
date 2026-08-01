@@ -1,23 +1,22 @@
-# BASIN Hyperparameter Optimization Results
+# basin hyperparameter search
 
-Best trial value: 0.10524268101711713
+- Tuning objective: **sprime**
+- Best value: 0.1034625003221874
+- Trials: 500
+- Training data: `data/training/`
 
-## Best Parameters:
+## Best parameters
 
-- m_is_ratio: False
-- constrain_dstoch: True
-- learning_rate: 0.0007865161271206953
+- learning_rate: 0.0002794784446200041
 - init_method: random
-- fixed_point_penalty_weight: 5.511326681995873
-- beta: 5.250574776869306
-- use_scheduler: True
-- constrain_l2: True
+- fixed_point_penalty_weight: 0.20096627987264123
+- beta: 7.597479658503418
+- m_is_ratio: False
+- m_int: 4531
+- constrain_dstoch: True
+- gamma: 0.024025882017849397
+- constrain_l2: False
 - constrain_ortho: False
-- m_int: 2646
-- scheduler_factor: 0.8662542996929745
-- scheduler_patience: 11
-- gamma: 0.030320630676814918
-- lambda_l2: 1.3684711200435622e-05
+- use_scheduler: False
 
-
-Use these parameters in the `multi_restarts()` function in `src/basin/opt.py`
+umbriel has no GPU nodes, so use_GPU is taken from the BASIN_USE_GPU environment variable (default off).

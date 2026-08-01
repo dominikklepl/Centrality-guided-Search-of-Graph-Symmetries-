@@ -1,0 +1,23 @@
+{
+  "method": "qsa",
+  "metric": "sprime",
+  "study_name": "qsa_optimization_sprime_serial",
+  "best_value": 0.11403387118630448,
+  "best_params": {
+    "c": 1.0044014749002552,
+    "init_method": "barycenter"
+  },
+  "resolved_params": {
+    "c": 1.0044014749002552,
+    "init_method": "barycenter"
+  },
+  "n_trials_total": 500,
+  "n_trials_complete": 237,
+  "n_trials_pruned": 263,
+  "seed": 42,
+  "data_dir": "data/training/",
+  "pruner": "median",
+  "prune_batches": 2,
+  "graph_workers": 32,
+  "concurrent_trials": 1
+}

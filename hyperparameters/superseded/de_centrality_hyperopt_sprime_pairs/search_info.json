@@ -1,0 +1,35 @@
+{
+  "method": "de_centrality",
+  "metric": "sprime",
+  "weighting": "pairs",
+  "study_name": "de_centrality_optimization_sprime_pairs",
+  "best_value": 0.15805350858235062,
+  "best_params": {
+    "pop_size": 53,
+    "F": 0.1034301060148458,
+    "CR": 0.4571322561694745,
+    "centrality_weight": 0.16534137586600542,
+    "centrality_type": "degree",
+    "centrality_division_constant": 0.011597005886745997
+  },
+  "resolved_params": {
+    "pop_size": 53,
+    "F": 0.1034301060148458,
+    "CR": 0.4571322561694745,
+    "centrality_weight": 0.16534137586600542,
+    "centrality_type": "degree",
+    "centrality_division_constant": 0.011597005886745997,
+    "max_iter": 2000,
+    "patience": 400,
+    "metric": "sprime"
+  },
+  "n_trials_total": 500,
+  "n_trials_complete": 298,
+  "n_trials_pruned": 202,
+  "seed": 42,
+  "data_dir": "data/training/",
+  "pruner": "median",
+  "prune_batches": 2,
+  "graph_workers": 32,
+  "concurrent_trials": 1
+}

@@ -1,13 +1,17 @@
-# Particle Swarm Optimization Hyperparameter Optimization Results
+# pso hyperparameter search
 
-Best trial value: 0.257439442762751
+- Tuning objective: **sprime**
+- Best value: 0.19306565082847327
+- Trials: 500
+- Training data: `data/training/`
 
-## Best Parameters:
+## Best parameters
 
-- n_particles: 100
-- inertia_weight: 0.25480706134059916
-- cognitive_weight: 1.8553917973287715
-- social_weight: 2.2288344516982854
+- inertia_weight: 0.9998883138462746
+- n_particles: 59
+- inertia_decay: 0.3293275215041417
+- cognitive_weight: 2.92888779271985
+- social_weight: 1.1777189688471388
+- v_max: 0.996134135763181
 
-
-Use these parameters in the `optimize_multiple_runs()` function in `src/pso/pso.py`
+Finalised from `/home/dklepl/projects/finding-graph-symmetries/runs/optuna/pso_sprime_graph.journal`.

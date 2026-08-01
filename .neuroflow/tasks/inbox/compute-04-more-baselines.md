@@ -25,3 +25,10 @@ python run_aco_centrality.py --all
 For graph matching, a scipy `quadratic_assignment` (Faq / 2-opt) baseline is cheap.
 If some comparisons stay out of scope, justify why the chosen baselines represent the
 state of the art (the reviewer explicitly allows this).
+
+---
+
+**Split, 2026-07-31:** the Tabu Search half of R4.2 moved to `compute-10`, which builds a
+plain and a centrality-guided arm from Taillard's robust taboo search. DE, PSO and ACO stay
+here (all six arms tuned, `runs/optuna/`); the graph-matching part of R2.5 also stays here,
+answered by the measured degeneracy of scipy FAQ rather than by a new method.

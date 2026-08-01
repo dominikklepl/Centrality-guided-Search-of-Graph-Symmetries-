@@ -13,14 +13,24 @@ paper reports the fixed-point-normalised variant
 
 $$S'(A,P) = \|A - PAP^T\|_F^2 / (n(n-1) - F(F-1)), \quad F = \mathrm{tr}(P)$$
 
-**Methods actually reported** (these are the seven columns of
-`results/combined_results.csv`): Simulated Annealing (SA) and its centrality-guided
-variant SGSA, Genetic Algorithm (GA) and SGGA (`ga_cg`), Quadratic Symmetry
-Approximation (QSA), BASIN, and a random baseline.
+**Methods reported in V1** (the seven columns of `results/combined_results.csv`):
+Simulated Annealing (SA) and its centrality-guided variant SGSA, Genetic Algorithm
+(GA) and SGGA (`ga_cg`), Quadratic Symmetry Approximation (QSA), BASIN, and a random
+baseline.
 
-`src/pso/` and `src/aco/` with their `run_pso*.py` / `run_aco*.py` entry points exist
-but are **not part of the study** — no results, no manuscript mention, no tuned
-parameters. See `.neuroflow/tasks/inbox/compute-08-*.md` point 4 before using them.
+**Baselines added for the V2 revision**, answering R4.2 (more metaheuristics) and R2.5
+(graph matching / assignment relaxations). Each has a plain and a centrality-guided arm,
+the same ablation SA/SGSA and GA/SGGA already carry:
+
+| Method | Code | Entry points | Task card |
+|---|---|---|---|
+| PSO / SGPSO | `src/pso/` | `run_pso.py`, `run_pso_centrality.py` | compute-04 |
+| ACO / SGACO | `src/aco/` | `run_aco.py`, `run_aco_centrality.py` | compute-04 |
+| DE / SGDE | `src/de/` | `run_de.py`, `run_de_centrality.py` | compute-04 |
+| TS / SGTS | `src/tabu/` | `run_tabu.py`, `run_tabu_centrality.py` | compute-10 |
+
+PSO and ACO existed in V1 but were unreported and untuned; they are tuned and reported
+in V2. Which of them make the manuscript is decided once the test-set numbers land.
 
 ## Setup
 
@@ -52,19 +62,34 @@ python run_basin.py --all
 ## Hyperparameter Optimization
 
 ```bash
-# V1 objective (raw S), single process
-python scripts/hyperopt_sa_centrality.py
+# One method, the adopted V2 convention: tune against S', one vote per graph
+python scripts/hyperopt_basin.py --metric sprime --weighting graph --trials 500 \
+    --storage runs/optuna/basin_sprime_graph.journal --study-name basin_optimization
 
-# V2: tune against the reported objective S', several processes sharing a journal
-python scripts/hyperopt_basin.py --metric sprime --trials 500 \
-    --storage runs/optuna/basin_sprime.journal --study-name basin_sprime
+# On the cluster, which is where the 500-trial searches actually run
+qsub -v METHOD=basin,METRIC=sprime,TRIALS=500 pbs/hyperopt.pbs
 ```
 
-`--metric` and the shared-journal plumbing live in `scripts/hyperopt_common.py`, so
-all four searches enumerate the training graphs in the same order and reject
-`F > n/2` the same way. Best params go to
-`hyperparameters/{algorithm}_hyperopt[_sprime]/best_params.pkl` -- `_sprime` for the
-V2 retunes, the bare directory holds the V1 values byte-identically.
+`--metric`, `--weighting` and the journal plumbing live in
+`scripts/hyperopt_common.py`, so every search enumerates the training graphs in the
+same order and rejects `F > n/2` the same way. That rejection is **search-only** --
+evaluation never applies it, because fixed points can be genuine and S' already
+normalises for them.
+
+**Weighting.** `graph` is the macro-average, one vote per graph; `pairs` weights by
+`n(n-1)`, the micro-average of the reported metric. Both were run to completion for
+SA, SGSA, QSA and BASIN and compared on the test set (paired Wilcoxon over 4358
+matched graphs, 2026-07-31): `graph` wins on per-graph win rate for every method,
+`pairs` helps BASIN only at n=100 and costs it ~8% at n=20. **`graph` is adopted**
+and is the default of `pbs/hyperopt.pbs`.
+
+**Where the parameters live.** The adopted V2 configuration of each method sits in
+`hyperparameters/{algorithm}_hyperopt/best_params.pkl`, which is what every runner
+loads when `SYM_PARAMS_SUFFIX` is unset. The V1 values that produced the published
+results are archived byte-identically in
+`hyperparameters/superseded/{algorithm}_hyperopt_v1/`. A non-default metric or
+weighting writes to a suffixed directory instead and can never overwrite the adopted
+set.
 
 ## Data Generation
 
@@ -87,8 +112,10 @@ Rscript -e "rmarkdown::render('analyse.Rmd')"  # statistical analysis + figures
 
 - **`src/annealing/sa_eigenvector_two_step.py`** — SA with centrality guidance (`SymmetryAproximator` extends `Annealer`). Logarithmic cooling, biased swap moves using eigenvector/betweenness/degree/clustering similarity matrix.
 - **`src/genetic_algorithm/`** — Islands-model GA. `Individual`, `Population`, `Fitness` classes. Centrality biases mutation toward swapping nodes with similar centrality values.
-- **`src/pso/pso_centrality.py`** — PSO with extra velocity term for centrality similarity. Continuous relaxation + greedy argmax to get discrete permutation.
-- **`src/aco/aco_centrality.py`** — ACO where pheromone matrix is initialized/biased by centrality similarity.
+- **`src/pso/`** — PSO. Continuous relaxation + greedy argmax to get a discrete permutation; `pso_centrality.py` adds a velocity term pulling toward centrality-similar assignments.
+- **`src/aco/`** — ACO. `aco_centrality.py` initialises and biases the pheromone matrix by centrality similarity.
+- **`src/de/`** — Differential evolution over the same continuous relaxation as PSO; `de_centrality.py` is the guided arm. Added for R4.2.
+- **`src/tabu/`** — Robust taboo search (Taillard 1991) over SA's swap neighbourhood. `delta.py` holds the O(1) delta evaluation, `tabu.py` the plain arm, `tabu_centrality.py` the guided arm (SGTS), which restricts the candidate list to the most centrality-similar swaps. Moves are ranked on S', not the raw QAP cost, and `F <= n-2` is enforced throughout — with `B = A` the identity is a global optimum of the raw cost, which is also why off-the-shelf graph matchers are unusable here (R2.5).
 - **`src/qsa/opt.py`** — Frank-Wolfe algorithm on doubly stochastic matrix relaxation; rounds to permutation via Hungarian algorithm.
 - **`src/basin/opt.py`** — BASIN. Bilinear low-rank factorisation of the relaxed permutation (embedding dim `m`), optimised by gradient descent with fixed-point, L2-embedding (`lambda_l2`) and orthogonality (`lambda_ortho`) penalties; rounded to a permutation by taking the best of three roundings under S' -- Hungarian, greedy argmax, and Hungarian with the diagonal forbidden (see compute-09).
 - **`src/utils/experiment_utils.py`** — Shared utilities: `get_all_test_files()`, `is_already_processed()`, `save_permutation_result()`, `collect_results_for_file()`.

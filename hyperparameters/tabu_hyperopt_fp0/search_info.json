@@ -1,0 +1,27 @@
+{
+  "method": "tabu",
+  "metric": "sprime",
+  "weighting": "graph",
+  "study_name": "tabu_optimization_fp0",
+  "best_value": 0.09565001971017009,
+  "best_params": {
+    "tenure_lo_ratio": 0.34976693533782355,
+    "tenure_span": 0.29027673320186814
+  },
+  "resolved_params": {
+    "iterations": 200000,
+    "tenure_lo_ratio": 0.34976693533782355,
+    "tenure_span": 0.29027673320186814,
+    "seed": 42,
+    "patience": 20000
+  },
+  "n_trials_total": 500,
+  "n_trials_complete": 52,
+  "n_trials_pruned": 448,
+  "seed": 42,
+  "data_dir": "data/training/",
+  "pruner": "median",
+  "prune_batches": 2,
+  "graph_workers": 32,
+  "concurrent_trials": 1
+}

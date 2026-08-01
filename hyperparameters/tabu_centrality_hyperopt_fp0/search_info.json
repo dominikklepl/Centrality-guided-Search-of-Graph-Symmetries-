@@ -1,0 +1,32 @@
+{
+  "method": "tabu_centrality",
+  "metric": "sprime",
+  "weighting": "graph",
+  "study_name": "tabu_centrality_optimization_fp0",
+  "best_value": 0.09516179337231968,
+  "best_params": {
+    "tenure_lo_ratio": 0.33443849866761083,
+    "tenure_span": 0.3271606488959276,
+    "beta": 0.4255290314514367,
+    "candidate_fraction": 0.8795088366697611
+  },
+  "resolved_params": {
+    "iterations": 200000,
+    "tenure_lo_ratio": 0.33443849866761083,
+    "tenure_span": 0.3271606488959276,
+    "seed": 42,
+    "patience": 20000,
+    "beta": 0.4255290314514367,
+    "candidate_fraction": 0.8795088366697611,
+    "centrality_type": "all"
+  },
+  "n_trials_total": 500,
+  "n_trials_complete": 120,
+  "n_trials_pruned": 380,
+  "seed": 42,
+  "data_dir": "data/training/",
+  "pruner": "median",
+  "prune_batches": 2,
+  "graph_workers": 32,
+  "concurrent_trials": 1
+}

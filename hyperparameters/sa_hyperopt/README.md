@@ -1,10 +1,12 @@
-# Simulated Annealing Hyperparameter Optimization Results
+# sa hyperparameter search
 
-Best trial value: 0.14595459789444754
+- Tuning objective: **sprime**
+- Best value: 0.13423679461155197
+- Trials: 500
+- Training data: `data/training/`
 
-## Best Parameters:
+## Best parameters
 
-- temp: 1.99056923578501
+- temp: 0.0008922144285825328
 
-
-Use these parameters in the `annealing()` function in `src/annealing/sa.py`
+Run with `--metric sprime` to tune against the fixed-point-normalised score.

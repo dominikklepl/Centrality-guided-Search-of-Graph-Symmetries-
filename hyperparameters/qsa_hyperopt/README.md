@@ -1,14 +1,13 @@
-# QSA Hyperparameter Optimization Results
+# qsa hyperparameter search
 
-Best trial value: 0.11409947668594285
+- Tuning objective: **sprime**
+- Best value: 0.11403387118630448
+- Trials: 500
+- Training data: `data/training/`
 
-## Best Parameters:
+## Best parameters
 
-- c: 1.0757145009191693
+- c: 1.0044014749002552
 - init_method: barycenter
 
-
-Use these parameters in the `QSA` class in `src/qsa/opt.py`:
-- `c`: The fixed point penalty parameter
-- `init_method`: The initialization method for the doubly stochastic matrix
-- `max_iter`: Maximum number of Frank-Wolfe iterations
+Run with `--metric sprime` to tune against the fixed-point-normalised score.
