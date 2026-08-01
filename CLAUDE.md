@@ -25,12 +25,13 @@ the same ablation SA/SGSA and GA/SGGA already carry:
 | Method | Code | Entry points | Task card |
 |---|---|---|---|
 | PSO / SGPSO | `src/pso/` | `run_pso.py`, `run_pso_centrality.py` | compute-04 |
-| ACO / SGACO | `src/aco/` | `run_aco.py`, `run_aco_centrality.py` | compute-04 |
 | DE / SGDE | `src/de/` | `run_de.py`, `run_de_centrality.py` | compute-04 |
 | TS / SGTS | `src/tabu/` | `run_tabu.py`, `run_tabu_centrality.py` | compute-10 |
 
-PSO and ACO existed in V1 but were unreported and untuned; they are tuned and reported
-in V2. Which of them make the manuscript is decided once the test-set numbers land.
+PSO existed in V1 but was unreported and untuned; it is tuned and reported in V2.
+ACO also existed in V1 and is **dropped** from V2 — V1 did not report it and no
+reviewer asked for it. `src/aco/`, `run_aco.py` and `run_aco_centrality.py` stay in
+the tree but are not tuned, run or collected.
 
 ## Setup
 
@@ -113,7 +114,7 @@ Rscript -e "rmarkdown::render('analyse.Rmd')"  # statistical analysis + figures
 - **`src/annealing/sa_eigenvector_two_step.py`** — SA with centrality guidance (`SymmetryAproximator` extends `Annealer`). Logarithmic cooling, biased swap moves using eigenvector/betweenness/degree/clustering similarity matrix.
 - **`src/genetic_algorithm/`** — Islands-model GA. `Individual`, `Population`, `Fitness` classes. Centrality biases mutation toward swapping nodes with similar centrality values.
 - **`src/pso/`** — PSO. Continuous relaxation + greedy argmax to get a discrete permutation; `pso_centrality.py` adds a velocity term pulling toward centrality-similar assignments.
-- **`src/aco/`** — ACO. `aco_centrality.py` initialises and biases the pheromone matrix by centrality similarity.
+- **`src/aco/`** — ACO. Not part of the reported set in V2 (see above); left in the tree unused.
 - **`src/de/`** — Differential evolution over the same continuous relaxation as PSO; `de_centrality.py` is the guided arm. Added for R4.2.
 - **`src/tabu/`** — Robust taboo search (Taillard 1991) over SA's swap neighbourhood. `delta.py` holds the O(1) delta evaluation, `tabu.py` the plain arm, `tabu_centrality.py` the guided arm (SGTS), which restricts the candidate list to the most centrality-similar swaps. Moves are ranked on S', not the raw QAP cost, and `F <= n-2` is enforced throughout — with `B = A` the identity is a global optimum of the raw cost, which is also why off-the-shelf graph matchers are unusable here (R2.5).
 - **`src/qsa/opt.py`** — Frank-Wolfe algorithm on doubly stochastic matrix relaxation; rounds to permutation via Hungarian algorithm.

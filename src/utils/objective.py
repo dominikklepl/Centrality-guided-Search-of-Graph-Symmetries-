@@ -8,13 +8,14 @@ interpretable, because a guided variant may then differ from its unguided
 counterpart *only* in the guidance (see compute-08). Anything else -- feasible
 set, decoding, restart budget -- would be a confound.
 
-``symmetry_metrics`` and ``objective`` deliberately mirror
-``scripts/hyperopt_common.py`` term for term, so a method tuned through the
-shared Optuna plumbing is scored exactly as the annealing, GA, QSA and BASIN
-families are. ``tests/test_objective_matches_hyperopt.py`` asserts the agreement
-rather than trusting the comment; hyperopt_common is not imported directly
-because ``src/`` importing from ``scripts/`` inverts the dependency, and the
-cluster is running searches against that file right now.
+``symmetry_metrics`` mirrors ``scripts/hyperopt_common.py`` term for term, so a
+method tuned through the shared Optuna plumbing is scored on exactly the
+quantity the annealing, GA, QSA and BASIN families are scored on. ``objective``
+mirrors it in the metric and diverges in the feasible set, by design -- see its
+docstring. ``tests/test_objective_matches_hyperopt.py`` asserts both the
+agreement and the intended divergence rather than trusting the comment;
+hyperopt_common is not imported directly because ``src/`` importing from
+``scripts/`` inverts the dependency.
 """
 
 from typing import Callable, Dict, Optional, Tuple
@@ -56,16 +57,26 @@ def symmetry_metrics(A: np.ndarray, P: np.ndarray) -> Dict[str, float]:
 
 
 def objective(A: np.ndarray, P: np.ndarray, metric: str = "sprime") -> float:
-    """Value to minimise, with the hard fixed-point rejection of the V1 study.
+    """Value to minimise over the feasible set ``F <= n-2``.
 
-    Permutations mapping more than half the nodes to themselves are rejected
-    outright. S' already penalises fixed points smoothly, but the hard cutoff is
-    what the annealing and GA families use, and keeping it means every method
-    searches the same feasible set and differs only in how it ranks the
-    solutions inside it.
+    The bound excludes the identity and nothing else, which is the least it can
+    do and still leave a problem: with ``B = A`` the identity is a global
+    optimum of the objective with ``D = 0``, so an unbounded search converges to
+    it. ``n-2`` is the bound the annealing family enforces
+    (``src/annealing/sa.py``) and the one the tabu family enforces
+    (``src/tabu/tabu.py``), and matching it here is what makes the population
+    methods search the same set rather than a smaller one.
+
+    This deliberately no longer matches ``scripts/hyperopt_common.py``, which
+    rejects at ``F > n/2``. That cutoff is a *tuning* device: it drives the
+    search away from configurations that collapse toward the identity, and the
+    decision of 2026-08-01 keeps it there and only there. Applying it here would
+    make it a live constraint inside the optimiser for the population family
+    alone -- which is what it used to be, and what made PSO saturate at F = 34
+    and DE at exactly F = n/2 in the stopping sweeps.
     """
     m = symmetry_metrics(A, P)
-    if m["fixed_points"] > m["n"] / 2:
+    if m["fixed_points"] > m["n"] - 2:
         return REJECT_SCORE
     if metric == "s":
         return m["S"]
@@ -88,6 +99,29 @@ def hungarian_decode(X: np.ndarray) -> np.ndarray:
     P = np.zeros(X.shape, dtype=float)
     P[row, col] = 1.0
     return P
+
+
+def hungarian_decode_feasible(X: np.ndarray) -> np.ndarray:
+    """``hungarian_decode``, retried with the diagonal forbidden if it collapses.
+
+    A relaxation that has drifted toward the identity rounds to a permutation
+    with ``F > n-2``, which is outside the feasible set every reported method
+    searches -- and under ``B = A`` that is not a rare accident but the global
+    optimum of the unbounded objective. Forbidding the diagonal on the retry
+    gives an ``F = 0`` assignment, which is always feasible, so the caller
+    always receives a permutation it is allowed to score.
+
+    The retry is conditional rather than unconditional so that genuine fixed
+    points survive: a relaxation that legitimately wants to fix a few nodes is
+    left alone, and only one that wants to fix all but one is overruled.
+    """
+    P = hungarian_decode(X)
+    n = X.shape[0]
+    if int(round(float(np.trace(P)))) <= n - 2:
+        return P
+    Y = np.array(X, dtype=float, copy=True)
+    np.fill_diagonal(Y, float(np.min(Y)) - 1.0)
+    return hungarian_decode(Y)
 
 
 def permutation_matrix(perm: np.ndarray, n: int) -> np.ndarray:

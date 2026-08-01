@@ -1,0 +1,15 @@
+{"op_code":0,"worker_id":"12a3a03a-6ba0-4188-acec-a1327d52402d-22438684047168","study_name":"qsa_optimization_sprime","directions":[1]}
+{"op_code":0,"worker_id":"423bf02f-07f1-44ff-b12b-91b9d0196e39-22664457901888","study_name":"qsa_optimization_sprime","directions":[1]}
+{"op_code":4,"worker_id":"12a3a03a-6ba0-4188-acec-a1327d52402d-22438684047168","study_id":0,"datetime_start":"2026-07-29T11:43:39.535369"}
+{"op_code":5,"worker_id":"12a3a03a-6ba0-4188-acec-a1327d52402d-22438684047168","trial_id":0,"param_name":"c","param_value_internal":25.210422311303834,"distribution":"{\"name\": \"FloatDistribution\", \"attributes\": {\"step\": null, \"low\": 1.0, \"high\": 30.0, \"log\": false}}"}
+{"op_code":4,"worker_id":"423bf02f-07f1-44ff-b12b-91b9d0196e39-22664457901888","study_id":0,"datetime_start":"2026-07-29T11:43:39.536378"}
+{"op_code":5,"worker_id":"423bf02f-07f1-44ff-b12b-91b9d0196e39-22664457901888","trial_id":1,"param_name":"c","param_value_internal":4.33658242530359,"distribution":"{\"name\": \"FloatDistribution\", \"attributes\": {\"step\": null, \"low\": 1.0, \"high\": 30.0, \"log\": false}}"}
+{"op_code":5,"worker_id":"423bf02f-07f1-44ff-b12b-91b9d0196e39-22664457901888","trial_id":1,"param_name":"init_method","param_value_internal":0,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [\"barycenter\", \"random_permutation\", \"random_doubly_stochastic\"]}}"}
+{"op_code":5,"worker_id":"12a3a03a-6ba0-4188-acec-a1327d52402d-22438684047168","trial_id":0,"param_name":"init_method","param_value_internal":1,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [\"barycenter\", \"random_permutation\", \"random_doubly_stochastic\"]}}"}
+{"op_code":7,"worker_id":"12a3a03a-6ba0-4188-acec-a1327d52402d-22438684047168","trial_id":0,"step":5,"intermediate_value":0.11368421052631579}
+{"op_code":6,"worker_id":"12a3a03a-6ba0-4188-acec-a1327d52402d-22438684047168","trial_id":0,"state":1,"values":[0.12280701754385964],"datetime_complete":"2026-07-29T11:43:39.544218"}
+{"op_code":7,"worker_id":"423bf02f-07f1-44ff-b12b-91b9d0196e39-22664457901888","trial_id":1,"step":5,"intermediate_value":0.10736842105263159}
+{"op_code":9,"worker_id":"423bf02f-07f1-44ff-b12b-91b9d0196e39-22664457901888","trial_id":1,"system_attr":{"completed_rung_0":0.10736842105263159}}
+{"op_code":9,"worker_id":"423bf02f-07f1-44ff-b12b-91b9d0196e39-22664457901888","trial_id":1,"system_attr":{"completed_rung_1":0.10736842105263159}}
+{"op_code":6,"worker_id":"423bf02f-07f1-44ff-b12b-91b9d0196e39-22664457901888","trial_id":1,"state":1,"values":[0.12105263157894736],"datetime_complete":"2026-07-29T11:43:40.576280"}
+{"op_code":0,"worker_id":"a939d3f7-4388-4c38-aa17-b15b273707a3-23115625498432","study_name":"qsa_optimization_sprime","directions":[1]}

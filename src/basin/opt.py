@@ -406,11 +406,17 @@ class BASIN(torch.nn.Module):
     def score(self, P_hard: np.ndarray, A_orig: np.ndarray) -> Tuple[float, float]:
         """Score a hard permutation as (S, S').
 
-        S' is returned as ``inf`` for permutations with more than n/2 fixed
-        points, which is the same rejection ``hyperopt_common.objective_score``
-        applies and the same bound the GA family and the random baseline use. It
-        is what stops any selection step from returning the identity, whose S is
+        S' is returned as ``inf`` outside the feasible set ``F <= n-2``, which is
+        what stops any selection step from returning the identity, whose S is
         zero by construction and therefore globally minimal.
+
+        The bound is ``n-2`` rather than the ``n/2`` this used to apply: n-2 is
+        the bound the annealing and tabu families enforce, and the decision of
+        2026-08-01 makes it the one feasible set every reported method searches.
+        n/2 survives in ``hyperopt_common.objective_score``, where it is a
+        tuning device rather than a constraint on the answer. Since the rounding
+        pool below always contains a diagonal-forbidden candidate, whose F is 0,
+        the feasible set here is never empty.
         """
         A_P = P_hard @ A_orig @ P_hard.T
         D = float(np.linalg.norm(A_orig - A_P, ord="fro") ** 2)
@@ -418,7 +424,7 @@ class BASIN(torch.nn.Module):
 
         fixed_points = int(round(float(np.trace(P_hard))))
         denominator = self.n * (self.n - 1) - fixed_points * (fixed_points - 1)
-        if fixed_points > self.n / 2 or denominator <= 0:
+        if fixed_points > self.n - 2 or denominator <= 0:
             return s, float("inf")
         return s, D / denominator
 
@@ -448,8 +454,8 @@ class BASIN(torch.nn.Module):
         constraint, so genuine fixed points are still available when they score
         better under S'.
 
-        Ties (all candidates rejected for having more than n/2 fixed points) fall
-        back to whichever has fewest fixed points.
+        Ties (all candidates rejected for lying outside ``F <= n-2``) fall back
+        to whichever has fewest fixed points.
 
         ``rounding="wide"`` keeps those three candidates and adds seven more:
         greedy argmax with the diagonal forbidden, and both Hungarian variants
@@ -548,7 +554,7 @@ def multi_restart(
 
         _, final_loss = optimizer.score(P, optimizer.A_orig)
         # `or best_result is None` covers the case where every restart is rejected
-        # for having more than n/2 fixed points, so every S' is inf.
+        # for leaving the feasible set (F > n-2), so every S' is inf.
         if final_loss < best_final_loss or best_result is None:
             best_final_loss = final_loss
             best_result = (P, S_value)

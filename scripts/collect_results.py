@@ -122,7 +122,10 @@ def extract_graph_info(filename):
     # Extract optimization method from the directory structure
     optimization_method = None
     for part in path_parts:
-        if part in ['annealing', 'annealing_centrality', 'basin', 'aco', 'pso', 'pso_centrality', 'GA', 'ga_cg', 'random', 'qsa', 'tabu', 'tabu_centrality']:
+        # The reported set. ACO is deliberately absent: V1 did not report it and
+        # no reviewer asked for it, so it is dropped from V2 (the code stays in
+        # the tree). DE and SGDE are the R4.2 additions.
+        if part in ['annealing', 'annealing_centrality', 'basin', 'pso', 'pso_centrality', 'de', 'de_centrality', 'GA', 'ga_cg', 'random', 'qsa', 'tabu', 'tabu_centrality']:
             optimization_method = part
             break
     

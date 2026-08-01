@@ -1,0 +1,43 @@
+core factor : 1
+per file    : 1
+params      : _sprime
+calibration 0.425 from runs/budget/calibration.json
+112 cells (4 methods x 28 graphs)
+budget scale : 0.425 (calibration 0.425 x core factor 1.0)
+total budget : 224.6 core-hours over 32 workers => ~7.0 h wall
+[1/112] qsa                    BA_nNodes20_density15.p                  restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+[2/112] qsa                    BA_nNodes20_density40.p                  restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+[3/112] annealing              BA_nNodes20_density40.p                  restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+[4/112] annealing              BA_nNodes20_density15.p                  restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+[5/112] annealing              ER_nNodes20_density15.p                  restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+[6/112] qsa                    ER_nNodes20_density15.p                  restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+[7/112] annealing              ER_nNodes20_density40.p                  restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+[8/112] qsa                    ER_nNodes20_density40.p                  restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+[9/112] qsa                    BA_nNodes50_density15.p                  restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+[10/112] annealing              BA_nNodes50_density40.p                  restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+[11/112] annealing              BA_nNodes50_density15.p                  restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+[12/112] annealing              BA_nNodes100_density15.p                 restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+[13/112] qsa                    BA_nNodes50_density40.p                  restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+[14/112] qsa                    BA_nNodes100_density15.p                 restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+[15/112] annealing              BA_nNodes100_density40.p                 restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+[16/112] qsa                    BA_nNodes100_density40.p                 restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+[17/112] qsa                    ER_nNodes50_density15.p                  restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+[18/112] annealing              ER_nNodes50_density15.p                  restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+[19/112] annealing              ER_nNodes50_density40.p                  restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+[20/112] annealing              ER_nNodes100_density15.p                 restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+[21/112] qsa                    ER_nNodes100_density15.p                 restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+[22/112] qsa                    ER_nNodes50_density40.p                  restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+[23/112] qsa                    ER_nNodes100_density40.p                 restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+[24/112] annealing              ER_nNodes100_density40.p                 restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+[25/112] annealing              LRM_ER_nNodes100_density15_rew0.p        restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+[26/112] qsa                    LRM_ER_nNodes100_density15_rew0.p        restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+[27/112] annealing              LRM_ER_nNodes100_density15_rew1.p        restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+[28/112] qsa                    LRM_ER_nNodes100_density15_rew1.p        restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+[29/112] annealing              LRM_ER_nNodes100_density15_rew2.p        restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+[30/112] qsa                    LRM_ER_nNodes100_density15_rew2.p        restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+[31/112] annealing              LRM_ER_nNodes100_density15_rew3.p        restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+[32/112] qsa                    LRM_ER_nNodes100_density15_rew3.p        restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+[33/112] basin                  LRM_ER_nNodes100_density15_rew0.p        restarts=26 S'=0.0 ok
+[34/112] annealing              LRM_ER_nNodes100_density40_rew0.p        restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+[35/112] annealing_centrality   LRM_ER_nNodes100_density15_rew0.p        restarts=15 S'=0.0 ok
+[36/112] qsa                    LRM_ER_nNodes100_density40_rew0.p        restarts= S'= error: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'

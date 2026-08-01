@@ -71,37 +71,33 @@ MAX_FIXED_POINTS = int(_MAX_FP_ENV) if _MAX_FP_ENV else None
 # the 5 recorded runs per test graph that every method gets.
 RUNS = 4
 
-# Iteration budget. Fixed, never tuned, and shared by both arms.
+# Iteration budget. Tuned (decision: Dominik, 2026-08-01), and the one stated
+# exception to the "cap high enough never to bind, plus a stagnation stop"
+# protocol every other method now follows.
 #
-# Tuning it did two kinds of damage. Between the arms, the V2 searches picked
-# 19458 iterations for TS and 3315 for SGTS, so the ablation compared a six-fold
-# budget difference and called the result an effect of guidance. Between the
-# methods, it let the one new baseline buy compute that the incumbents cannot:
-# SA and SGSA share a hard-coded step count (neither search suggests `steps`),
-# QSA and BASIN have fixed `max_iter`, and pso/aco/de share SYM_POP_MAX_ITER for
-# exactly this reason -- see hyperopt_population's docstring, and compute-08,
-# where the unguided PSO ran 150x the guided arm's iterations.
+# It was pinned at 5000 until the stopping sweeps of 2026-08-01 showed why that
+# could not stand. Tabu is the only method whose answer changes qualitatively
+# with the budget: at n=100 and roughly 7758 iterations per run it stops
+# searching for a permutation and starts collapsing onto a near-identity,
+# reaching F = 98 = its own mfp = n-2 and scoring S' = 0.0203 against 0.1203 for
+# its non-collapsed solution on the same graph. The onset sits *above* 5000, so
+# a pinned 5000 hid the regime rather than avoiding it, and the search-only
+# `F > n/2` rejection -- the mechanism meant to steer the tuner clear of the
+# collapse -- never fired.
 #
-# 5000 is chosen by wall time against SA, not by iteration count. Iteration
-# counts are not comparable across method families: one SA step is one evaluated
-# move, one tabu iteration scans the whole n^2/2 swap neighbourhood, so matching
-# the counts would leave TS with ~24 iterations at n=50. Measured on umbriel over
-# the 60 training graphs, SA's tuned configuration (steps=30000, runs=4) takes a
-# median 0.99s at n=20, 1.71s at n=50 and 3.05s at n=100; tabu's per-iteration
-# cost is constant, measured at 0.20/0.18/0.22 times SA per 1000 iterations, so
-# 5000 puts TS within a few percent of SA's wall time at every size. That is the
-# budget the paper reports, and the sentence it supports is that tabu search was
-# given the reference method's wall-clock allowance rather than its step count.
-_ITER_ENV = os.environ.get("SYM_TABU_ITERATIONS", "").strip()
-FIXED_ITERATIONS = int(_ITER_ENV) if _ITER_ENV else 5000
+# Tuning the budget is what gives that rejection teeth: the range spans the
+# onset, so the tuner has to choose between a larger budget and a feasible
+# answer, and whichever it picks is a reportable property of the method. If it
+# cannot find a configuration that stays out of the collapse, that is a result.
+#
+# The V2 hazard this reintroduces is real and is handled elsewhere: the previous
+# searches picked 19458 for TS against 3315 for SGTS and the ablation read a
+# six-fold budget difference as an effect of guidance. Wall time is therefore
+# reported per arm alongside S', so a budget difference is visible rather than
+# folded into the guidance claim.
+ITERATIONS_LO = int(os.environ.get("SYM_TABU_ITER_LO", 1000))
+ITERATIONS_HI = int(os.environ.get("SYM_TABU_ITER_HI", 200000))
 
-# Stagnation stop, in iterations without an improvement of the incumbent best.
-# Stock Ro-TS has none, so the cap has to be set to whatever the slowest graph in
-# the corpus needs and every other graph pays for it. Because the incumbent is
-# monotone in the budget, a stagnation stop can only ever discard iterations that
-# had produced nothing -- which is what makes a cap large enough for the whole
-# corpus to converge affordable. Fixed and shared by both arms, exactly like the
-# cap itself, so guidance still cannot buy a larger budget.
 _PATIENCE_ENV = os.environ.get("SYM_TABU_PATIENCE", "").strip()
 PATIENCE = int(_PATIENCE_ENV) if _PATIENCE_ENV else None
 
@@ -147,9 +143,14 @@ def evaluate_graph(A, params, metric):
 
 
 def suggest(trial):
-    """The search space. The budget is not in it -- see FIXED_ITERATIONS."""
+    """The search space, budget included -- see ITERATIONS_LO/HI."""
     params = {
-        "iterations": FIXED_ITERATIONS,
+        # Log scale: the interesting variation between 1e3 and 2e5 is in orders
+        # of magnitude, and the collapse onset (~7758 iterations per run at
+        # n=100) sits in the middle of the range rather than at either end.
+        "iterations": trial.suggest_int(
+            "iterations", ITERATIONS_LO, ITERATIONS_HI, log=True
+        ),
         # Taillard's tenure is uniform on [0.9n, 1.1n]; both ends are searched
         # here as multiples of n, parameterised as a floor plus a span so the
         # range can never invert.

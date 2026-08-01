@@ -1,0 +1,296 @@
+Traceback (most recent call last):
+Traceback (most recent call last):
+Traceback (most recent call last):
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+Traceback (most recent call last):
+Traceback (most recent call last):
+Traceback (most recent call last):
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+Traceback (most recent call last):
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+/home/dklepl/projects/finding-graph-symmetries/src/annealing/sa_eigenvector_two_step.py:127: RuntimeWarning: divide by zero encountered in scalar divide
+  E
+/home/dklepl/projects/finding-graph-symmetries/src/annealing/sa_eigenvector_two_step.py:127: RuntimeWarning: invalid value encountered in scalar multiply
+  E
+/home/dklepl/projects/finding-graph-symmetries/src/annealing/sa_eigenvector_two_step.py:127: RuntimeWarning: divide by zero encountered in scalar divide
+  E
+/home/dklepl/projects/finding-graph-symmetries/src/annealing/sa_eigenvector_two_step.py:127: RuntimeWarning: invalid value encountered in scalar multiply
+  E
+/home/dklepl/projects/finding-graph-symmetries/src/annealing/sa_eigenvector_two_step.py:127: RuntimeWarning: divide by zero encountered in scalar divide
+  E
+/home/dklepl/projects/finding-graph-symmetries/src/annealing/sa_eigenvector_two_step.py:127: RuntimeWarning: invalid value encountered in scalar multiply
+  E
+/home/dklepl/projects/finding-graph-symmetries/src/annealing/sa_eigenvector_two_step.py:127: RuntimeWarning: divide by zero encountered in scalar divide
+  E
+/home/dklepl/projects/finding-graph-symmetries/src/annealing/sa_eigenvector_two_step.py:127: RuntimeWarning: invalid value encountered in scalar multiply
+  E
+/home/dklepl/projects/finding-graph-symmetries/src/annealing/sa_eigenvector_two_step.py:127: RuntimeWarning: divide by zero encountered in scalar divide
+  E
+/home/dklepl/projects/finding-graph-symmetries/src/annealing/sa_eigenvector_two_step.py:127: RuntimeWarning: invalid value encountered in scalar multiply
+  E
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/sa_hyperopt_sprime/best_params.pkl'
+Traceback (most recent call last):
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/budget_matched.py", line 126, in run_task
+    params = mr.load_params(method, suffix=params_suffix)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/dklepl/projects/finding-graph-symmetries/scripts/method_runners.py", line 37, in load_params
+    with open(path, "rb") as handle:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/dklepl/projects/finding-graph-symmetries/hyperparameters/qsa_hyperopt_sprime/best_params.pkl'
+/home/dklepl/projects/finding-graph-symmetries/src/annealing/sa_eigenvector_two_step.py:127: RuntimeWarning: divide by zero encountered in scalar divide
+  E
+/home/dklepl/projects/finding-graph-symmetries/src/annealing/sa_eigenvector_two_step.py:127: RuntimeWarning: invalid value encountered in scalar multiply
+  E

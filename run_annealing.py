@@ -34,7 +34,8 @@ with open(HYPERPARAMS_PATH, 'rb') as f:
     
 print(f"Loaded optimized hyperparameters: {BEST_PARAMS}")
 
-def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
+def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42,
+                  patience=None):
     """Process a single graph using annealing without centrality.
     
     Args:
@@ -79,6 +80,7 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
             permutation, optimizer_value = annealing(
                 A,
                 steps=steps,
+                patience=patience,
                 temp=BEST_PARAMS['temp'],
                 runs=4,
             )
@@ -186,7 +188,15 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
 def main():
     """Process all test graphs with annealing without centrality search."""
     parser = argparse.ArgumentParser(description="Run annealing without centrality search on test graphs")
-    parser.add_argument("--steps", type=int, default=30000, help="Number of annealing steps (default: 30000)")
+    # Default from the tuned pickle, so the runner cannot evaluate at a budget
+    # the search did not select under. The cap is nominal -- `patience` stops the
+    # run long before it -- and SA's cooling law depends on the step index alone,
+    # never on the total, so the schedule of every step that does run is
+    # unaffected by where the cap sits.
+    parser.add_argument("--steps", type=int, default=BEST_PARAMS.get("steps", 1000000),
+                        help=f"Cap on annealing steps (default: {BEST_PARAMS.get('steps', 1000000)}, from the tuned pickle)")
+    parser.add_argument("--patience", type=int, default=BEST_PARAMS.get("patience", 40000),
+                        help=f"Stop a run after this many steps without improvement (default: {BEST_PARAMS.get('patience', 40000)})")
     parser.add_argument("--restarts", type=int, default=5, help="Number of times to run annealing (default: 5)")
     parser.add_argument("--temp", type=float, help=f"Temperature parameter (default: {BEST_PARAMS['temp']})")
     parser.add_argument("--graph-type", type=str, help="Only process specific graph type (BA, ER, LRM_ER_rewired)")
@@ -261,7 +271,7 @@ def main():
     
     if use_parallel and len(all_tasks) > 1:
         with multiprocessing.Pool(processes=num_cpus) as pool:
-            process_args = [(file, idx, args.steps, args.restarts, 42 + idx) for file, idx in all_tasks]
+            process_args = [(file, idx, args.steps, args.restarts, 42 + idx, args.patience) for file, idx in all_tasks]
             for result in pool.starmap(process_graph, process_args):
                 if result:
                     results.append(result)
@@ -270,7 +280,7 @@ def main():
                     file_results[result['file']].append(result)
     else:
         for file, idx in all_tasks:
-            result = process_graph(file, idx, args.steps, args.restarts, 42 + idx)
+            result = process_graph(file, idx, args.steps, args.restarts, 42 + idx, args.patience)
             if result:
                 results.append(result)
                 if result['file'] not in file_results:

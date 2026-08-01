@@ -1,0 +1,1 @@
+/home/dklepl/projects/finding-graph-symmetries/data/training/BA/BA_nNodes20_density40.p

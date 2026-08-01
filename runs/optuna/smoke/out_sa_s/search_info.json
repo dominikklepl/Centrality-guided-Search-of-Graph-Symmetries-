@@ -1,0 +1,13 @@
+{
+  "method": "sa",
+  "metric": "s",
+  "study_name": "sa_optimization",
+  "best_value": 0.0982456140350877,
+  "best_params": {
+    "temp": 1.6862000824647339
+  },
+  "n_trials_total": 2,
+  "n_trials_complete": 2,
+  "seed": 42,
+  "data_dir": "data/training/"
+}

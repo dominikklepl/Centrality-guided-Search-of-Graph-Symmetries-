@@ -1,0 +1,15 @@
+{
+  "method": "sa_centrality",
+  "metric": "s",
+  "study_name": "sa_centrality_optimization",
+  "best_value": 0.06666666666666667,
+  "best_params": {
+    "temp": 1.2390402072588118,
+    "division_constant": 0.2730650747823402,
+    "probability_constant": 0.0034163617966936114
+  },
+  "n_trials_total": 2,
+  "n_trials_complete": 2,
+  "seed": 42,
+  "data_dir": "data/training/"
+}

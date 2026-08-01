@@ -1,0 +1,12 @@
+{
+  "factor": 0.42548572927320194,
+  "mean": 0.4605764015341668,
+  "n_graphs": 1092,
+  "per_size_median": {
+    "100": 0.42341225412652406,
+    "20": 0.43671530211129933,
+    "50": 0.425464992213836
+  },
+  "method_used": "annealing",
+  "note": "median of (this machine's SA Total_Time / V1's SA Total_Time); >1 means this machine is slower and SGGA budgets scale up"
+}

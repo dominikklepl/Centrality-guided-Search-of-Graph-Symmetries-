@@ -85,10 +85,16 @@ def process_graph(
         rng = np.random.default_rng(seed)
         seeds = rng.integers(0, 2**32 - 1, size=num_restarts)
 
+        # The inner restart count travels in the tuned pickle, so a method is
+        # evaluated with the same best-of-k it was selected under. 1 only for a
+        # pickle written before the key existed.
+        call_params = dict(params)
+        call_params.setdefault("n_runs", 1)
+
         perms, values, fixed_points, run_times = [], [], [], []
         for i, run_seed in enumerate(seeds):
             t0 = time.time()
-            P, value, fp = optimize(A, n_runs=1, seed=int(run_seed), **params)
+            P, value, fp = optimize(A, seed=int(run_seed), **call_params)
             dt = time.time() - t0
             perms.append(np.asarray(P).argmax(axis=1))
             values.append(float(value))

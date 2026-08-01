@@ -37,6 +37,21 @@ GRAPH_WORKERS = 1
 WEIGHTING = "graph"
 
 
+# SA's stopping protocol (adopted 2026-08-01): a cap high enough never to bind
+# plus a stagnation stop, so runtime is a reported property of the method rather
+# than a budget granted by whoever wrote the search space.
+#
+# The patience sweep found no plateau even at 320000 steps; 40000 is where the
+# per-rung gain falls below ~1%. The cap is nominal -- at patience 40000 the
+# stop fires long before 1e6 -- and the cooling law T = Tmax / log(5 + step)
+# depends on the step index alone, never on the total, so a patience stop does
+# not alter the schedule of any step that did run.
+#
+# Both arms take the same values, so guidance cannot buy budget. Persisted into
+# the pickle and read by the runner, so tuning and evaluation cannot disagree.
+STEPS = 1_000_000
+PATIENCE = 40_000
+
 def evaluate_graph(A, params, metric):
     """One graph, one configuration -- the unit of work handed to a worker.
 
@@ -47,7 +62,8 @@ def evaluate_graph(A, params, metric):
         a=A,
         b=None,
         temp=params["temp"],
-        steps=30000,
+        steps=STEPS,
+        patience=PATIENCE,
         division_constant=params["division_constant"],
         probability_constant=params["probability_constant"],
         centrality_type=params["centrality_type"],
@@ -73,6 +89,12 @@ def objective(trial):
         "probability_constant": trial.suggest_float("probability_constant", 0.001, 10.0, log=True),
         "centrality_type": "all" #trial.suggest_categorical("centrality_type", ["eigenvector", "betweenness", "degree", "clustering"]),
     }
+
+    # The budget travels with the tuned configuration, so the runner cannot
+    # evaluate at a different one than the search selected under.
+    params["steps"] = STEPS
+    params["patience"] = PATIENCE
+    trial.set_user_attr("resolved_params", params)
 
     # One stratified batch at a time, each batch evaluated across GRAPH_WORKERS
     # processes. Pruning is checked between batches, so a hopeless configuration

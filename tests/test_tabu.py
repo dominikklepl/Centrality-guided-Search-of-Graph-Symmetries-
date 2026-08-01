@@ -259,12 +259,18 @@ def test_mixture_weights_survive_the_round_trip_to_the_runner():
         rtc.weights_from({"centrality_type": "mixture"})
 
 
-def test_fixed_iteration_budget_is_pinned_not_suggested(monkeypatch):
-    """`SYM_TABU_ITERATIONS` must remove `iterations` from the search space.
+def test_iteration_budget_is_searched_on_a_log_range(monkeypatch):
+    """`iterations` is tuned, over a range that spans the collapse onset.
 
-    If it were still suggested, the two arms could settle on different budgets
-    and the guided/unguided comparison would measure budget as well as guidance
-    -- which is exactly what happened in the first V2 searches (19458 vs 3315).
+    The budget is the only lever separating tabu's stable regime from the
+    fixed-point collapse, so the search needs it (decision of 2026-08-01). The
+    range must bracket the onset (~7758 iterations per run at n=100): pinned
+    below it, as V1's 5000 was, the search-only `F > n/2` rejection never fires
+    and the collapse is simply hidden rather than avoided.
+
+    The cost is that the two arms may settle on different budgets, as the first
+    V2 searches did (19458 vs 3315); that is reported as wall time per arm
+    alongside S', not suppressed by pinning.
     """
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
     import hyperopt_tabu as ht
@@ -278,22 +284,14 @@ def test_fixed_iteration_budget_is_pinned_not_suggested(monkeypatch):
             return lo
 
         def suggest_int(self, name, lo, hi, log=False):
-            self.asked.append(name)
+            self.asked.append((name, lo, hi, log))
             return lo
 
-    monkeypatch.setattr(ht, "FIXED_ITERATIONS", 20000)
     t = Trial()
     params = ht.suggest(t)
-    assert params["iterations"] == 20000
-    assert "iterations" not in t.asked
-
-    # There is no longer a fallback that puts the budget back into the space:
-    # the tunable branch was deleted outright on 2026-08-01, so no value of
-    # FIXED_ITERATIONS -- not even None -- can reintroduce it.
-    monkeypatch.setattr(ht, "FIXED_ITERATIONS", None)
-    t = Trial()
-    assert ht.suggest(t)["iterations"] is None
-    assert "iterations" not in t.asked
+    assert ("iterations", ht.ITERATIONS_LO, ht.ITERATIONS_HI, True) in t.asked
+    assert params["iterations"] == ht.ITERATIONS_LO
+    assert ht.ITERATIONS_LO <= 7758 <= ht.ITERATIONS_HI
 
 
 def test_search_fp_ban_is_respected():
@@ -372,7 +370,6 @@ def test_patience_is_pinned_not_suggested(monkeypatch):
             self.asked.append(name)
             return lo
 
-    monkeypatch.setattr(ht, "FIXED_ITERATIONS", 20000)
     monkeypatch.setattr(ht, "PATIENCE", 5000)
     t = Trial()
     params = ht.suggest(t)

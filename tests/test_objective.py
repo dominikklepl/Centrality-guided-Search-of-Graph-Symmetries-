@@ -1,12 +1,18 @@
-"""``src.utils.objective`` must agree with the tuning harness, term for term.
+"""``src.utils.objective`` and the tuning harness: same metric, different bound.
 
 ``scripts/hyperopt_common.py`` defines the objective every tuned method in the
 study is selected against. ``src/utils/objective.py`` restates it for the
 population metaheuristics rather than importing it, because ``src/`` importing
 from ``scripts/`` would invert the dependency. That duplication is only safe if
-something checks it, which is what this module does: if either definition drifts
--- the rejection threshold, the S' denominator, the infeasible sentinel -- these
-tests fail rather than the two silently optimising different things.
+something checks it, which is what this module does.
+
+The two agree on the metric -- D, S, S' and the infeasible sentinel -- and
+deliberately disagree on the feasible set. Tuning rejects at ``F > n/2``, which
+is a search device for driving a configuration away from the identity;
+evaluation rejects only at ``F > n-2``, which excludes the identity and nothing
+else. Both halves are pinned here: a drift in the metric and a *collapse* of the
+two bounds into one are equally regressions, and the second is the easier
+mistake because it looks like tidying up.
 
 Run with:  venv/bin/python -m pytest tests/test_objective.py
 """
@@ -52,10 +58,16 @@ def test_metrics_match_hyperopt_common(n, density, seed):
 
 @pytest.mark.parametrize("n,density,seed", CASES)
 @pytest.mark.parametrize("metric", ["s", "sprime"])
-def test_objective_matches_hyperopt_common(n, density, seed, metric):
+def test_objective_matches_hyperopt_common_where_both_are_feasible(
+    n, density, seed, metric
+):
     rng = np.random.default_rng(seed)
     A = random_graph(n, density, rng)
     P = random_permutation_matrix(n, rng)
+    if int(np.trace(P)) > n / 2:
+        # A random permutation of a handful of nodes can cross the tuning bound
+        # by chance; that case is the divergence, tested separately below.
+        pytest.skip("above the tuning bound")
     assert obj.objective(A, P, metric) == pytest.approx(
         hc.objective_score(A, P, metric=metric), rel=1e-12, abs=1e-12
     )
@@ -75,28 +87,62 @@ def test_identity_is_rejected(metric):
     assert hc.objective_score(A, P, metric=metric) == hc.REJECT_SCORE
 
 
-def test_rejection_threshold_is_strict():
-    """Exactly n/2 fixed points is feasible; one more is not.
+def _perm_with_fixed_points(n, F):
+    """A permutation of n nodes fixing exactly F of them (F <= n-2)."""
+    perm = np.arange(n)
+    perm[F:] = np.roll(perm[F:], 1)
+    return perm
 
-    Pins the boundary, which is where a `>` silently becoming `>=` would hide.
+
+def test_evaluation_bound_is_n_minus_2_and_strict():
+    """``F = n-2`` is feasible at evaluation; the identity is not.
+
+    Pins the boundary, which is where a `>` silently becoming `>=` would hide,
+    and pins the *value* of the bound, which is the axis the whole comparison
+    rests on -- under `B = A` it is the bound, not the algorithm, that decides
+    what an unbounded search converges to.
     """
     n = 20
     rng = np.random.default_rng(1)
     A = random_graph(n, 0.3, rng)
 
-    perm = np.arange(n)
-    # Derange the second half: 10 fixed points, exactly n/2.
-    perm[n // 2 :] = np.roll(perm[n // 2 :], 1)
-    P = obj.permutation_matrix(perm, n)
-    assert int(np.trace(P)) == n // 2
+    P = obj.permutation_matrix(_perm_with_fixed_points(n, n - 2), n)
+    assert int(np.trace(P)) == n - 2
     assert obj.objective(A, P) < obj.REJECT_SCORE
 
-    # Free one fewer node: 11 fixed points, over the threshold.
-    perm = np.arange(n)
-    perm[[n - 2, n - 1]] = perm[[n - 1, n - 2]]
-    P = obj.permutation_matrix(perm, n)
-    assert int(np.trace(P)) == n - 2
-    assert obj.objective(A, P) == obj.REJECT_SCORE
+    assert obj.objective(A, np.eye(n)) == obj.REJECT_SCORE
+
+
+def test_tuning_bound_is_n_over_2_and_strict():
+    """``F = n/2`` is feasible during tuning; one more is not."""
+    n = 20
+    rng = np.random.default_rng(1)
+    A = random_graph(n, 0.3, rng)
+
+    P = obj.permutation_matrix(_perm_with_fixed_points(n, n // 2), n)
+    assert int(np.trace(P)) == n // 2
+    assert hc.objective_score(A, P) < hc.REJECT_SCORE
+
+    P = obj.permutation_matrix(_perm_with_fixed_points(n, n // 2 + 1), n)
+    assert int(np.trace(P)) == n // 2 + 1
+    assert hc.objective_score(A, P) == hc.REJECT_SCORE
+
+
+def test_the_two_bounds_are_deliberately_different():
+    """Between n/2 and n-2, tuning rejects and evaluation accepts.
+
+    The gap is the decision of 2026-08-01, not an oversight. If someone
+    "fixes" the divergence in either direction this fails.
+    """
+    n = 20
+    rng = np.random.default_rng(1)
+    A = random_graph(n, 0.3, rng)
+
+    for F in (n // 2 + 1, n - 2):
+        P = obj.permutation_matrix(_perm_with_fixed_points(n, F), n)
+        assert int(np.trace(P)) == F
+        assert obj.objective(A, P) < obj.REJECT_SCORE, F
+        assert hc.objective_score(A, P) == hc.REJECT_SCORE, F
 
 
 def test_hungarian_decode_is_a_permutation_and_optimal():

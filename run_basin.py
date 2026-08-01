@@ -26,7 +26,7 @@ from src.utils.experiment_utils import (  # noqa: E402
 )
 
 # Import BASIN algorithm
-from src.basin.opt import BASIN  # noqa: E402
+from src.basin.opt import BASIN, multi_restart  # noqa: E402
 from src.utils.cluster import available_cores
 
 # Load optimized hyperparameters
@@ -145,16 +145,27 @@ def process_graph(args_tuple):
                 # host: BASIN builds torch.device("cuda") from this flag.
                 # umbriel has no GPU (pbsnodes reports ngpus 0/0).
                 use_GPU=torch.cuda.is_available() and os.environ.get("BASIN_USE_GPU") != "0",
-                # 2000, not `steps`: --steps is ignored here, and the published
-                # runs used 2000 while the hyperparameter search used 1000.
-                # Kept as-is so V2 reproduces V1's evaluation budget.
-                max_iter=2000,
+                # The budget travels with the configuration rather than being
+                # pinned here. V1 pinned 2000 while its search used 1000, so the
+                # deployed configuration was selected under half the descent
+                # budget it then ran with -- and learning rate couples with
+                # iteration count, so that mismatch is a silent confound.
+                # `steps` now defaults to the tuned pickle's max_iter.
+                max_iter=steps,
                 seed=run_seed,
                 **config
             )
             
-            # Run optimization
-            permutation, _, value = optimizer.fit()
+            # Inner restarts, best-of-k on S' (multi_restart ranks on S', since S
+            # ranks a degenerate restart above a good one). The count comes from
+            # the tuned pickle, so BASIN is evaluated with the budget it was
+            # selected under, and matches the 4 the other families get.
+            permutation, value, _ = multi_restart(
+                optimizer=optimizer,
+                num_restarts=int(DEFAULT_PARAMS.get("n_runs", 1)),
+                seed=int(run_seed),
+                verbose=False,
+            )
             
             # Convert permutation matrix to vector
             perm_vector = np.argmax(permutation, axis=1)
@@ -250,7 +261,17 @@ def process_graph(args_tuple):
 def main():
     """Process all test graphs with BASIN algorithm."""
     parser = argparse.ArgumentParser(description="Run BASIN algorithm on test graphs")
-    parser.add_argument("--steps", type=int, default=30000, help="Maximum number of iterations (default: 30000)")
+    parser.add_argument(
+        "--steps",
+        type=int,
+        default=DEFAULT_PARAMS.get("max_iter", 40000),
+        help=(
+            "Maximum number of gradient iterations (default: "
+            f"{DEFAULT_PARAMS.get('max_iter', 40000)}, read from the tuned "
+            "pickle so tuning and evaluation cannot disagree). The cap is "
+            "non-binding; early_stopping_patience does the stopping."
+        ),
+    )
     parser.add_argument("--graph-type", type=str, help="Only process specific graph type (BA, ER, LRM_ER_rewired)")
     parser.add_argument("--file", type=str, help="Only process specific file (full path)")
     parser.add_argument("--index", type=int, help="Only process specific graph index")

@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 import os
 import sys
-import numpy as np
 import optuna
-from scipy.optimize import linear_sum_assignment
 
 # Define project root relative to this script's location
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -12,6 +10,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 # Import the QSA algorithm
 from src.qsa.opt import QSA  # noqa: E402
+from src.utils.objective import hungarian_decode_feasible  # noqa: E402
 
 import hyperopt_common as hc  # noqa: E402
 
@@ -28,6 +27,21 @@ get_all_files = hc.get_all_files
 # Number of trials to run
 N_TRIALS = 500
 SEED = 42
+
+# A cap high enough never to bind, so QSA stops on its own convergence test
+# rather than on a budget granted by whoever wrote the search space. Frank-Wolfe
+# is a descent method with a relative-change stopping test, so its convergence
+# axis is `tol`, not the iteration count -- which is why `tol` is tuned below and
+# this is merely a backstop. Persisted into the pickle and read by run_qsa.py, so
+# tuning and evaluation cannot disagree.
+MAX_ITER = 100_000
+
+# Independent restarts inside one evaluation, best-of-``RUNS`` on the objective.
+# 4, matching the annealing, tabu and population families: the inner restart
+# count is compute handed to a method, and QSA's used to be 1 in both tuning and
+# evaluation -- self-consistent, but a quarter of the budget SA was given.
+# Persisted into the pickle and read by run_qsa.py.
+RUNS = 4
 
 # Set in __main__ from the CLI: the stratified graph batches and the size of the
 # pool that evaluates one batch. See hyperopt_common's module docstring for why
@@ -46,24 +60,36 @@ def evaluate_graph(A, params, metric, seed):
     The seed is passed explicitly for the same reason -- it used to be read from
     the module-level SEED, which a spawned worker would not have seen.
     """
-    qsa = QSA(max_iter=params.get("max_iter", 30000), tol=1e-8, rng=seed, verbose=0)
+    # Barycenter initialisation is deterministic, so its restarts return the
+    # identical answer and only the random initialisations can use the budget.
+    # Collapsing them is not a budget advantage -- there is nothing to be best of.
+    runs = 1 if params["init_method"] == "barycenter" else params["n_runs"]
 
-    result = qsa.solve(A=A, c=params["c"], P0=params["init_method"])
+    best = float("inf")
+    for run in range(runs):
+        qsa = QSA(
+            max_iter=params["max_iter"],
+            tol=params["tol"],
+            rng=seed + run,
+            verbose=0,
+        )
 
-    # Extract the doubly stochastic matrix P
-    P_ds = result["P"]
-    n = A.shape[0]
+        result = qsa.solve(A=A, c=params["c"], P0=params["init_method"])
 
-    # Convert to a permutation matrix using the Hungarian algorithm
-    row_ind, col_ind = linear_sum_assignment(-P_ds)  # Negative for maximization
+        # Extract the doubly stochastic matrix P
+        P_ds = result["P"]
 
-    # Create permutation matrix
-    P = np.zeros((n, n))
-    P[row_ind, col_ind] = 1
+        # Round to a permutation, falling back to a diagonal-forbidden assignment
+        # if the relaxation has collapsed onto the identity -- which under B = A
+        # is the global optimum of the unbounded objective, not a rare accident.
+        P = hungarian_decode_feasible(P_ds)
 
-    # Score against the configured objective (S or S'); the >n/2 fixed-point
-    # rejection of V1 is applied inside objective_score.
-    return hc.objective_score(A, P, metric=metric)
+        # Score against the configured objective (S or S'); the >n/2 fixed-point
+        # rejection that drives tuning away from the collapse is applied inside
+        # objective_score.
+        best = min(best, hc.objective_score(A, P, metric=metric))
+
+    return best
 
 
 def objective(trial):
@@ -85,7 +111,19 @@ def objective(trial):
             "init_method",
             ["barycenter", "random_permutation", "random_doubly_stochastic"],
         ),
+        # Frank-Wolfe stops when the relative change falls below `tol`, so this
+        # is QSA's convergence axis -- the analogue of the iteration budget the
+        # tabu search tunes. Fixing it at 1e-8, as V1 did, fixes how hard QSA is
+        # allowed to try; tuning it lets the search decide, which is what every
+        # other method's budget parameter now does.
+        "tol": trial.suggest_float("tol", 1e-10, 1e-4, log=True),
+        "max_iter": MAX_ITER,
+        "n_runs": RUNS,
     }
+
+    # Everything the runner needs, budget included, so the pickle and the search
+    # cannot disagree about what was tuned.
+    trial.set_user_attr("resolved_params", params)
 
     # One stratified batch at a time, each batch evaluated across GRAPH_WORKERS
     # processes. Pruning is checked between batches, so a hopeless configuration

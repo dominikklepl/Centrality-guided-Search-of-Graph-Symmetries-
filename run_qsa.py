@@ -9,7 +9,6 @@ import argparse
 import multiprocessing
 import traceback
 from tqdm import tqdm
-from scipy.optimize import linear_sum_assignment
 
 # Add project root to path for importing from src
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -28,6 +27,7 @@ from src.utils.experiment_utils import (  # noqa: E402
 # Import QSA algorithm
 from src.qsa.opt import QSA  # noqa: E402
 from src.utils.cluster import available_cores
+from src.utils.objective import hungarian_decode_feasible, objective
 
 # Load optimized hyperparameters
 HYPERPARAMS_PATH = hyperparams_path("qsa")
@@ -73,38 +73,51 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
 
         print(f"  Initialization method: {init_method}")
 
-        for run_idx in range(num_restarts):
-            run_seed = seed + run_idx  # Different seed for each run
+        # Inner restarts, best-of-k on the score, read from the tuned pickle so
+        # QSA is evaluated with the budget it was selected under. Barycenter
+        # initialisation is deterministic, so its restarts return the identical
+        # answer and collapse to one.
+        inner_runs = 1 if init_method == "barycenter" else BEST_PARAMS.get("n_runs", 1)
 
+        for run_idx in range(num_restarts):
             method_start_time = time.time()
 
-            # Initialize the QSA solver
-            qsa = QSA(
-                max_iter=steps,  # Maximum number of Frank-Wolfe iterations
-                tol=BEST_PARAMS.get("tol", 1e-8),  # Convergence tolerance
-                rng=run_seed,  # Random seed for reproducibility
-                verbose=False,  # Don't show progress bar
-            )
+            perm_vector, symmetry_score = None, float("inf")
+            best_sprime = float("inf")
+            for inner in range(inner_runs):
+                # Different seed for each recorded run and each inner restart
+                run_seed = seed + run_idx * inner_runs + inner
 
-            # Solve the approximate symmetry problem
-            result = qsa.solve(A=A, c=c, P0=init_method)
+                # Initialize the QSA solver
+                qsa = QSA(
+                    max_iter=steps,  # Maximum number of Frank-Wolfe iterations
+                    tol=BEST_PARAMS.get("tol", 1e-8),  # Convergence tolerance
+                    rng=run_seed,  # Random seed for reproducibility
+                    verbose=False,  # Don't show progress bar
+                )
 
-            # Extract the doubly stochastic matrix P
-            P_ds = result["P"]
+                # Solve the approximate symmetry problem
+                result = qsa.solve(A=A, c=c, P0=init_method)
 
-            # Convert to a permutation matrix using the Hungarian algorithm
-            row_ind, col_ind = linear_sum_assignment(-P_ds)  # Negative for maximization
+                # Extract the doubly stochastic matrix P
+                P_ds = result["P"]
 
-            # Create permutation matrix
-            P = np.zeros((n, n))
-            P[row_ind, col_ind] = 1
+                # Round to a permutation, falling back to a diagonal-forbidden
+                # assignment if the relaxation has collapsed onto the identity --
+                # which under B = A is the global optimum of the unbounded
+                # objective, not a rare accident. Same helper the search uses, so
+                # tuning and evaluation round the same way.
+                P = hungarian_decode_feasible(P_ds)
 
-            # Convert permutation matrix to permutation vector
-            perm_vector = col_ind  # The column indices give the permutation
-
-            # Calculate symmetry score
-            PAP = P @ A @ P.T
-            symmetry_score = np.linalg.norm(A - PAP, ord="fro") ** 2 / (n * (n - 1))
+                # Calculate symmetry score. The stored value stays S, as every
+                # other runner stores it, but the best-of-k choice is made on
+                # S' -- the quantity the search selected configurations on, and
+                # the one reported.
+                PAP = P @ A @ P.T
+                score = np.linalg.norm(A - PAP, ord="fro") ** 2 / (n * (n - 1))
+                if objective(A, P, "sprime") < best_sprime:
+                    best_sprime = objective(A, P, "sprime")
+                    perm_vector, symmetry_score = np.argmax(P, axis=1), score
 
             method_time = time.time() - method_start_time
 
@@ -217,8 +230,12 @@ def main():
     parser.add_argument(
         "--steps",
         type=int,
-        default=30000,
-        help="Maximum number of iterations (default: 30000)",
+        default=BEST_PARAMS.get("max_iter", 100000),
+        help=(
+            "Maximum Frank-Wolfe iterations (default: "
+            f"{BEST_PARAMS.get('max_iter', 100000)}, from the tuned pickle so "
+            "tuning and evaluation cannot disagree)"
+        ),
     )
     parser.add_argument(
         "--restarts",

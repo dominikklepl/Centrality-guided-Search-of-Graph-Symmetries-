@@ -7,8 +7,10 @@ and independent copies of a search script drift.
 
 Two decisions are deliberate and are what keep the ablation clean:
 
-**The iteration budget is not tuned.** ``max_iter`` and ``patience`` are fixed at
-the values below, identical for every method and both arms. Letting the search
+**The iteration budget is not tuned.** ``max_iter``, ``patience`` and the inner
+restart count are fixed at the values below, identical for both arms of a family
+(patience differs *between* families, at the plateau each was measured to reach,
+which is a property of the method rather than of the ablation). Letting the search
 choose them would let one arm buy a larger budget than the other and report the
 difference as an effect of guidance -- which is precisely the failure compute-08
 found in the original runners, where the unguided PSO ran 150x the guided one's
@@ -43,8 +45,27 @@ import hyperopt_common as hc  # noqa: E402
 # Fixed for every method and both arms. Overridable only through the
 # environment, so that changing the budget is a deliberate, recorded act rather
 # than something a search can do to itself.
-MAX_ITER = int(os.environ.get("SYM_POP_MAX_ITER", 2000))
-PATIENCE = int(os.environ.get("SYM_POP_PATIENCE", 400))
+MAX_ITER = int(os.environ.get("SYM_POP_MAX_ITER", 40_000))
+
+# Patience is per family, because the stopping sweep of 2026-08-01 found the two
+# families plateau at different points: PSO is flat by 3200 (delta < 0.0004) and
+# DE from 800, so 1600 is a doubling of the observed plateau. The old shared 400
+# stopped both well inside their descent. A single environment override still
+# forces one value on every family, for the sweeps that need that.
+_PATIENCE_DEFAULTS = {"pso": 3200, "aco": 1600, "de": 1600}
+
+
+def patience_for(family: str) -> int:
+    override = os.environ.get("SYM_POP_PATIENCE")
+    return int(override) if override else _PATIENCE_DEFAULTS[family]
+
+
+# Independent restarts inside one evaluation, best-of-``RUNS`` on the reported
+# objective. 4, matching the annealing and tabu families: the inner restart count
+# is compute handed to a method, so a method given one restart where another gets
+# four is compared at a handicap. Persisted into the pickle and read by
+# src/utils/run_method.py, so tuning and evaluation cannot disagree.
+RUNS = 4
 
 # 500, matching the annealing, GA, QSA and BASIN searches. Search effort is a
 # resource like the iteration budget: a method tuned over fewer trials is
@@ -114,7 +135,7 @@ def evaluate_graph(A, params, metric, optimize, seed):
     Pure by construction: every input is an argument rather than a module
     global, so it behaves identically in-process and under any start method.
     """
-    P, _, _ = optimize(A, n_runs=1, seed=seed, **params)
+    P, _, _ = optimize(A, seed=seed, **params)
     # Rescored here rather than trusting the optimiser's own value, so the
     # objective stays selectable (S vs S') and the >n/2 rejection is applied by
     # the same code path as every other method's search.
@@ -129,7 +150,8 @@ def build_objective(family: str, optimize: Callable, guided: bool, state: Dict):
         if guided:
             params.update(guidance_space(trial))
         params["max_iter"] = MAX_ITER
-        params["patience"] = PATIENCE
+        params["patience"] = patience_for(family)
+        params["n_runs"] = RUNS
         params["metric"] = state["metric"]
 
         # The full configuration, so save_best pickles something complete even
@@ -170,7 +192,10 @@ def run(method: str, family: str, optimize: Callable, guided: bool) -> None:
     print(f"  trials    : {cfg.trials}")
     print(f"  storage   : {cfg.storage or 'in-memory'}")
     print(f"  output    : {cfg.output_dir}")
-    print(f"  budget    : max_iter={MAX_ITER} patience={PATIENCE} (fixed, not tuned)")
+    print(
+        f"  budget    : max_iter={MAX_ITER} patience={patience_for(family)} "
+        f"runs={RUNS} (fixed, not tuned)"
+    )
     print(f"  guided    : {guided}")
 
     batches = hc.load_graph_batches(dir=cfg.data_dir, n_batches=cfg.prune_batches)
@@ -201,9 +226,10 @@ def run(method: str, family: str, optimize: Callable, guided: bool) -> None:
         cfg,
         study,
         notes=(
-            f"Iteration budget fixed at max_iter={MAX_ITER}, patience={PATIENCE} "
-            "for every population method and both ablation arms; see the module "
-            "docstring of scripts/hyperopt_population.py."
+            f"Iteration budget fixed at max_iter={MAX_ITER}, "
+            f"patience={patience_for(family)}, n_runs={RUNS} for both ablation "
+            "arms of this family; see the module docstring of "
+            "scripts/hyperopt_population.py."
         ),
     )
     print("Optimization complete!")

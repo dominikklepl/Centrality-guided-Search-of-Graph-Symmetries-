@@ -61,3 +61,6 @@ run_genetic_all.sh
 archive/*.tar.zst
 archive/*.tar.gz
 scratchpad/
+
+# Pre-clean-slate archive of the V2 tuning/eval outputs (2026-08-01), local only
+archive_20260801/

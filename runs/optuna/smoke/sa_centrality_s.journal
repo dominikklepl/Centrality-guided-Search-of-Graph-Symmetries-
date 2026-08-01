@@ -1,0 +1,15 @@
+{"op_code":0,"worker_id":"e1860e8c-802b-4ec4-a6c7-92ed3da76db9-22695132677952","study_name":"sa_centrality_optimization","directions":[1]}
+{"op_code":0,"worker_id":"d288f1ec-68d1-4585-bae4-5174fb9504e2-23370133817152","study_name":"sa_centrality_optimization","directions":[1]}
+{"op_code":4,"worker_id":"e1860e8c-802b-4ec4-a6c7-92ed3da76db9-22695132677952","study_id":0,"datetime_start":"2026-07-29T11:43:01.935206"}
+{"op_code":4,"worker_id":"d288f1ec-68d1-4585-bae4-5174fb9504e2-23370133817152","study_id":0,"datetime_start":"2026-07-29T11:43:01.935662"}
+{"op_code":5,"worker_id":"d288f1ec-68d1-4585-bae4-5174fb9504e2-23370133817152","trial_id":1,"param_name":"temp","param_value_internal":1.2390402072588118,"distribution":"{\"name\": \"FloatDistribution\", \"attributes\": {\"step\": null, \"low\": 0.1, \"high\": 10.0, \"log\": false}}"}
+{"op_code":5,"worker_id":"d288f1ec-68d1-4585-bae4-5174fb9504e2-23370133817152","trial_id":1,"param_name":"division_constant","param_value_internal":0.2730650747823402,"distribution":"{\"name\": \"FloatDistribution\", \"attributes\": {\"step\": null, \"low\": 0.001, \"high\": 10.0, \"log\": true}}"}
+{"op_code":5,"worker_id":"e1860e8c-802b-4ec4-a6c7-92ed3da76db9-22695132677952","trial_id":0,"param_name":"temp","param_value_internal":8.364937271789929,"distribution":"{\"name\": \"FloatDistribution\", \"attributes\": {\"step\": null, \"low\": 0.1, \"high\": 10.0, \"log\": false}}"}
+{"op_code":5,"worker_id":"e1860e8c-802b-4ec4-a6c7-92ed3da76db9-22695132677952","trial_id":0,"param_name":"division_constant","param_value_internal":0.0026253331201428116,"distribution":"{\"name\": \"FloatDistribution\", \"attributes\": {\"step\": null, \"low\": 0.001, \"high\": 10.0, \"log\": true}}"}
+{"op_code":5,"worker_id":"e1860e8c-802b-4ec4-a6c7-92ed3da76db9-22695132677952","trial_id":0,"param_name":"probability_constant","param_value_internal":0.9518355621335006,"distribution":"{\"name\": \"FloatDistribution\", \"attributes\": {\"step\": null, \"low\": 0.001, \"high\": 10.0, \"log\": true}}"}
+{"op_code":5,"worker_id":"d288f1ec-68d1-4585-bae4-5174fb9504e2-23370133817152","trial_id":1,"param_name":"probability_constant","param_value_internal":0.0034163617966936114,"distribution":"{\"name\": \"FloatDistribution\", \"attributes\": {\"step\": null, \"low\": 0.001, \"high\": 10.0, \"log\": true}}"}
+{"op_code":7,"worker_id":"e1860e8c-802b-4ec4-a6c7-92ed3da76db9-22695132677952","trial_id":0,"step":5,"intermediate_value":200.06736842105263}
+{"op_code":7,"worker_id":"d288f1ec-68d1-4585-bae4-5174fb9504e2-23370133817152","trial_id":1,"step":5,"intermediate_value":0.06105263157894737}
+{"op_code":6,"worker_id":"e1860e8c-802b-4ec4-a6c7-92ed3da76db9-22695132677952","trial_id":0,"state":1,"values":[166.7438596491228],"datetime_complete":"2026-07-29T11:43:18.985386"}
+{"op_code":6,"worker_id":"d288f1ec-68d1-4585-bae4-5174fb9504e2-23370133817152","trial_id":1,"state":1,"values":[0.06666666666666667],"datetime_complete":"2026-07-29T11:43:19.601183"}
+{"op_code":0,"worker_id":"9cb0b865-9174-4d40-ad55-aaa8579cddb3-23096452781888","study_name":"sa_centrality_optimization","directions":[1]}

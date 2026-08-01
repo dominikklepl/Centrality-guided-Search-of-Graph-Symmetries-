@@ -27,8 +27,24 @@ get_all_files = hc.get_all_files
 # Number of trials to run
 N_TRIALS = 500
 SEED = 42
-# 2000, matching run_basin.py; see evaluate_graph.
-MAX_ITER = 2000
+# A cap high enough never to bind, so BASIN stops on its own
+# `early_stopping_patience` rather than on a budget granted by whoever wrote the
+# search space. The budget sweep of 2026-08-01 verified both halves: at 40000 the
+# cap never binds, and patience 50 is sufficient (n=20 and n=50 are flat from 25;
+# n=100 gains 2.2% going from 25 to 800, at 2.5x the time).
+#
+# It was 2000, which the sweep showed was still binding. The value must be
+# identical in tuning and evaluation -- the learning rate couples with the
+# iteration count, so a mismatch silently evaluates a configuration at a budget
+# it was not selected under. run_basin.py reads it from the pickle for that
+# reason.
+MAX_ITER = 40_000
+# Independent restarts inside one evaluation, best-of-``RUNS`` on S'. 4, matching
+# the annealing, tabu, population and QSA families: the inner restart count is
+# compute handed to a method, and BASIN's was 1 in both tuning and evaluation --
+# self-consistent, but a quarter of what SA was given. Persisted into the pickle
+# and read by run_basin.py.
+RUNS = 4
 # umbriel has no GPU nodes (pbsnodes reports ngpus 0/0), so this is opt-in via
 # the environment rather than hard-coded on.
 USE_GPU = os.environ.get("BASIN_USE_GPU", "0") == "1"
@@ -62,16 +78,18 @@ def evaluate_graph(A, params, metric, max_iter, seed, use_gpu):
         lambda_ortho=params["lambda_ortho"],
         ortho_form=params.get("ortho_form", "column"),
         init_method=params["init_method"],
-        # 2000, matching run_basin.py. The submitted search used 1000 while
-        # production ran 2000, so the tuned configuration was selected under half
-        # the descent budget it is then deployed with -- and the extra 1000
-        # iterations are exactly where the fixed-point collapse developed.
+        # MAX_ITER, the same value run_basin.py reads from the pickle. The V1
+        # search used 1000 while production ran 2000, so the tuned configuration
+        # was selected under half the descent budget it was deployed with.
         max_iter=max_iter,
         use_GPU=use_gpu,
         seed=seed,
     )
     P, _, _ = multi_restart(
-        optimizer=optimiser, num_restarts=1, seed=seed, verbose=False
+        optimizer=optimiser,
+        num_restarts=int(params.get("n_runs", 1)),
+        seed=seed,
+        verbose=False,
     )
 
     # multi_restart already returns S, but rescoring here keeps the objective
@@ -186,6 +204,10 @@ def objective(trial):
     # The complete configuration, gates already applied. save_best pickles this
     # instead of study.best_params, which would drop whatever the winning trial
     # never sampled.
+    # The budget travels with the configuration, so the runner cannot evaluate
+    # at one the search did not select under.
+    params["max_iter"] = MAX_ITER
+    params["n_runs"] = RUNS
     trial.set_user_attr("resolved_params", params)
 
     # One stratified batch at a time, each batch evaluated across GRAPH_WORKERS
