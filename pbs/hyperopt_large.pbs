@@ -1,0 +1,78 @@
+#!/bin/bash
+#PBS -N symlarge
+#PBS -q qlong
+#PBS -l select=1:ncpus=32:mem=120gb
+#PBS -l walltime=48:00:00
+#PBS -j oe
+
+# Large-graph hyperparameter search (R4.4, compute-06).
+#
+# The adopted parameters were tuned at n <= 100 against a tuned iteration count.
+# The scalability experiment runs at n = 200..2000 against a fixed wall budget,
+# which is a different regime, so each method gets a second configuration tuned
+# in that regime. See scripts/hyperopt_large.py for what is and is not searched:
+# only shape parameters, never budget knobs, because probe_scalability's ramp
+# already selects those per graph from measured wall time.
+#
+# The training corpus (data/scalability_train, seed 7) is disjoint from the
+# scalability test corpus (data/scalability, seed 42). Generate it once before
+# submitting -- the jobs share the directory and would otherwise race:
+#
+#   python scripts/probe_scalability.py --generate-only \
+#       --data-dir data/scalability_train --seed 7 --per-type 2 \
+#       --sizes 200,500,1000 --densities 0.15 \
+#       --families ER,LRM_ER_rewired --rewiring 2
+#
+# Submit one method:
+#   qsub -v METHOD=tabu pbs/hyperopt_large.pbs
+#
+# All of them (the qlong 10-chunk cap queues the excess):
+#   for m in qsa annealing annealing_centrality tabu tabu_centrality basin \
+#            pso pso_centrality de de_centrality; do
+#       qsub -v METHOD=$m pbs/hyperopt_large.pbs
+#   done
+#
+# Variables:
+#   METHOD    one method name                                     (required)
+#   TRIALS    search trials, warm start included                  (default 100)
+#   BUDGET    wall-clock seconds per (configuration, graph)       (default 300)
+#   PER_TYPE  training graphs per (family, size) cell             (default 2)
+#   SIZES     comma-separated node counts               (default 200,500,1000)
+#   LABEL     suffix for the study, journal and output directory  (default none)
+#
+# LABEL collides on the study name, the journal path and the output directory
+# all three: resubmitting with the same LABEL resumes the earlier study rather
+# than starting a new one. That is the wanted behaviour after a walltime kill
+# and the wrong one after a change to the search space -- use a new LABEL then.
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+METHOD="${METHOD:?set METHOD=<one method name>}"
+TRIALS="${TRIALS:-100}"
+BUDGET="${BUDGET:-300}"
+PER_TYPE="${PER_TYPE:-2}"
+SIZES="${SIZES:-200,500,1000}"
+LABEL="${LABEL:-}"
+SUFFIX="${LABEL:+_$LABEL}"
+
+TAG="hyperopt_large_${METHOD}${SUFFIX}"
+exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
+
+echo "method     : $METHOD"
+echo "trials     : $TRIALS"
+echo "budget     : ${BUDGET}s per (config, graph)"
+echo "sizes      : $SIZES   per cell: $PER_TYPE"
+echo "node       : $(hostname)"
+echo "started    : $(date -Is)"
+
+python scripts/hyperopt_large.py \
+    --method "$METHOD" \
+    --trials "$TRIALS" \
+    --budget "$BUDGET" \
+    --per-type "$PER_TYPE" \
+    --sizes "$SIZES" \
+    --storage "runs/optuna/large_${METHOD}${SUFFIX}.journal" \
+    --study-name "${METHOD}_optimization_large${SUFFIX}" \
+    --out-dir "hyperparameters/${METHOD}_hyperopt_large${SUFFIX}"
+
+echo "finished   : $(date -Is)"

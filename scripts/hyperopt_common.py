@@ -125,6 +125,104 @@ def symmetry_metrics(A: np.ndarray, P: np.ndarray) -> Dict[str, float]:
     }
 
 
+def graph_weight(A: np.ndarray, weighting: str = "graph") -> float:
+    """Weight one training graph carries in the aggregated objective.
+
+    ``graph``  -- every graph counts once. The V1 behaviour: the objective is
+                  the macro-average of S' over the training corpus.
+    ``pairs``  -- every *node pair* counts once, w = n(n-1). The objective
+                  becomes the micro-average of the paper's own metric: total
+                  mismatch over the corpus divided by total pairs, rather than
+                  the mean of per-graph ratios. Since S' = D / (n(n-1) - F(F-1))
+                  and F is small for any accepted solution, weighting by n(n-1)
+                  recovers that pooled quantity while keeping the weights fixed
+                  across trials, which the exact denominator would not be.
+    ``nodes``  -- w = n. Between the two.
+
+    The macro-average gives a graph of 20 nodes the same say as one of 100,
+    although it constrains 380 node pairs against 9900. Which convention is
+    right is a modelling choice, not a fact, so it is declared on the command
+    line and recorded in search_info.json rather than assumed.
+    """
+    n = int(A.shape[0])
+    if weighting == "graph":
+        return 1.0
+    if weighting == "nodes":
+        return float(n)
+    if weighting == "pairs":
+        return float(n * (n - 1))
+    raise ValueError(
+        f"unknown weighting {weighting!r}, expected 'graph', 'nodes' or 'pairs'"
+    )
+
+
+def aggregate(
+    values: Sequence[float], graphs: Sequence[np.ndarray], weighting: str = "graph"
+) -> float:
+    """The trial value: the weighted mean of per-graph objective values.
+
+    ``values`` and ``graphs`` are in the same order, which ``map_graphs``
+    guarantees, so the result does not depend on the number of workers or on
+    completion order.
+    """
+    if not len(values):
+        return float("nan")
+    w = np.array([graph_weight(A, weighting) for A in graphs], dtype=float)
+    return float(np.average(np.asarray(values, dtype=float), weights=w))
+
+
+#: Random permutations averaged to estimate a graph's chance-level S'. 200 is
+#: where the standard error of the mean drops below 0.5% of the mean for every
+#: training graph, which is an order of magnitude below the differences the
+#: search has to resolve.
+BASELINE_SAMPLES = 200
+
+#: Per-process cache of chance-level S', keyed by graph content. The worker
+#: pool is reused across trials, so each worker pays for a given graph once.
+_BASELINE_CACHE: Dict[str, float] = {}
+
+
+def graph_key(A: np.ndarray) -> str:
+    """Content hash of an adjacency matrix, stable across processes."""
+    import hashlib
+
+    return hashlib.sha1(np.ascontiguousarray(A, dtype=np.float64).tobytes()).hexdigest()
+
+
+def random_baseline_sprime(A: np.ndarray, samples: int = BASELINE_SAMPLES) -> float:
+    """Expected S' of a uniformly random permutation of this graph.
+
+    The seed is derived from the graph's own content hash, so every process
+    that asks for a given graph's baseline gets the same number without any
+    shared file or precomputation step, and the objective stays reproducible
+    from the seed of the search alone.
+
+    Random permutations have F ~ 1 in expectation, so the fixed-point
+    correction is almost inert here and S' ~ S; the point of the quantity is
+    the *scale* of a graph, which is set by its density and size.
+    """
+    key = graph_key(A)
+    cached = _BASELINE_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    n = A.shape[0]
+    rng = np.random.default_rng(int(key[:16], 16) % (2**63))
+    full = n * (n - 1)
+    total = 0.0
+    for _ in range(samples):
+        perm = rng.permutation(n)
+        # A[perm][:, perm] is PAP^T for a permutation matrix, at O(n^2) instead
+        # of the O(n^3) of two matrix products.
+        D = float(np.sum((A - A[perm][:, perm]) ** 2))
+        F = int(np.sum(perm == np.arange(n)))
+        total += D / (full - F * (F - 1))
+    value = total / samples
+
+    _BASELINE_CACHE[key] = value
+    return value
+
+
 def objective_score(A: np.ndarray, P: np.ndarray, metric: str = "s") -> float:
     """Value to minimise for one graph, with the V1 fixed-point rejection.
 
@@ -132,6 +230,16 @@ def objective_score(A: np.ndarray, P: np.ndarray, metric: str = "s") -> float:
     as in V1. S' penalises fixed points smoothly on top of that, but the hard
     cutoff is retained so the S- and S'-tuned searches see the same feasible
     set and differ only in how they rank feasible solutions.
+
+    ``sprime_rel`` divides S' by the graph's chance-level S' before the search
+    averages over graphs. The unweighted mean of raw S' is dominated twice over
+    by the small graphs: n=20 is a fifth of the training set by count *and*
+    carries the largest absolute S' (0.128 against 0.089 at n=50), so a
+    configuration that gives up 2% at n=100 to gain 12% at n=20 wins the search
+    and loses on the test set -- which is exactly what the first S'-tuned BASIN
+    search did. Normalising by chance level makes every graph contribute the
+    same range, and expresses the objective in the units the manuscript
+    actually argues in, improvement over a random permutation.
     """
     m = symmetry_metrics(A, P)
     if m["fixed_points"] > m["n"] / 2:
@@ -140,7 +248,11 @@ def objective_score(A: np.ndarray, P: np.ndarray, metric: str = "s") -> float:
         return m["S"]
     if metric == "sprime":
         return m["S_prime"]
-    raise ValueError(f"unknown metric {metric!r}, expected 's' or 'sprime'")
+    if metric == "sprime_rel":
+        return m["S_prime"] / random_baseline_sprime(A)
+    raise ValueError(
+        f"unknown metric {metric!r}, expected 's', 'sprime' or 'sprime_rel'"
+    )
 
 
 def objective_score_from_perm(
@@ -385,6 +497,7 @@ class HyperoptConfig:
     graph_workers: int
     pruner: str
     prune_batches: int
+    weighting: str
 
 
 def parse_args(method: str, default_trials: int = 500, default_seed: int = 42):
@@ -395,9 +508,18 @@ def parse_args(method: str, default_trials: int = 500, default_seed: int = 42):
     )
     p.add_argument(
         "--metric",
-        choices=["s", "sprime"],
+        choices=["s", "sprime", "sprime_rel"],
         default="s",
-        help="tuning objective: raw symmetry score S, or fixed-point-normalised S'",
+        help="tuning objective: raw symmetry score S, fixed-point-normalised "
+        "S', or S' divided by the graph's chance-level S' (size-balanced)",
+    )
+    p.add_argument(
+        "--weighting",
+        choices=["graph", "nodes", "pairs"],
+        default="graph",
+        help="how per-graph objective values are averaged into the trial "
+        "value: one vote per graph (V1), per node, or per node pair "
+        "(the micro-average of the reported metric)",
     )
     p.add_argument("--trials", type=int, default=default_trials)
     p.add_argument("--seed", type=int, default=default_seed)
@@ -457,7 +579,11 @@ def parse_args(method: str, default_trials: int = 500, default_seed: int = 42):
 
         graph_workers = available_cores()
 
-    suffix = "" if args.metric == "s" else "_sprime"
+    suffix = {"s": "", "sprime": "_sprime", "sprime_rel": "_rel"}[args.metric]
+    # A weighting other than the V1 one changes which configuration wins, so it
+    # must not overwrite an artefact produced under a different convention.
+    if args.weighting != "graph":
+        suffix += f"_{args.weighting}"
     out_dir = args.out_dir or os.path.join(
         PROJECT_ROOT, "hyperparameters", f"{method}_hyperopt{suffix}"
     )
@@ -476,6 +602,7 @@ def parse_args(method: str, default_trials: int = 500, default_seed: int = 42):
         graph_workers=graph_workers,
         pruner=args.pruner,
         prune_batches=args.prune_batches,
+        weighting=args.weighting,
     )
 
 
@@ -560,6 +687,7 @@ def save_best(cfg: HyperoptConfig, study, notes: str = "") -> str:
             {
                 "method": cfg.method,
                 "metric": cfg.metric,
+                "weighting": cfg.weighting,
                 "study_name": cfg.study_name,
                 "best_value": best.value,
                 "best_params": study.best_params,

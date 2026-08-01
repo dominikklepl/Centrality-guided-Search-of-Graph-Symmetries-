@@ -1,0 +1,60 @@
+#!/bin/bash
+#PBS -N symprobe
+#PBS -q qlong
+#PBS -l select=1:ncpus=32:mem=120gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+
+# Feasibility probe for large graphs (R4.4, compute-06).
+#
+# Answers, per method and per size, which of three things happens at n >= 200:
+# finishes, times out, or exhausts memory. See scripts/probe_scalability.py for
+# why this is measured rather than derived from the asymptotic cost.
+#
+# One process per (method, graph), each pinned to one thread, so the timings are
+# per-core costs and can be extrapolated honestly. The GA is the exception: its
+# islands() opens a pool, so the driver sizes its worker count against that.
+#
+# Submit with:
+#   qsub pbs/probe_scalability.pbs
+#   qsub -v PER_TYPE=5,SIZES=200,500 pbs/probe_scalability.pbs
+#   qsub -v METHODS=basin,TIMEOUT=900 pbs/probe_scalability.pbs
+#
+# Variables (all optional):
+#   PER_TYPE  graphs per (type, size, density) cell        (default 1)
+#   SIZES     comma-separated node counts                  (default 200,500,1000)
+#   DENSITIES comma-separated edge densities               (default 0.15,0.4)
+#   METHODS   comma-separated methods                      (default: all 15)
+#   TIMEOUT   hard wall-clock cap per task, seconds        (default 300)
+#   STEPS     step budget for the runners that take one    (default 30000)
+#   OUT       output CSV                                   (default results/scalability_probe.csv)
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+PER_TYPE="${PER_TYPE:-1}"
+SIZES="${SIZES:-200,500,1000}"
+DENSITIES="${DENSITIES:-0.15,0.4}"
+TIMEOUT="${TIMEOUT:-300}"
+STEPS="${STEPS:-30000}"
+OUT="${OUT:-results/scalability_probe.csv}"
+
+TAG="probe_scalability"
+exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
+
+echo "per-type   : $PER_TYPE"
+echo "sizes      : $SIZES"
+echo "densities  : $DENSITIES"
+echo "methods    : ${METHODS:-all}"
+echo "timeout    : ${TIMEOUT}s"
+echo "out        : $OUT"
+echo "started    : $(date -Is)"
+
+ARGS=(--per-type "$PER_TYPE" --sizes "$SIZES" --densities "$DENSITIES"
+      --timeout "$TIMEOUT" --steps "$STEPS" --out "$OUT")
+if [[ -n "${METHODS:-}" ]]; then
+    ARGS+=(--methods "$METHODS")
+fi
+
+python scripts/probe_scalability.py "${ARGS[@]}"
+
+echo "finished   : $(date -Is)"

@@ -37,6 +37,8 @@ USE_GPU = os.environ.get("BASIN_USE_GPU", "0") == "1"
 # the pool that evaluates one batch.
 BATCHES = []
 GRAPH_WORKERS = 1
+# Aggregation convention for the per-graph objective values; see hc.graph_weight.
+WEIGHTING = "graph"
 
 
 def evaluate_graph(A, params, metric, max_iter, seed, use_gpu):
@@ -191,29 +193,36 @@ def objective(trial):
     # still dies early -- but on a balanced sample of every graph family rather
     # than on whichever family happens to come first in the enumeration.
     res = []
+    # The graphs behind `res`, in the same order, so the trial value can weight
+    # them. Kept explicitly rather than re-deriving from BATCHES because a
+    # pruned trial has seen only a prefix of the batches.
+    seen = []
     for step, batch in enumerate(BATCHES, start=1):
         tasks = [(A, params, METRIC, MAX_ITER, SEED, USE_GPU) for A in batch]
         res.extend(hc.map_graphs(evaluate_graph, tasks, GRAPH_WORKERS))
+        seen.extend(batch)
 
         # No prune check after the final batch: the trial is finished, and
         # pruning it there would discard a complete observation.
         if step < len(BATCHES):
-            trial.report(float(np.mean(res)), step)
+            trial.report(hc.aggregate(res, seen, WEIGHTING), step)
             if trial.should_prune():
                 raise optuna.TrialPruned()
 
-    return float(np.mean(res))
+    return hc.aggregate(res, seen, WEIGHTING)
 
 
 # Main execution when script is run directly
 if __name__ == "__main__":
     cfg = hc.parse_args("basin", default_trials=N_TRIALS, default_seed=SEED)
     METRIC = cfg.metric
+    WEIGHTING = cfg.weighting
     DATA_DIR = cfg.data_dir
     SEED = cfg.seed
 
     print(f"==== {cfg.method} hyperparameter search ====")
     print(f"  objective : {cfg.metric}")
+    print(f"  weighting : {cfg.weighting}")
     print(f"  trials    : {cfg.trials}")
     print(f"  storage   : {cfg.storage or 'in-memory'}")
     print(f"  output    : {cfg.output_dir}")

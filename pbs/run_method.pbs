@@ -9,8 +9,10 @@
 #
 # Differs from the V1 runs in two ways, both set here rather than in the run
 # scripts so the V1 behaviour stays the default:
-#   * SYM_PARAMS_SUFFIX=_sprime  -> loads hyperparameters/{method}_hyperopt_sprime,
-#     i.e. the searches tuned against S', which is the metric the paper reports.
+#   * hyperparameters/{method}_hyperopt/ now holds the V2 searches, tuned against
+#     S' with one vote per graph; the V1 parameters that produced the published
+#     results are kept in hyperparameters/superseded/{method}_hyperopt_v1/ and can
+#     be loaded back with SUFFIX pointing at a copy of them.
 #   * SOLUTIONS_DIR=solutions_v2 -> writes beside the published solutions/ tree
 #     instead of over it, so V1 and V2 can be diffed.
 #
@@ -32,7 +34,7 @@
 #
 # Variables:
 #   RUNNER      run_*.py entry point                     (required)
-#   SUFFIX      hyperparameter set to load               (default _sprime)
+#   SUFFIX      hyperparameter set to load, "" for the adopted V2 set  (default "")
 #   OUTDIR      solutions tree to write                  (default solutions_v2)
 #   EXTRA       extra flags passed through to the runner (default empty)
 #   NUM_TASKS   shards to split the test set into        (default 1)
@@ -41,7 +43,7 @@
 source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
 
 RUNNER="${RUNNER:?set RUNNER=run_annealing.py|run_annealing_centrality.py|...}"
-SUFFIX="${SUFFIX:-_sprime}"
+SUFFIX="${SUFFIX:-}"
 OUTDIR="${OUTDIR:-solutions_v2}"
 EXTRA="${EXTRA:-}"
 NUM_TASKS="${NUM_TASKS:-1}"

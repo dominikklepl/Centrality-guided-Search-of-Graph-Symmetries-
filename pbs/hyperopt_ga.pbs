@@ -54,7 +54,7 @@ source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
 VARIANT="${SYM_GA_VARIANT:-sgga}"
 export SYM_GA_VARIANT="$VARIANT"
 METRIC="${METRIC:-sprime}"
-WEIGHTING="${WEIGHTING:-pairs}"
+WEIGHTING="${WEIGHTING:-graph}"
 TRIALS="${TRIALS:-100}"
 BATCHES="${BATCHES:-4}"
 PRUNER="${PRUNER:-median}"
@@ -68,9 +68,13 @@ if [[ "$VARIANT" == "sgga" ]]; then
     ART="ga_cg"
 fi
 
+# S' with graph weighting is the adopted V2 convention and writes to the bare
+# hyperparameters/{arm}_hyperopt/, which is what the runners load by default;
+# anything else is a variant and gets its own suffixed directory. See
+# pbs/hyperopt.pbs for the full note.
 SUFFIX=""
-if [[ "$METRIC" == "sprime" ]]; then
-    SUFFIX="_sprime"
+if [[ "$METRIC" == "s" ]]; then
+    SUFFIX="_s"
 elif [[ "$METRIC" == "sprime_rel" ]]; then
     SUFFIX="_rel"
 fi

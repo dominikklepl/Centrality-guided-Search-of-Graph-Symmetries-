@@ -34,9 +34,10 @@ the shipped configuration -- the space has to be small because a GA trial costs
 hours, so this search gets 60 trials where BASIN got 500. That configuration is
 itself enqueued as the first trial, which floors the outcome: the best trial can
 only be at least as good as what is already published. Searched knobs are the
-population size, the two operator probabilities, the generations per migration,
-the elite fraction and the tournament size, plus, for SGGA only, the two
-guided-fitness knobs:
+two operator probabilities, the elite fraction and the tournament size, plus,
+for SGGA only, the two guided-fitness knobs. The population size and the
+generations per migration are *not* searched -- they are the run's compute
+budget, and are held with the other budget knobs in ``FIXED``:
 
 ``mismatch_norm``
     ``published`` reproduces the submitted expression ``mdiff / n*(n-1)/2``,
@@ -205,9 +206,25 @@ BASELINE = {
 #: per unit of work, and letting it grow them would let the GA buy accuracy with
 #: compute no other method in the study was given. `cx_order_p` mixes the two
 #: crossover operators and is the least consequential knob the model exposes.
-#: Fixing all three is what makes a six- (GA) or nine-dimensional (SGGA) space
-#: tractable in 60 trials.
-FIXED = {"stagnation_limit": 50, "restart_period": 10, "cx_order_p": 0.3}
+#:
+#: `N` and `steps` joined them on 2026-08-01. They are budget by the same
+#: argument -- the work one run does is roughly `N * steps * islands`, so a
+#: search free to raise either buys accuracy with compute -- and the ranges they
+#: had (50-120 and 50-150) spanned a 3.6-fold difference in total work between
+#: the cheapest and most expensive configuration. Holding them makes the GA
+#: consistent with SA and SGSA, whose step count is hard-coded, with QSA and
+#: BASIN, whose `max_iter` is fixed, with pso/aco/de, which share
+#: SYM_POP_MAX_ITER across both arms, and with tabu, whose iteration count was
+#: pinned for the same reason. It also drops the space from six dimensions to
+#: four (nine to seven for SGGA), which matters more here than anywhere else:
+#: this search gets 60 trials, not 500.
+FIXED = {
+    "stagnation_limit": 50,
+    "restart_period": 10,
+    "cx_order_p": 0.3,
+    "N": 90,
+    "steps": 100,
+}
 
 
 def suggest_params(trial):
@@ -226,10 +243,8 @@ def suggest_params(trial):
     which the shipped value is a single point rather than a diagonal.
     """
     params = {
-        "N": trial.suggest_int("N", 50, 120, step=10),
         "pcx": trial.suggest_float("pcx", 0.05, 0.4),
         "pmut": trial.suggest_float("pmut", 0.05, 0.4),
-        "steps": trial.suggest_int("steps", 50, 150, step=50),
         "elite_frac": trial.suggest_float("elite_frac", 0.1, 0.5),
         "tournament_size": trial.suggest_int("tournament_size", 2, 5),
     }
@@ -264,6 +279,12 @@ def enqueue_baseline(study):
     Methods should say so.
     """
     point = dict(BASELINE)
+    # `N` and `steps` are held in FIXED rather than searched, so the objective
+    # never asks for them; enqueueing them would leave them dangling in the trial
+    # record. Their BASELINE entries stay because FIXED takes its values from
+    # them -- the baseline is still the point the space is centred on.
+    for key in ("N", "steps"):
+        point.pop(key)
     if VARIANT != "sgga":
         # The unguided arm does not sample these, and enqueueing a parameter the
         # objective never asks for would leave it dangling in the trial record.

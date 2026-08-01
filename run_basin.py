@@ -67,8 +67,8 @@ def process_graph(args_tuple):
     Args:
         args_tuple: Tuple of (graph_file, graph_idx, steps, num_restarts, seed)
     """
-    graph_file, graph_idx, steps, num_restarts, seed = args_tuple
-    
+    graph_file, graph_idx, steps, num_restarts, seed, rounding = args_tuple
+
     try:
         # Load graph
         with open(graph_file, 'rb') as f:
@@ -104,6 +104,11 @@ def process_graph(args_tuple):
             # V1 pickles predate this key and had constrain_ortho=False anyway,
             # so the default reproduces them exactly.
             "ortho_form": params.get("ortho_form", "column"),
+            # "standard" is the published behaviour; "wide" adds the sharpened
+            # roundings described in BASIN.evaluate. Since the wide pool is a
+            # superset scored by the same criterion, the two can be compared
+            # directly and the wide arm can only match or beat the standard one.
+            "rounding": rounding,
             "scheduler_factor": scheduler_factor,
             "scheduler_patience": params.get("scheduler_patience", 10) if params.get("use_scheduler", True) else 100,
             "init_method": params.get("init_method", "random"),
@@ -252,6 +257,9 @@ def main():
     parser.add_argument("--parallel", action="store_true", help="Enable parallel processing (may be unreliable with BASIN/PyTorch)")
     parser.add_argument("--all", action="store_true", help="Process all files in data/test directory")
     parser.add_argument("--restarts", type=int, default=5, help="Number of times to run the algorithm with different seeds (default: 5)")
+    parser.add_argument("--rounding", choices=["standard", "wide"], default="standard",
+                        help="Rounding candidate pool: the three published roundings, "
+                             "or those plus the sharpened variants (default: standard)")
     args = parser.parse_args()
     
     print(f"Using hyperparameters from: {HYPERPARAMS_PATH}")
@@ -330,7 +338,7 @@ def main():
         # safe. Each worker re-imports torch (~1 s), amortised over 1092 graphs.
         ctx = multiprocessing.get_context(os.environ.get("SYM_MP_START", "spawn"))
         with ctx.Pool(processes=num_cpus, initializer=_init_worker) as pool:
-            process_args = [(file, idx, args.steps, args.restarts, 42 + idx) for file, idx in all_tasks]
+            process_args = [(file, idx, args.steps, args.restarts, 42 + idx, args.rounding) for file, idx in all_tasks]
             
             # Use imap_unordered for better progress tracking with tqdm
             with tqdm(total=len(all_tasks), desc="Processing graphs", unit="graph", position=0, leave=True) as pbar:
@@ -347,7 +355,7 @@ def main():
     else:
         # Create a progress bar for sequential processing
         for file, idx in tqdm(all_tasks, desc="Processing graphs", unit="graph"):
-            result = process_graph((file, idx, args.steps, args.restarts, 42 + idx))
+            result = process_graph((file, idx, args.steps, args.restarts, 42 + idx, args.rounding))
             if result:
                 if result.get('error'):
                     print(f"\nError processing {result['file']}, graph {result['index']}: {result['exception']}")

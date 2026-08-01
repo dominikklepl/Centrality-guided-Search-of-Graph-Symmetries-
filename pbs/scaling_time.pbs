@@ -1,0 +1,92 @@
+#!/bin/bash
+#PBS -N symtime
+#PBS -q qlong
+#PBS -l select=1:ncpus=32:mem=120gb
+#PBS -l walltime=72:00:00
+#PBS -j oe
+
+# Unbudgeted time-scaling experiment (R4.4, compute-06).
+#
+# The companion to pbs/scalability.pbs, and the one that answers the scaling
+# question directly. There, every method gets the same wall budget per graph and
+# the comparison is "who wins in fifteen minutes". Here, every method runs its
+# tuned configuration to natural termination and the measurements are (a) how
+# wall time grows with n, and (b) what S' the tuned configuration reaches when
+# time is not the constraint.
+#
+# (b) is the point. Under a wall budget, a score at the random baseline is
+# ambiguous: the configuration may be wrong for this n, or it may simply have
+# been cut off. Running to termination removes the second explanation. The probe
+# already showed SA completing its full tuned configuration at n=1000 in 90s and
+# scoring 0.3622 against a chance level of 0.3664 -- not truncated, and still at
+# chance. That is the evidence that the n <= 100 parameters do not transfer, and
+# it is what justifies scripts/hyperopt_large.py rather than assuming it.
+#
+# Same corpus as pbs/scalability.pbs (data/scalability, seed 42), restricted to
+# ER at 15%. The corpus is per-cell pickles and each graph is seeded from
+# (size, density, index) alone, so restricting the family list cannot change
+# which ER graphs are drawn -- the two experiments run on identical graphs and
+# are paired per graph.
+#
+# TIMEOUT is a safety cap, not a budget. Extrapolating the probe's completed
+# cells, the slowest method (PSO) is predicted at ~6h per graph at n=2000 and
+# everything else at under two; 12h is set so that a method which blows past
+# that is recorded as "did not complete" rather than hanging the node. A method
+# that hits it has produced a scalability result, not a missing measurement.
+#
+# GA and SGGA already fail or time out at every size the probe covered. Submit
+# them anyway -- "did not complete" is the finding -- but expect no curve.
+# ACO/SGACO have no tuned parameters until 44880/44881 land; they error out
+# until then.
+#
+# Submit one method:
+#   qsub -v METHOD=annealing pbs/scaling_time.pbs
+#
+# All of them (the qlong 10-chunk cap queues the excess):
+#   for m in random qsa annealing annealing_centrality tabu tabu_centrality \
+#            basin pso pso_centrality de de_centrality ga ga_cg; do
+#       qsub -v METHOD=$m pbs/scaling_time.pbs
+#   done
+#
+# Variables:
+#   METHOD    one method name                                    (required)
+#   TIMEOUT   hard wall cap per graph, seconds              (default 43200)
+#   PER_TYPE  graphs per (family, size, density) cell            (default 10)
+#   SIZES     comma-separated node counts             (default 200,500,1000,2000)
+#   DENSITIES comma-separated edge densities                     (default 0.15)
+#   FAMILIES  comma-separated graph families                     (default ER)
+#   OUT       output CSV               (default results/scaling_time_$METHOD.csv)
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+METHOD="${METHOD:?set METHOD=<one method name>}"
+TIMEOUT="${TIMEOUT:-43200}"
+PER_TYPE="${PER_TYPE:-10}"
+SIZES="${SIZES:-200,500,1000,2000}"
+DENSITIES="${DENSITIES:-0.15}"
+FAMILIES="${FAMILIES:-ER}"
+OUT="${OUT:-results/scaling_time_${METHOD}.csv}"
+
+TAG="scaling_time_${METHOD}"
+exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
+
+echo "method     : $METHOD"
+echo "budget     : none (tuned iteration counts, run to termination)"
+echo "timeout    : ${TIMEOUT}s per graph (safety cap)"
+echo "families   : $FAMILIES"
+echo "sizes      : $SIZES   densities: $DENSITIES   per cell: $PER_TYPE"
+echo "out        : $OUT"
+echo "node       : $(hostname)"
+echo "started    : $(date -Is)"
+
+python scripts/probe_scalability.py \
+    --methods "$METHOD" \
+    --budget 0 \
+    --timeout "$TIMEOUT" \
+    --per-type "$PER_TYPE" \
+    --sizes "$SIZES" \
+    --densities "$DENSITIES" \
+    --families "$FAMILIES" \
+    --out "$OUT"
+
+echo "finished   : $(date -Is)"

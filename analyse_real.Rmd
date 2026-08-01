@@ -1,0 +1,161 @@
+---
+title: "Approximate Symmetry in Real Structural Connectomes"
+output:
+  html_document:
+    theme: default
+    toc: true
+    toc_float: true
+---
+
+Task card `compute-02` (reviewers R2.4, R3, R4.1). Companion to `analyse.Rmd`, which
+covers the synthetic BA/ER/LRM benchmark. This file covers only the real-data case
+study and reads a disjoint set of inputs (`results/real_sc_*.csv`), so the two render
+independently.
+
+```{r setup, include=FALSE}
+library(tidyverse)
+library(ggthemes)
+library(kableExtra)
+
+theme_set(theme_tufte(base_size = 16)+
+            theme(axis.line = element_line(),
+                  plot.title = element_text(hjust = 0.5),
+                  plot.background = element_rect(fill = "white", colour = "white"),
+                  strip.text = element_text(face = "bold"),
+                  axis.title = element_text(face = "bold"),
+                  axis.text = element_text(colour = "black"),
+                  legend.position = "top",
+                  legend.title = element_text(face = "bold"),
+                  panel.spacing = unit(1, "lines")))
+
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+```
+
+
+
+
+# Data
+
+88 healthy-control AAL90
+structural connectomes, binarised at 5/15/40% density by
+`scripts/prepare_real_graphs.py` and scored by `scripts/hemispheric_alignment.py`.
+
+`hemispheric_LR` is not a method: it is the known left-right homotopic mapping,
+included as a reference point. Real connectomes have no known full automorphism,
+so a solution that beats `hemispheric_LR` on S' while disagreeing with it is not
+an error -- it is a non-hemispheric approximate symmetry.
+
+```{r real-sc-load}
+real_runs <- read_csv("results/real_sc_runs.csv", show_col_types = FALSE)
+real_summary <- read_csv("results/real_sc_summary.csv", show_col_types = FALSE)
+real_nodes <- read_csv("results/real_sc_node_agreement.csv", show_col_types = FALSE)
+
+method_labels <- c(
+  annealing = "SA", annealing_centrality = "SGSA",
+  GA = "GA", ga_cg = "SGGA", qsa = "QSA", basin = "BASIN",
+  random = "Random", hemispheric_LR = "Hemispheric (pi_LR)"
+)
+
+relabel <- function(df) {
+  df %>%
+    mutate(method = recode(method, !!!method_labels),
+           density = factor(paste0(density, "%"),
+                            levels = c("5%", "15%", "40%")))
+}
+
+real_runs <- relabel(real_runs)
+real_summary <- relabel(real_summary)
+real_nodes <- relabel(real_nodes)
+```
+
+## S' by method and density
+
+Each subject contributes its S'-best restart, so the panel shows the solution a
+user of the method would actually keep.
+
+```{r real-sc-sprime, fig.width=10, fig.height=5}
+best_per_subject <- real_runs %>%
+  group_by(method, density, subject_index) %>%
+  slice_min(S_prime, n = 1, with_ties = FALSE) %>%
+  ungroup()
+
+p_sprime <- ggplot(best_per_subject, aes(x = reorder(method, S_prime), y = S_prime)) +
+  geom_boxplot(outlier.size = 0.6) +
+  facet_wrap(~density, scales = "free_y") +
+  coord_flip() +
+  labs(x = NULL, y = "S'", title = "Approximate symmetry of real connectomes")
+
+p_sprime
+ggsave("figures/real_sc_sprime.png", p_sprime, width = 10, height = 5, dpi = 300)
+```
+
+## Distance from the hemispheric mapping
+
+`homologue_rate` is exact agreement with pi_LR; `cross_hemisphere_rate` is the
+weaker property of crossing the midline at all. `Cayley distance` is the metric
+answer -- minimum transpositions taking the solution to pi_LR, over n-1 -- and is
+the one to quote for "how different", because exact agreement collapses to zero
+for permutations that are in fact one swap away. The `Random` rows are the
+empirical null for all of them (normalised Cayley distance ~0.96).
+
+```{r real-sc-alignment, fig.width=10, fig.height=5}
+alignment_long <- best_per_subject %>%
+  select(method, density, subject_index, homologue_rate, cross_hemisphere_rate,
+         involution_rate, cayley_distance_norm) %>%
+  pivot_longer(c(ends_with("_rate"), cayley_distance_norm),
+               names_to = "metric", values_to = "value") %>%
+  mutate(metric = recode(metric,
+                         homologue_rate = "Homologue",
+                         cross_hemisphere_rate = "Crosses midline",
+                         involution_rate = "Involution",
+                         cayley_distance_norm = "Cayley distance to pi_LR"))
+
+p_align <- ggplot(alignment_long, aes(x = method, y = value, fill = density)) +
+  geom_boxplot(outlier.size = 0.4) +
+  facet_wrap(~metric) +
+  coord_flip() +
+  labs(x = NULL, y = "Fraction of regions", fill = "Density",
+       title = "Agreement with the left-right homotopic mapping")
+
+p_align
+ggsave("figures/real_sc_alignment.png", p_align, width = 10, height = 5, dpi = 300)
+```
+
+## Which regions are matched homotopically
+
+Per-node rate at which the S'-best solution sends a region to its contralateral
+homologue, over the 88 subjects. Labels are the standard AAL90 ordering; the
+left-right pairing is verified from the data, the names are not (see
+`src/data/aal90_labels.py`).
+
+```{r real-sc-nodes, fig.width=9, fig.height=12}
+p_nodes <- real_nodes %>%
+  filter(method != "Hemispheric (pi_LR)") %>%
+  mutate(region = str_remove(label, "_[LR]$")) %>%
+  group_by(method, density, region) %>%
+  summarise(homologue_rate = mean(homologue_rate), .groups = "drop") %>%
+  ggplot(aes(x = density, y = fct_rev(region), fill = homologue_rate)) +
+  geom_tile() +
+  facet_wrap(~method, nrow = 1) +
+  scale_fill_viridis_c(limits = c(0, 1)) +
+  labs(x = "Density", y = NULL, fill = "Homologue rate",
+       title = "Regions recovered as homotopic pairs")
+
+p_nodes
+ggsave("figures/real_sc_node_agreement.png", p_nodes, width = 9, height = 12, dpi = 300)
+```
+
+## Summary table
+
+```{r real-sc-table}
+real_summary %>%
+  select(method, density, n_subjects,
+         S_prime_median, S_prime_q25, S_prime_q75,
+         homologue_rate_median, cross_hemisphere_rate_median,
+         cayley_distance_median, cayley_distance_norm_median,
+         fixed_points_median, S_prime_gap_median,
+         p_vs_random_S_prime, p_vs_LR_S_prime) %>%
+  arrange(density, S_prime_median) %>%
+  kable(digits = 4) %>%
+  kable_styling(full_width = FALSE)
+```

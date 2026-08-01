@@ -46,7 +46,11 @@ import hyperopt_common as hc  # noqa: E402
 MAX_ITER = int(os.environ.get("SYM_POP_MAX_ITER", 2000))
 PATIENCE = int(os.environ.get("SYM_POP_PATIENCE", 400))
 
-N_TRIALS = 300
+# 500, matching the annealing, GA, QSA and BASIN searches. Search effort is a
+# resource like the iteration budget: a method tuned over fewer trials is
+# compared at a handicap, and the comparison then measures how long each search
+# ran rather than how good each method is.
+N_TRIALS = 500
 SEED = 42
 
 
@@ -133,20 +137,25 @@ def build_objective(family: str, optimize: Callable, guided: bool, state: Dict):
         trial.set_user_attr("resolved_params", params)
 
         res = []
+        # The graphs behind `res`, in the same order, so the trial value can
+        # weight them. Kept explicitly rather than re-derived from the batches
+        # because a pruned trial has seen only a prefix of them.
+        seen = []
         for step, batch in enumerate(state["batches"], start=1):
             tasks = [
                 (A, params, state["metric"], optimize, state["seed"]) for A in batch
             ]
             res.extend(hc.map_graphs(evaluate_graph, tasks, state["workers"]))
+            seen.extend(batch)
 
             # No prune check after the final batch: the trial is complete, and
             # pruning it there would discard a full observation.
             if step < len(state["batches"]):
-                trial.report(float(np.mean(res)), step)
+                trial.report(hc.aggregate(res, seen, state["weighting"]), step)
                 if trial.should_prune():
                     raise optuna.TrialPruned()
 
-        return float(np.mean(res))
+        return hc.aggregate(res, seen, state["weighting"])
 
     return objective
 
@@ -157,6 +166,7 @@ def run(method: str, family: str, optimize: Callable, guided: bool) -> None:
 
     print(f"==== {cfg.method} hyperparameter search ====")
     print(f"  objective : {cfg.metric}")
+    print(f"  weighting : {cfg.weighting}")
     print(f"  trials    : {cfg.trials}")
     print(f"  storage   : {cfg.storage or 'in-memory'}")
     print(f"  output    : {cfg.output_dir}")
@@ -173,6 +183,7 @@ def run(method: str, family: str, optimize: Callable, guided: bool) -> None:
 
     state = {
         "metric": cfg.metric,
+        "weighting": cfg.weighting,
         "seed": cfg.seed,
         "batches": batches,
         "workers": cfg.graph_workers,

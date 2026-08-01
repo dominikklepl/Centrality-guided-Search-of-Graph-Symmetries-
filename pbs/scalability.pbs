@@ -1,0 +1,81 @@
+#!/bin/bash
+#PBS -N symscal
+#PBS -q qlong
+#PBS -l select=1:ncpus=32:mem=120gb
+#PBS -l walltime=72:00:00
+#PBS -j oe
+
+# Scalability experiment for large graphs (R4.4, compute-06).
+#
+# One method per job, spending a fixed wall-clock budget per graph. This is the
+# successor to pbs/probe_scalability.pbs, which ran every method in one job
+# against fixed iteration counts; the probe's finding was that fixed iteration
+# counts drive SA, SGSA and BASIN to the random baseline by n=1000, because the
+# same iteration count buys 25x less effort per node at n=1000 than at n=200.
+# Under a wall budget every method gets the same fifteen minutes per graph and
+# the comparison means something.
+#
+# One job per method, rather than one job for all of them, for two reasons: a
+# method that dies takes only its own results with it, and each method gets the
+# whole 32-core node to itself so its timings are not perturbed by whatever
+# else happened to be scheduled beside it.
+#
+# The corpus deliberately drops BA and the 0.4 density: the probe showed the
+# density axis reproduces the same ordering at twice the cost, and BA at large n
+# behaves like ER for these methods. ER at 15% and LRM at rewiring 2% keep one
+# hard family and one with a planted near-symmetry.
+#
+# Submit one method:
+#   qsub -v METHOD=basin pbs/scalability.pbs
+#
+# Submit all of them (the qlong 10-chunk cap queues the excess, which starts
+# automatically as slots free):
+#   for m in random qsa annealing annealing_centrality tabu tabu_centrality \
+#            basin pso pso_centrality de de_centrality aco aco_centrality \
+#            ga ga_cg; do
+#       qsub -v METHOD=$m pbs/scalability.pbs
+#   done
+#
+# Variables:
+#   METHOD    one method name                                    (required)
+#   BUDGET    wall-clock seconds per graph                       (default 900)
+#   PER_TYPE  graphs per (family, size, density) cell            (default 10)
+#   SIZES     comma-separated node counts             (default 200,500,1000,2000)
+#   DENSITIES comma-separated edge densities                     (default 0.15)
+#   FAMILIES  comma-separated graph families        (default ER,LRM_ER_rewired)
+#   REWIRING  LRM rewiring level, percent of n                   (default 2)
+#   OUT       output CSV                    (default results/scalability_$METHOD.csv)
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+METHOD="${METHOD:?set METHOD=<one method name>}"
+BUDGET="${BUDGET:-900}"
+PER_TYPE="${PER_TYPE:-10}"
+SIZES="${SIZES:-200,500,1000,2000}"
+DENSITIES="${DENSITIES:-0.15}"
+FAMILIES="${FAMILIES:-ER,LRM_ER_rewired}"
+REWIRING="${REWIRING:-2}"
+OUT="${OUT:-results/scalability_${METHOD}.csv}"
+
+TAG="scalability_${METHOD}"
+exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
+
+echo "method     : $METHOD"
+echo "budget     : ${BUDGET}s per graph"
+echo "families   : $FAMILIES   rewiring: ${REWIRING}%"
+echo "sizes      : $SIZES   densities: $DENSITIES   per cell: $PER_TYPE"
+echo "out        : $OUT"
+echo "node       : $(hostname)"
+echo "started    : $(date -Is)"
+
+python scripts/probe_scalability.py \
+    --methods "$METHOD" \
+    --budget "$BUDGET" \
+    --per-type "$PER_TYPE" \
+    --sizes "$SIZES" \
+    --densities "$DENSITIES" \
+    --families "$FAMILIES" \
+    --rewiring "$REWIRING" \
+    --out "$OUT"
+
+echo "finished   : $(date -Is)"

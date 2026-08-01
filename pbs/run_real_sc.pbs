@@ -1,0 +1,112 @@
+#!/bin/bash
+#PBS -N symreal
+#PBS -q qlong
+#PBS -l select=1:ncpus=32:mem=120gb
+#PBS -l walltime=72:00:00
+#PBS -j oe
+
+# Run one method over the real structural connectomes, for the V2 revision
+# (task card compute-02, reviewers R2.4 / R3 / R4.1).
+#
+# Identical to pbs/run_method.pbs except for where the graphs come from and
+# where the solutions go:
+#   * SYM_TEST_DIR=data/real/graphs -> the AAL90 connectomes prepared by
+#     scripts/prepare_real_graphs.py, instead of the synthetic data/test tree.
+#   * SOLUTIONS_DIR=solutions_real  -> a separate tree, so neither solutions/
+#     (V1, published) nor solutions_v2/ (the synthetic V2 rerun) is touched.
+#   * --graph-type SC              -> belt and braces; the real tree holds only
+#     SC anyway, but an explicit type means a stray pickle cannot be swept in.
+#
+# The runners skip graphs that already have results in $SOLUTIONS_DIR, so a
+# resubmission after a walltime kill resumes rather than restarts.
+#
+# Submit the cheap methods as one job each:
+#   qsub -v RUNNER=run_annealing.py            pbs/run_real_sc.pbs
+#   qsub -v RUNNER=run_annealing_centrality.py pbs/run_real_sc.pbs
+#   qsub -v RUNNER=run_qsa.py                  pbs/run_real_sc.pbs
+#   qsub -v RUNNER=run_basin.py                pbs/run_real_sc.pbs
+#   qsub -v RUNNER=run_random.py               pbs/run_real_sc.pbs
+#
+# GA and SGGA are sharded over graphs; the shards are disjoint and each writes
+# only its own graphs' files, so they run concurrently against one OUTDIR:
+#   for i in $(seq 0 7); do
+#       qsub -v RUNNER=run_genetic_centrality.py,NUM_TASKS=8,TASK_INDEX=$i,EXTRA="--restarts 5 --parallel" \
+#            pbs/run_real_sc.pbs
+#   done
+#
+# DENSITY restricts a job to one density pickle, which is how the 5% -> 15% ->
+# 40% ordering is enforced when the allocation is tight (40% is the slowest):
+#   qsub -v RUNNER=run_genetic_centrality.py,DENSITY=5 pbs/run_real_sc.pbs
+#
+# Variables:
+#   RUNNER      run_*.py entry point                     (required)
+#   SUFFIX      hyperparameter set to load, "" for the adopted V2 set  (default "")
+#   OUTDIR      solutions tree to write                  (default solutions_real)
+#   TESTDIR     graph tree to enumerate                  (default data/real/graphs)
+#   DENSITY     restrict to one density, e.g. 5 or OMSTk7 (default all)
+#   RESTARTS    restarts per graph                       (default 5)
+#   EXTRA       extra flags passed through to the runner (default empty)
+#   NUM_TASKS   shards to split the graph set into       (default 1)
+#   TASK_INDEX  which shard this job runs, 0-based       (default 0)
+#
+# DENSITY also accepts the OMST tokens, since they are just filename suffixes:
+# OMST (the cost-efficiency-selected k) and OMSTk1/k2/k4/k7/k15.
+#
+# The 20-restart sweep writes to its own tree, because is_already_processed()
+# keys on the output filename and would otherwise skip every graph that already
+# has a 5-restart result:
+#   qsub -v RUNNER=run_basin.py,OUTDIR=solutions_real_r20,RESTARTS=20,DENSITY=15 \
+#        pbs/run_real_sc.pbs
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+RUNNER="${RUNNER:?set RUNNER=run_annealing.py|run_genetic_centrality.py|...}"
+SUFFIX="${SUFFIX:-}"
+OUTDIR="${OUTDIR:-solutions_real}"
+TESTDIR="${TESTDIR:-data/real/graphs}"
+DENSITY="${DENSITY:-}"
+RESTARTS="${RESTARTS:-5}"
+EXTRA="${EXTRA:-}"
+NUM_TASKS="${NUM_TASKS:-1}"
+TASK_INDEX="${TASK_INDEX:-0}"
+
+TAG="real_$(basename "$RUNNER" .py)${SUFFIX}_r${RESTARTS}"
+if [[ -n "$DENSITY" ]]; then
+    TAG="${TAG}_d${DENSITY}"
+fi
+if [[ "$NUM_TASKS" -gt 1 ]]; then
+    TAG="${TAG}_${TASK_INDEX}of${NUM_TASKS}"
+fi
+exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
+
+export SYM_PARAMS_SUFFIX="$SUFFIX"
+export SOLUTIONS_DIR="$OUTDIR"
+export SYM_TEST_DIR="$TESTDIR"
+
+echo "runner     : $RUNNER"
+echo "graphs     : $TESTDIR (type SC${DENSITY:+, density $DENSITY only})"
+echo "params     : hyperparameters/*_hyperopt${SUFFIX}"
+echo "solutions  : $OUTDIR"
+echo "cores      : $CORES"
+echo "restarts   : $RESTARTS"
+echo "shard      : $TASK_INDEX / $NUM_TASKS"
+echo "extra      : ${EXTRA:-none}"
+echo "started    : $(date -Is)"
+
+# --graph-type selects the directory; --file narrows to one density pickle
+# within it. Only the GA runners accept --num-tasks, so the shard flags are
+# added only when sharding was actually asked for.
+SELECT_ARGS=(--graph-type SC)
+if [[ -n "$DENSITY" ]]; then
+    SELECT_ARGS+=(--file "$TESTDIR/SC/SC_nNodes90_density${DENSITY}.p")
+fi
+
+SHARD_ARGS=()
+if [[ "$NUM_TASKS" -gt 1 ]]; then
+    SHARD_ARGS=(--num-tasks "$NUM_TASKS" --task-index "$TASK_INDEX")
+fi
+
+# shellcheck disable=SC2086  # EXTRA is a deliberate word list
+python "$RUNNER" --all "${SELECT_ARGS[@]}" "${SHARD_ARGS[@]}" --restarts "$RESTARTS" $EXTRA
+
+echo "finished   : $(date -Is)"

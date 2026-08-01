@@ -1,0 +1,36 @@
+#!/bin/bash
+#PBS -N symconv
+#PBS -q qprodu
+#PBS -l select=1:ncpus=32:mem=120gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+
+# One convergence sweep. The generic sibling of pbs/basin_converge.pbs, which
+# stays as it is because BASIN's sweep script takes no method argument.
+#
+# Under the protocol adopted on 2026-08-01 every method stops on its own
+# stagnation rule under a cap set high enough never to bind, so each method needs
+# its own answer to two questions: is the cap really non-binding, and is the
+# patience large enough that the stop is convergence rather than truncation.
+# These sweeps answer both, on training data only, and are independent of each
+# other -- run as many at once as there are free chunks.
+#
+#   qsub -v SCRIPT=tabu_convergence.py pbs/converge.pbs
+#   qsub -v SCRIPT=stopping_sweep.py,ARGS="pso patience" pbs/converge.pbs
+#   qsub -v SCRIPT=stopping_sweep.py,ARGS="de budget" pbs/converge.pbs
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+SCRIPT="${SCRIPT:?set SCRIPT=<script under scripts/>}"
+ARGS="${ARGS:-}"
+
+TAG="conv_$(echo "${SCRIPT%.py} $ARGS" | tr ' /' '__')"
+exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
+
+echo "script     : $SCRIPT $ARGS"
+echo "node       : $(hostname)"
+echo "started    : $(date -Is)"
+
+python "scripts/$SCRIPT" $ARGS
+
+echo "finished   : $(date -Is)"

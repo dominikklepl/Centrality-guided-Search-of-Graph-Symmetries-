@@ -1,0 +1,15 @@
+#!/bin/bash
+#PBS -N sympilot
+#PBS -q qlong
+#PBS -l walltime=12:00:00
+#PBS -l select=1:ncpus=32:mem=120gb
+
+WORKDIR=~/projects/finding-graph-symmetries
+cd $WORKDIR
+source .venv/bin/activate
+mkdir -p logs
+exec > logs/pilot_basin_ts.out 2> logs/pilot_basin_ts.err
+
+echo "Node: $(hostname) | Start: $(date)"
+python scripts/pilot_basin_ts.py --out results/pilot_basin_ts.csv
+echo "Done: $(date)"

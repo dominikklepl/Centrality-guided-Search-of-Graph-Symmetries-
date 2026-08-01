@@ -1,0 +1,45 @@
+#!/bin/bash
+#PBS -N symbconv
+#PBS -q qprodu
+#PBS -l select=1:ncpus=32:mem=120gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+
+# Is BASIN's 2000-iteration budget where the descent flattens, or just where
+# someone stopped?
+#
+# Every other method's budget now has a justification: SA and SGSA run the
+# shipped step count, tabu is pinned at 5000 iterations by measured wall-time
+# parity with SA, and pso/aco/de share SYM_POP_MAX_ITER across both arms.
+# BASIN's 2000 is the one that is only asserted -- and compute-09 recorded that
+# the search ran at 1000 while production ran at 2000, so the configuration was
+# selected under half the budget it is deployed with, with the fixed-point
+# collapse developing in exactly that interval.
+#
+# scripts/basin_convergence.py runs the adopted configuration over the training
+# graphs at 500..16000 iterations and reports median S' and mean F at each. Both
+# columns matter: the question is whether more descent buys a better S', and
+# whether F runs away while it does.
+#
+# qprodu rather than qlong: this is a short diagnostic and qlong is at its
+# 10-chunk cap with the scaling and tuning waves.
+#
+#   qsub pbs/basin_converge.pbs
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+# SWEEP=budget  vary max_iter at the shipped patience=50  (answers "is 2000 enough")
+# SWEEP=patience vary patience at a cap high enough never to bind (answers
+#                "is the plateau real convergence, or just a premature stop")
+SWEEP="${SWEEP:-budget}"
+
+TAG="basin_converge_${SWEEP}"
+exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
+
+echo "sweep      : $SWEEP"
+echo "node       : $(hostname)"
+echo "started    : $(date -Is)"
+
+python scripts/basin_convergence.py "$SWEEP"
+
+echo "finished   : $(date -Is)"
