@@ -265,7 +265,12 @@ def annealing(
     division_constant=1,
     probability_constant=0.01,
     centrality_type="eigenvector",
+    patience=None,
+    stats=None,
 ):
+    """`patience` and `stats` carry the same meaning as in `src/annealing/sa.py`;
+    note that `steps_offered` counts every centrality type, since the best-of-four
+    convention makes one call `len(centrality_types) * runs` annealing runs."""
     N = len(a)
 
     # Determine which centrality types to use
@@ -277,6 +282,7 @@ def annealing(
 
     # Store best results for each centrality type
     centrality_results = []
+    total_used = 0
 
     for cent_type in centrality_types:
         best_state_for_centrality, best_energy_for_centrality = None, None
@@ -302,8 +308,10 @@ def annealing(
             # the old code annealed on.
             SA.Tmin = 0.01 * temp
             SA.steps = steps
+            SA.patience = patience
             SA.copy_strategy = "slice"
             state, _ = SA.anneal()
+            total_used += SA.steps_used
 
             fps_in_best_state = count_fp(state)
 
@@ -321,5 +329,9 @@ def annealing(
 
     # Select the overall best solution across all centralities
     best_state, best_energy = min(centrality_results, key=lambda x: x[1])
+
+    if stats is not None:
+        stats["steps_used"] = total_used
+        stats["steps_offered"] = len(centrality_types) * runs * steps
 
     return best_state, best_energy

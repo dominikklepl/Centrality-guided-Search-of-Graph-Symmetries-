@@ -53,6 +53,7 @@ class SPrimeAnnealMixin:
         self.best_state, self.best_energy = self.copy_state(self.state), S
 
         step = 0
+        since_best = 0
         while step < self.steps and not self.user_exit:
             step += 1
             T = self.Tmax / np.log(5 + step)
@@ -74,7 +75,16 @@ class SPrimeAnnealMixin:
                 if S < self.best_energy:
                     self.best_state = self.copy_state(self.state)
                     self.best_energy = S
+                    since_best = 0
+            # Counted on every step, accepted or rejected: patience measures
+            # moves evaluated without the incumbent improving, and a long run of
+            # rejections is exactly the stagnation it exists to catch. See
+            # `Annealer.patience` for why SA can take a stopping rule at all.
+            since_best += 1
+            if self.patience is not None and since_best >= self.patience:
+                break
 
+        self.steps_used = step
         self.state = self.copy_state(self.best_state)
 
         if self.save_state_on_exit:

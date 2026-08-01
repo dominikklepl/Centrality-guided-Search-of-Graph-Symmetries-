@@ -45,10 +45,28 @@ class Annealer(object):
     user_exit = False
     save_state_on_exit = False
 
+    # Stop after this many consecutive moves without improving the incumbent
+    # best. `None` runs the full `steps` count, which is what every published
+    # result used, so the default changes nothing.
+    #
+    # Added for the stopping protocol adopted on 2026-08-01: every method runs to
+    # its own stagnation stop under a cap high enough never to bind, and SA was
+    # the only method with no stopping rule at all. It can take one because its
+    # cooling law is a function of `step` alone (see below) and not of `steps`,
+    # so truncating a run does not alter the temperature any surviving step is
+    # annealed at -- the schedule a patience stop cuts short is identical to the
+    # prefix of the full-length one.
+    #
+    # The unit is one evaluated move, so the numbers are not comparable with
+    # tabu's (one iteration = a full n^2/2 neighbourhood scan) or BASIN's (one
+    # gradient step).
+    patience = None
+
     # placeholders
     best_state = None
     best_energy = None
     start = None
+    steps_used = None
 
     def __init__(self, initial_state=None, load_state=None):
         if initial_state is not None:
@@ -196,6 +214,7 @@ class Annealer(object):
         self.best_state = self.copy_state(self.state)
         self.best_energy = E
         trials, accepts, improves = 0, 0, 0
+        since_best = 0
         # NO UPDATES
         # if self.updates > 0:
         #     updateWavelength = self.steps / self.updates
@@ -228,12 +247,24 @@ class Annealer(object):
                 if E < self.best_energy:
                     self.best_state = self.copy_state(self.state)
                     self.best_energy = E
+                    since_best = 0
+            # Counted on every step, accepted or rejected: patience measures
+            # moves evaluated without the incumbent improving, and a long run of
+            # rejections is exactly the stagnation it exists to catch.
+            since_best += 1
+            if self.patience is not None and since_best >= self.patience:
+                break
             # NO UPDATES
             # if self.updates > 1:
             #     if (step // updateWavelength) > ((step - 1) // updateWavelength):
             #         self.update(
             #             step, T, E, accepts / trials, improves / trials)
             #         trials, accepts, improves = 0, 0, 0
+
+        # What the run actually spent, against the `steps` it was offered. The
+        # evidence that a cap was high enough to be irrelevant -- without it,
+        # "converged" and "ran out of budget" are indistinguishable.
+        self.steps_used = step
 
         self.state = self.copy_state(self.best_state)
         if self.save_state_on_exit:

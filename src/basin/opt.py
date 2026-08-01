@@ -9,6 +9,58 @@ from scipy.sparse.csgraph import laplacian
 from scipy.linalg import eigh
 
 
+#: Sharpening exponents used by the "wide" rounding pool. The soft matrix is
+#: raised elementwise to each of these and re-normalised towards double
+#: stochasticity before assignment, so a single descent produces several
+#: distinct hard permutations to choose between. Values straddle 1: <1 flattens
+#: the row distributions and lets Hungarian weigh the runners-up, >1 sharpens
+#: towards the argmax.
+ROUNDING_TAUS = (0.5, 2.0, 4.0)
+
+#: Sinkhorn sweeps applied after sharpening. Convergence is not needed -- the
+#: result is only an input to Hungarian assignment, which is invariant to
+#: further row/column scaling once the relative order stabilises.
+SINKHORN_ITERS = 20
+
+
+def _sinkhorn(M: np.ndarray, iters: int = SINKHORN_ITERS) -> np.ndarray:
+    """Alternately normalise rows and columns of a non-negative matrix."""
+    Q = np.asarray(M, dtype=np.float64).copy()
+    Q[Q < 0] = 0.0
+    Q += 1e-12
+    for _ in range(iters):
+        Q /= Q.sum(axis=1, keepdims=True)
+        Q /= Q.sum(axis=0, keepdims=True)
+    return Q
+
+
+def _greedy_argmax(scores: np.ndarray) -> np.ndarray:
+    """Repeatedly take the largest remaining entry, striking out its row/column."""
+    P = np.zeros_like(scores)
+    work = scores.copy()
+    lowest = work.min() - 1.0
+    for _ in range(scores.shape[0]):
+        i, j = np.unravel_index(np.argmax(work), work.shape)
+        P[i, j] = 1
+        work[i, :] = lowest
+        work[:, j] = lowest
+    return P
+
+
+def _hungarian(scores: np.ndarray) -> np.ndarray:
+    P = np.zeros_like(scores)
+    row_idx, col_idx = linear_sum_assignment(scores, maximize=True)
+    P[row_idx, col_idx] = 1
+    return P
+
+
+def _forbid_diagonal(scores: np.ndarray) -> np.ndarray:
+    """A copy of `scores` with i -> i made the least attractive assignment."""
+    out = scores.copy()
+    np.fill_diagonal(out, scores.min() - 1.0)
+    return out
+
+
 def spectral_initialisation(A: np.ndarray, m: int) -> np.ndarray:
     L = laplacian(A, normed=True)
     _, vecs = eigh(L, subset_by_index=[1, m])  # skip the trivial 0 eigenvector
@@ -34,6 +86,7 @@ class BASIN(torch.nn.Module):
         lambda_l2: float = 0.0,
         lambda_ortho: float = 0.0,
         ortho_form: str = "column",
+        rounding: str = "standard",
         verbose: bool = False,
         seed: Optional[int] = None,
     ):
@@ -60,6 +113,12 @@ class BASIN(torch.nn.Module):
         if ortho_form not in ("column", "auto"):
             raise ValueError(f"ortho_form must be 'column' or 'auto', got {ortho_form!r}")
         self.ortho_form = ortho_form
+        # "standard": the three roundings the submitted results used. "wide":
+        # those plus the sharpened variants, see evaluate(). Default keeps every
+        # existing configuration byte-identical.
+        if rounding not in ("standard", "wide"):
+            raise ValueError(f"rounding must be 'standard' or 'wide', got {rounding!r}")
+        self.rounding = rounding
         self.verbose = verbose
         self.seed = seed
 
@@ -392,6 +451,21 @@ class BASIN(torch.nn.Module):
         Ties (all candidates rejected for having more than n/2 fixed points) fall
         back to whichever has fewest fixed points.
 
+        ``rounding="wide"`` keeps those three candidates and adds seven more:
+        greedy argmax with the diagonal forbidden, and both Hungarian variants
+        applied to the soft matrix sharpened by each exponent in
+        ``ROUNDING_TAUS`` and re-normalised towards double stochasticity. All
+        ten are still ranked by S', and the original three remain in the pool,
+        so for a given ``P_soft`` the wide pool can never score worse than the
+        standard one -- it is a strictly larger set under the same criterion.
+        The cost is a handful of O(n^3) assignments against 2000 Adam steps.
+
+        The motivation is that the descent and the rounding are only loosely
+        coupled: the soft matrix at the tuned ``beta`` is far from a permutation,
+        so which permutation it is closest to depends on how "closest" is
+        measured. Sampling several measures costs almost nothing and removes an
+        arbitrary choice.
+
         Args:
             P_soft: Soft permutation matrix
             A_orig: Original adjacency matrix
@@ -403,31 +477,21 @@ class BASIN(torch.nn.Module):
         """
         P_soft_np = P_soft.detach().cpu().numpy()
 
-        # Hungarian method
-        row_idx, col_idx = linear_sum_assignment(P_soft_np, maximize=True)
-        P_hard_hungarian = np.zeros_like(P_soft_np)
-        P_hard_hungarian[row_idx, col_idx] = 1
+        pool = [
+            _hungarian(P_soft_np),
+            _greedy_argmax(P_soft_np),
+            _hungarian(_forbid_diagonal(P_soft_np)),
+        ]
 
-        # Greedy argmax method
-        P_hard_argmax = np.zeros_like(P_soft_np)
-        # Make a copy to modify values as we assign
-        scores = P_soft_np.copy()
-        for _ in range(P_soft_np.shape[0]):
-            # Find max value in the entire matrix
-            i, j = np.unravel_index(np.argmax(scores), scores.shape)
-            P_hard_argmax[i, j] = 1
-            scores[i, :] = -1
-            scores[:, j] = -1
-
-        # Hungarian assignment with i -> i made unavailable
-        scores_offdiag = P_soft_np.copy()
-        np.fill_diagonal(scores_offdiag, P_soft_np.min() - 1.0)
-        row_idx, col_idx = linear_sum_assignment(scores_offdiag, maximize=True)
-        P_hard_derangement = np.zeros_like(P_soft_np)
-        P_hard_derangement[row_idx, col_idx] = 1
+        if self.rounding == "wide":
+            pool.append(_greedy_argmax(_forbid_diagonal(P_soft_np)))
+            for tau in ROUNDING_TAUS:
+                sharpened = _sinkhorn(P_soft_np ** tau).astype(P_soft_np.dtype)
+                pool.append(_hungarian(sharpened))
+                pool.append(_hungarian(_forbid_diagonal(sharpened)))
 
         candidates = []
-        for P_hard in (P_hard_hungarian, P_hard_argmax, P_hard_derangement):
+        for P_hard in pool:
             s, s_prime = self.score(P_hard, A_orig)
             candidates.append((s_prime, int(round(float(np.trace(P_hard)))), s, P_hard))
 

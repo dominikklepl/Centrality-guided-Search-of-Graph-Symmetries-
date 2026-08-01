@@ -20,11 +20,13 @@ SOLUTIONS_DIR = os.environ.get("SOLUTIONS_DIR", "solutions")
 #   SYM_TEST_DIR=data/real/graphs python run_basin.py --all --graph-type SC
 TEST_DIR = os.environ.get("SYM_TEST_DIR", "data/test")
 
-# Which hyperparameter search a run script should load. V1 tuned against the raw
-# score S and wrote hyperparameters/{method}_hyperopt/; the V2 searches tune
-# against the reported metric S' and write hyperparameters/{method}_hyperopt_sprime/.
-# Empty (V1) stays the default so nothing changes unless a job asks for it:
-#   SYM_PARAMS_SUFFIX=_sprime python run_annealing_centrality.py --all
+# Which hyperparameter search a run script should load. The default, empty, is
+# hyperparameters/{method}_hyperopt/, which since 2026-07-31 holds the adopted V2
+# configurations: tuned against the reported metric S', averaged one vote per
+# graph. The V1 parameters that produced the published results are archived
+# byte-identically in hyperparameters/superseded/{method}_hyperopt_v1/.
+# A suffix selects a variant search instead:
+#   SYM_PARAMS_SUFFIX=_pairs python run_annealing_centrality.py --all
 PARAMS_SUFFIX = os.environ.get("SYM_PARAMS_SUFFIX", "")
 
 

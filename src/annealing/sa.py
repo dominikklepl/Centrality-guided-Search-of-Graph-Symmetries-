@@ -124,16 +124,27 @@ def check(perm):
 def count_fp(perm):
     return sum(1 for i, v in enumerate(perm) if i == v)
 
-def annealing(a, b=None, temp=1, steps=20000, runs=1, fp=None):
+def annealing(a, b=None, temp=1, steps=20000, runs=1, fp=None, patience=None,
+              stats=None):
     """Approximate the symmetry of `a` by simulated annealing on S'.
 
     `fp` is the maximum number of fixed points allowed. The default N-2 excludes
     only the identity permutation, which is what keeps the S' denominator
     positive; pass 0 to reproduce the trace(P)=0 restriction of Liu et al.
+
+    `patience` stops a run after that many consecutive moves without improving
+    the incumbent best; `None` runs the full `steps` count, which is what every
+    published result did. See `Annealer.patience` for why SA can take a stopping
+    rule at all despite `steps` appearing in no other part of its schedule.
+
+    `stats`, if a dict is passed, receives `steps_used` (summed over runs) and
+    `steps_offered` (`runs * steps`) -- the evidence that the cap was high enough
+    to be irrelevant, matching the contract of `src/tabu/tabu.py:robust_tabu`.
     """
     best_state, best_energy = None, None
     N = len(a)
     mfp = N - 2 if fp is None else fp
+    total_used = 0
     for _ in range(runs):
         perm = np.random.permutation(N)
         # start from a permutation without fixed points
@@ -146,11 +157,16 @@ def annealing(a, b=None, temp=1, steps=20000, runs=1, fp=None):
         # order 1e-3 rather than the integer-valued dD the old code annealed on.
         SA.Tmin = 0.01 * temp
         SA.steps = steps
+        SA.patience = patience
         SA.copy_strategy = 'slice'
         state, _ = SA.anneal()
+        total_used += SA.steps_used
         # recomputed from scratch rather than trusting the incremental value
         fps = count_fp(state)
         e = 4 * SA.energy() / (N*(N-1) - fps*(fps-1))
         if best_energy is None or e < best_energy:
             best_state, best_energy = state, e
+    if stats is not None:
+        stats["steps_used"] = total_used
+        stats["steps_offered"] = runs * steps
     return best_state, best_energy
