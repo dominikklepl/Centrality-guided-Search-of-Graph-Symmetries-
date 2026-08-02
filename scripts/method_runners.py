@@ -26,6 +26,7 @@ METHODS = {
     "qsa": "qsa_hyperopt",
     "qsa_centrality": "qsa_centrality_hyperopt",
     "basin": "basin_hyperopt",
+    "basin_centrality": "basin_centrality_hyperopt",
 }
 
 

@@ -11,8 +11,28 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from src.basin.opt import BASIN, multi_restart  # noqa: E402
+from src.utils.objective import guidance_matrices  # noqa: E402
 
 import hyperopt_common as hc  # noqa: E402
+# Imported rather than re-declared so every guided arm searches identical
+# guidance bounds; a second copy of these lines is how two arms drift.
+from hyperopt_population import guidance_space  # noqa: E402
+
+# SYM_BASIN_VARIANT=basin (default) plain BASIN  -> hyperparameters/basin_hyperopt/
+# SYM_BASIN_VARIANT=sgbasin          guided arm  -> hyperparameters/basin_centrality_hyperopt/
+#
+# Both arms share this script, as the tabu and QSA arms share theirs, so the two
+# cannot drift in anything but the guidance. The guided arm runs alongside the
+# plain search rather than after it: the interesting quantity is whether SGBASIN
+# catches or overtakes BASIN's trajectory, and that is only visible if both are
+# spending trials at the same time. `scripts/basin_guidance_ab.py` answers a
+# narrower question -- does guidance move BASIN at a fixed configuration -- and
+# is not a substitute for a search.
+VARIANT = os.environ.get("SYM_BASIN_VARIANT", "basin").lower()
+if VARIANT not in ("basin", "sgbasin"):
+    raise SystemExit(
+        f"SYM_BASIN_VARIANT must be 'basin' or 'sgbasin', got {VARIANT!r}")
+METHOD = "basin" if VARIANT == "basin" else "basin_centrality"
 
 # Set from the CLI in __main__; module level so objective() can read them.
 # The default is the adopted V2 objective S'; --metric s is the V1 variant.
@@ -85,12 +105,34 @@ def evaluate_graph(A, params, metric, max_iter, seed, use_gpu):
         # search used 1000 while production ran 2000, so the tuned configuration
         # was selected under half the descent budget it was deployed with.
         max_iter=max_iter,
+        centrality_loss_weight=params.get("centrality_weight", 0.0),
         use_GPU=use_gpu,
         seed=seed,
     )
+
+    restarts = int(params.get("n_runs", 1))
+    # The plain arm passes no matrix at all, so it stays byte-identical to the
+    # search that is already running; the guided arm takes the shared schedule,
+    # already unit-mean, and only converts it to torch.
+    matrices = None
+    if params.get("centrality_weight", 0.0) > 0.0:
+        import torch
+
+        matrices = [
+            torch.tensor(M, dtype=torch.float32)
+            for M in guidance_matrices(
+                A,
+                params["centrality_type"],
+                restarts,
+                params.get("weights"),
+                params.get("centrality_division_constant", 1.0),
+            )
+        ]
+
     P, _, _ = multi_restart(
         optimizer=optimiser,
-        num_restarts=int(params.get("n_runs", 1)),
+        num_restarts=restarts,
+        centrality_matrix=matrices,
         seed=seed,
         verbose=False,
     )
@@ -226,6 +268,13 @@ def objective(trial):
     # never sampled.
     # The budget travels with the configuration, so the runner cannot evaluate
     # at one the search did not select under.
+    if VARIANT == "sgbasin":
+        # The same space every other guided arm searches: a weight, the shape of
+        # the similarity matrix, and the blend mode as a conditional parameter.
+        # `centrality_weight` maps onto BASIN's `centrality_loss_weight`, which is
+        # dimensionless because the loss divides the reward by n.
+        params.update(guidance_space(trial))
+
     params["max_iter"] = MAX_ITER
     params["n_runs"] = RUNS
     trial.set_user_attr("resolved_params", params)
@@ -261,7 +310,7 @@ def objective(trial):
 
 # Main execution when script is run directly
 if __name__ == "__main__":
-    cfg = hc.parse_args("basin", default_trials=N_TRIALS, default_seed=SEED)
+    cfg = hc.parse_args(METHOD, default_trials=N_TRIALS, default_seed=SEED)
     METRIC = cfg.metric
     WEIGHTING = cfg.weighting
     FEASIBILITY = cfg.feasibility

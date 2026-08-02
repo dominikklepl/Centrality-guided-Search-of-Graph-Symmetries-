@@ -26,8 +26,12 @@ torch = pytest.importorskip("torch")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.basin.opt import BASIN  # noqa: E402
-from src.utils.objective import centrality_similarity  # noqa: E402
+from src.basin.opt import BASIN, multi_restart  # noqa: E402
+from src.utils.objective import (  # noqa: E402
+    CENTRALITY_TYPES,
+    centrality_similarity,
+    guidance_matrices,
+)
 
 
 def random_graph(n, density, seed):
@@ -109,3 +113,59 @@ def test_guidance_is_differentiable_and_pulls_towards_similar_nodes():
     loss.backward()
     assert net.S.grad is not None and torch.isfinite(net.S.grad).all()
     assert float(net.S.grad.abs().sum()) > 0.0
+
+
+# --- The SGBASIN arm: the schedule multi_restart is handed ------------------
+#
+# BASIN reaches the shared guidance space through `multi_restart`, which takes a
+# per-restart schedule rather than one matrix. What matters is that the schedule
+# is spent, not bought: both blend modes cost `num_restarts` descents, and a
+# mixture at a simplex vertex is that measure's own guidance.
+
+
+def restart_stub(A, n):
+    """A BASIN whose `fit` records the guidance it was given and returns fast."""
+    net = model(A, weight=1.0)
+    seen = []
+
+    def fit(centrality_matrix=None):
+        seen.append(centrality_matrix)
+        P = np.eye(n)
+        return P, None, 1.0 / (len(seen) + 1)
+
+    net.fit = fit
+    return net, seen
+
+
+def test_both_blend_modes_cost_the_same_number_of_descents():
+    A = random_graph(20, 0.15, seed=11)
+    for blend in ("all", "mixture"):
+        weights = {c: 1.0 for c in CENTRALITY_TYPES} if blend == "mixture" else None
+        matrices = [
+            torch.tensor(M, dtype=torch.float32)
+            for M in guidance_matrices(A, blend, 4, weights)
+        ]
+        net, seen = restart_stub(A, 20)
+        multi_restart(optimizer=net, num_restarts=4, centrality_matrix=matrices,
+                      seed=0, verbose=False)
+        assert len(seen) == 4
+
+
+def test_a_simplex_vertex_reproduces_that_measures_guidance():
+    """Why dropping the single-centrality categorical costs BASIN nothing."""
+    A = random_graph(30, 0.15, seed=12)
+    for centrality in CENTRALITY_TYPES:
+        weights = {c: (1.0 if c == centrality else 0.0) for c in CENTRALITY_TYPES}
+        vertex = guidance_matrices(A, "mixture", 1, weights)[0]
+        single = guidance_matrices(A, centrality, 1)[0]
+        assert np.allclose(vertex, single)
+
+
+def test_a_mismatched_schedule_is_an_error_not_a_silent_truncation():
+    A = random_graph(20, 0.15, seed=13)
+    net, _ = restart_stub(A, 20)
+    matrices = [torch.tensor(M, dtype=torch.float32)
+                for M in guidance_matrices(A, "all", 4)]
+    with pytest.raises(ValueError, match="4 entries for 3 restarts"):
+        multi_restart(optimizer=net, num_restarts=3, centrality_matrix=matrices,
+                      seed=0, verbose=False)

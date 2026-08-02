@@ -28,9 +28,19 @@ from src.utils.experiment_utils import (  # noqa: E402
 # Import BASIN algorithm
 from src.basin.opt import BASIN, multi_restart  # noqa: E402
 from src.utils.cluster import available_cores
+from src.utils.objective import guidance_matrices, mixture_weights  # noqa: E402
+
+# Which arm this run evaluates, mirroring scripts/hyperopt_basin.py. The guided
+# arm is the same solver under a centrality term, so it shares this runner and
+# differs only in the pickle it loads and the solutions directory it writes.
+VARIANT = os.environ.get("SYM_BASIN_VARIANT", "basin").lower()
+if VARIANT not in ("basin", "sgbasin"):
+    raise SystemExit(
+        f"SYM_BASIN_VARIANT must be 'basin' or 'sgbasin', got {VARIANT!r}")
+ALGORITHM = "basin" if VARIANT == "basin" else "basin_centrality"
 
 # Load optimized hyperparameters
-HYPERPARAMS_PATH = hyperparams_path("basin")
+HYPERPARAMS_PATH = hyperparams_path(ALGORITHM)
 HYPERPARAMS_DIR = os.path.dirname(HYPERPARAMS_PATH)
 
 try:
@@ -112,8 +122,29 @@ def process_graph(args_tuple):
             "scheduler_factor": scheduler_factor,
             "scheduler_patience": params.get("scheduler_patience", 10) if params.get("use_scheduler", True) else 100,
             "init_method": params.get("init_method", "random"),
+            # 0 on the plain arm, which leaves the term out of the loss
+            # entirely, so a plain pickle replays exactly as before.
+            "centrality_loss_weight": params.get("centrality_weight", 0.0),
         }
-        
+
+        # The guided arm's per-restart guidance, from the shared schedule and at
+        # unit mean. `mixture_weights` raises rather than silently guessing
+        # uniform when the pickle says "mixture" and carries no weights, so a
+        # truncated pickle fails here instead of quietly evaluating a
+        # configuration nobody selected.
+        guidance = None
+        if config["centrality_loss_weight"] > 0.0:
+            guidance = [
+                torch.tensor(M, dtype=torch.float32)
+                for M in guidance_matrices(
+                    A,
+                    params["centrality_type"],
+                    int(DEFAULT_PARAMS.get("n_runs", 1)),
+                    mixture_weights(params),
+                    params.get("centrality_division_constant", 1.0),
+                )
+            ]
+
         # Extract info from filename
         graph_type = os.path.basename(os.path.dirname(graph_file))
         
@@ -163,6 +194,7 @@ def process_graph(args_tuple):
             permutation, value, _ = multi_restart(
                 optimizer=optimizer,
                 num_restarts=int(DEFAULT_PARAMS.get("n_runs", 1)),
+                centrality_matrix=guidance,
                 seed=int(run_seed),
                 verbose=False,
             )
@@ -205,13 +237,13 @@ def process_graph(args_tuple):
         total_time = time.time() - total_start_time
         
         # Get output paths and save permutation
-        _, _, _, pickle_base_name = get_permutation_output_paths(graph_file, graph_idx, graph_type, "basin")
+        _, _, _, pickle_base_name = get_permutation_output_paths(graph_file, graph_idx, graph_type, ALGORITHM)
         _ = save_permutation_result(
             best_permutation, 
             graph_file, 
             graph_idx, 
             graph_type, 
-            "basin",
+            ALGORITHM,
             all_permutations=all_permutations,
             all_values=all_values,
             all_fixed_points=all_fixed_points
@@ -325,7 +357,7 @@ def main():
                 for graph_idx in range(num_graphs):
                     if args.index is not None and graph_idx != args.index:
                         continue
-                    if is_already_processed(file, graph_idx, graph_type, algorithm="basin"):
+                    if is_already_processed(file, graph_idx, graph_type, algorithm=ALGORITHM):
                         print(f"  Skipping already processed graph {graph_idx} in {file}")
                         continue
                     all_tasks.append((file, graph_idx))
@@ -392,7 +424,7 @@ def main():
     print("\nCollecting results by file...")
     for file, file_result_list in file_results.items():
         if file_result_list:
-            collect_results_for_file(file_result_list, algorithm="basin")
+            collect_results_for_file(file_result_list, algorithm=ALGORITHM)
     
     print(f"Processed {len(results)} graphs in total.")
     print("Done!")

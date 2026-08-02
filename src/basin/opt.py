@@ -539,7 +539,12 @@ def multi_restart(
         optimizer: BASIN instance
         num_restarts: number of independent initialisations
         centrality_matrix: Optional mean-normalised centrality similarity matrix
-            (the guided arm, SGBASIN); None runs the plain arm
+            (the guided arm, SGBASIN); None runs the plain arm. A sequence of
+            matrices, one per restart, is the blend schedule every other guided
+            arm follows (``src/utils/objective.py:guidance_matrices``): under
+            "all" the four measures are cycled across the restarts, under
+            "mixture" the same blend is repeated. Either way BASIN spends
+            exactly ``num_restarts`` descents, so no blend mode buys compute.
         verbose: print progress
         seed: Optional seed for reproducibility
 
@@ -558,6 +563,19 @@ def multi_restart(
     best_key = None
     all_runs = []
 
+    # A bare matrix (or None) is one guidance for every restart; a sequence is
+    # the per-restart schedule. Tested by identity rather than by length so a
+    # single-restart schedule is still read as a schedule.
+    if centrality_matrix is None or isinstance(centrality_matrix, torch.Tensor):
+        schedule = [centrality_matrix] * num_restarts
+    else:
+        schedule = list(centrality_matrix)
+        if len(schedule) != num_restarts:
+            raise ValueError(
+                f"guidance schedule has {len(schedule)} entries for "
+                f"{num_restarts} restarts"
+            )
+
     # Set seed if provided for reproducible restarts
     if seed is not None:
         np.random.seed(seed)
@@ -573,7 +591,7 @@ def multi_restart(
         optimizer.reset()
 
         # Run optimization
-        P, _, S_value = optimizer.fit(centrality_matrix)
+        P, _, S_value = optimizer.fit(schedule[restart_idx])
         all_runs.append((P, S_value))
 
         _, final_loss = optimizer.score(P, optimizer.A_orig)

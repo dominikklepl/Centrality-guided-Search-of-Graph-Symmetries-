@@ -38,9 +38,9 @@
 #   qsub -v METHOD=sa,LABEL=wide,SYM_TEMP_MIN=1e-8 pbs/hyperopt.pbs
 #
 # Variables (all optional except METHOD):
-#   METHOD  sa | sa_centrality | qsa | qsa_centrality | basin | tabu |
-#           tabu_centrality | pso | pso_centrality | de | de_centrality
-#                                                   (required)
+#   METHOD  sa | sa_centrality | qsa | qsa_centrality | basin |
+#           basin_centrality | tabu | tabu_centrality | pso | pso_centrality |
+#           de | de_centrality                       (required)
 #   METRIC  s | sprime | sprime_rel                  (default sprime)
 #   WEIGHTING  graph | nodes | pairs -- how per-graph scores are averaged into
 #           the trial value. `graph` is the V1 macro-average, one vote per
@@ -60,6 +60,7 @@
 #                                                    (default constraint)
 #   LABEL   suffix isolating a variant search      (default none)
 #   SYM_TEMP_MIN / SYM_TEMP_MAX  annealing temperature bounds (sa* only)
+#   SYM_BASIN_VARIANT basin | sgbasin -- which BASIN arm to search
 #   SYM_BASIN_M_FORM  both | ratio | int -- pin the embedding-dimension
 #                     parametrisation instead of searching it (basin only)
 #   SYM_BASIN_M_RATIO_MIN  lower bound on m/n in the ratio form  (default 0.05)
@@ -142,6 +143,21 @@ if [[ "$METHOD" == "tabu" || "$METHOD" == "tabu_centrality" ]]; then
         fi
     fi
     export SYM_TABU_VARIANT
+fi
+# The BASIN arms share one search script the same way. The guided arm searches
+# alongside the plain one rather than waiting for it: what matters is whether
+# SGBASIN catches BASIN's trajectory, which is only visible if both are spending
+# trials at once.
+if [[ "$METHOD" == "basin" || "$METHOD" == "basin_centrality" ]]; then
+    SCRIPT="basin"
+    if [[ -z "${SYM_BASIN_VARIANT:-}" ]]; then
+        if [[ "$METHOD" == "basin_centrality" ]]; then
+            SYM_BASIN_VARIANT="sgbasin"
+        else
+            SYM_BASIN_VARIANT="basin"
+        fi
+    fi
+    export SYM_BASIN_VARIANT
 fi
 # The QSA arms share one search script the same way.
 if [[ "$METHOD" == "qsa" || "$METHOD" == "qsa_centrality" ]]; then
