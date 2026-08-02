@@ -24,6 +24,7 @@ METHODS = {
     "annealing": "sa_hyperopt",
     "annealing_centrality": "sa_centrality_hyperopt",
     "qsa": "qsa_hyperopt",
+    "qsa_centrality": "qsa_centrality_hyperopt",
     "basin": "basin_hyperopt",
 }
 

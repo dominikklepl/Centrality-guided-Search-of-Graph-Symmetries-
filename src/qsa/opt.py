@@ -41,6 +41,8 @@ class QSA:
             Literal["barycenter", "random_permutation", "random_doubly_stochastic"],
             np.ndarray,
         ] = "random_doubly_stochastic",
+        M: Optional[np.ndarray] = None,
+        centrality_weight: float = 0.0,
     ):
         """
         Solve the relaxed approximate symmetry problem using Frank-Wolfe algorithm.
@@ -55,6 +57,13 @@ class QSA:
             Initialization method: "barycenter", "random_permutation", or "random_doubly_stochastic"
         P0 : np.ndarray, optional
             User-supplied initial doubly stochastic matrix
+        M : np.ndarray, optional
+            Centrality similarity matrix from
+            ``src.utils.objective.centrality_similarity``. Enables the guided
+            arm (SGQSA); ``None`` leaves the solver byte-identical to the
+            unguided one.
+        centrality_weight : float
+            Strength of the guidance, dimensionless. See the note below.
 
         Returns
         -------
@@ -62,6 +71,37 @@ class QSA:
             Final doubly stochastic matrix
         solve_time : float
             Solution time in seconds
+
+        Notes
+        -----
+        Guidance enters as a linear term in the relaxed objective, exactly the
+        way the diagonal penalty ``c`` already does:
+
+            f_guided(P) = f(P) - <G, P>,   G = centrality_weight * s * M_hat
+
+        so the gradient gains ``-G`` and the exact line search gains ``-<G, R>``.
+        The relaxation is therefore still a well-defined quadratic-plus-linear
+        function of P and Frank-Wolfe remains exact on it -- the alternative,
+        perturbing only the linear subproblem, would leave the step size
+        minimising a different function from the one the direction descends.
+
+        Two rescalings make ``centrality_weight`` mean the same thing at every
+        graph size, which is what the SGGA fitness bug (guidance 17% of the
+        objective at n=20, 1.8% at n=100) came from not doing:
+
+        * ``M_hat = M / mean(M)`` separates the shape of the guidance from its
+          magnitude. Its ``division_constant`` then controls only how peaked the
+          similarity is, and the flat limit ``M_hat -> ones`` is *exactly* inert:
+          a uniform matrix shifts every assignment's cost equally, and
+          ``<ones, R> = 0`` for R the difference of two doubly stochastic
+          matrices.
+        * ``s = mean(|grad|)`` at the initial P puts the guidance on the scale of
+          the gradient it is added to, which grows with n and density. It is
+          computed once, not per iteration, so the objective being minimised does
+          not move under the optimiser.
+
+        ``centrality_weight = 0`` (or ``M is None``) reproduces the unguided arm
+        exactly, which ``tests/test_qsa.py`` asserts.
         """
 
         # Input validation
@@ -98,6 +138,19 @@ class QSA:
             else:
                 raise ValueError(f"Unknown initialization method: {P0}")
 
+        # Guidance matrix G, constant over the solve. See the Notes above for
+        # why it is scaled by the initial gradient and normalised to mean one.
+        G = None
+        if M is not None and centrality_weight > 0.0:
+            M = np.asarray(M, dtype=float)
+            if M.shape != (n, n):
+                raise ValueError(f"M must be {(n, n)}, got {M.shape}")
+            m_mean = M.mean()
+            if m_mean <= 0.0:
+                raise ValueError("M must have a positive mean")
+            scale = np.abs(-2 * A @ P @ A + np.diag(c)).mean()
+            G = centrality_weight * scale * (M / m_mean)
+
         # Frank-Wolfe iterations
         pbar = tqdm(range(self.max_iter), disable=(self.verbose < 1))
         start_time = time.time()
@@ -108,6 +161,8 @@ class QSA:
             # Step 1: Compute gradient
             # ∇f(P) = -APA^T - A^T PA + diag(c)
             grad = -2 * A @ P @ A + np.diag(c)
+            if G is not None:
+                grad = grad - G
 
             # Step 2: Solve linear subproblem
             # min_{Q ∈ D_n} tr(grad^T Q)
@@ -128,6 +183,10 @@ class QSA:
                 - np.trace(A @ R @ A @ P.T)
                 + np.trace(np.diag(c) @ R)
             )
+            if G is not None:
+                # The linear guidance term's contribution to g(alpha), kept
+                # consistent with the perturbed gradient above.
+                b = b - np.sum(G * R)
 
             if abs(a) < 1e-8:
                 # Case 1: a is close to zero (g is linear or constant: g(alpha) = b*alpha + k)
