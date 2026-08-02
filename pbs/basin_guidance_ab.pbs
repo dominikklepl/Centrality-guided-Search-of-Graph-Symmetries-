@@ -1,0 +1,39 @@
+#!/bin/bash
+#PBS -N basin_guidance_ab
+#PBS -q qprodu
+#PBS -l walltime=24:00:00
+#PBS -l select=1:ncpus=32:mem=64gb
+#
+# Does centrality guidance help BASIN, once the term is scaled to the loss?
+#
+#   qsub pbs/basin_guidance_ab.pbs
+#   qsub -v PARAMS=hyperparameters/superseded/basin_hyperopt_v1/best_params.pkl \
+#        pbs/basin_guidance_ab.pbs
+#
+# A sweep, not a search: 1 unguided cell + 4 centralities x 5 weights, BASIN's
+# tuned configuration held fixed. ncpus=32 because the script drives a 32-process
+# graph pool and nothing else; see the sizing note in the umbriel skill.
+
+WORKDIR=~/projects/finding-graph-symmetries
+cd $WORKDIR || exit 1
+source .venv/bin/activate
+mkdir -p logs results
+exec > logs/${PBS_JOBNAME}.out 2> logs/${PBS_JOBNAME}.err
+
+PARAMS=${PARAMS:-hyperparameters/basin_hyperopt/best_params.pkl}
+DATA=${DATA:-data/training/}
+METRIC=${METRIC:-sprime}
+DC=${DC:-1.0}
+
+echo "Node: $(hostname) | Start: $(date)"
+echo "params $PARAMS | data $DATA | metric $METRIC | division constant $DC"
+
+python scripts/basin_guidance_ab.py \
+    --params "$PARAMS" \
+    --data "$DATA" \
+    --metric "$METRIC" \
+    --division-constant "$DC" \
+    --workers 32 \
+    --out results/basin_guidance_ab.csv
+
+echo "Done: $(date)"

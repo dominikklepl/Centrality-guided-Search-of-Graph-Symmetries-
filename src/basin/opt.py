@@ -8,6 +8,8 @@ from scipy.optimize import linear_sum_assignment
 from scipy.sparse.csgraph import laplacian
 from scipy.linalg import eigh
 
+from ..utils.objective import restart_key
+
 
 #: Sharpening exponents used by the "wide" rounding pool. The soft matrix is
 #: raised elementwise to each of these and re-normalised towards double
@@ -242,7 +244,7 @@ class BASIN(torch.nn.Module):
         self,
         P_soft: torch.Tensor,
         A: torch.Tensor,
-        centrality_vector: Optional[torch.Tensor] = None,
+        centrality_matrix: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         """Compute the total loss for the BASIN optimization."""
         PA = P_soft @ A
@@ -299,18 +301,32 @@ class BASIN(torch.nn.Module):
             fp_fraction / torch.clamp(1.0 - fp_fraction, min=1.0 / self.n)
         )
 
-        if centrality_vector is not None:
-            if centrality_vector.ndim == 1:
-                diff = centrality_vector.unsqueeze(1) - centrality_vector.unsqueeze(0)
-                centrality_loss = torch.sum(P_soft * (diff**2))
-            else:
-                C = (centrality_vector - centrality_vector.mean(dim=0)) / (
-                    centrality_vector.std(dim=0) + 1e-8
-                )
-                diff = C.unsqueeze(1) - C.unsqueeze(0)
-                centrality_loss = self.centrality_loss_weight * torch.sum(
-                    P_soft * torch.sum(diff**2, dim=-1)
-                )
+        # Centrality guidance: a reward on soft assignments between nodes of
+        # similar centrality, using the same similarity matrix
+        # M[i, j] = 1 / (division_constant + |c_i - c_j|) that SGSA, SGGA, SGPSO
+        # and SGQSA use. `centrality_matrix` is expected mean-normalised
+        # (M / mean(M)), which the callers do.
+        #
+        # The rewrite matters. The submitted form was an *unnormalised* sum,
+        # sum(P_soft * diff^2), added to a symmetry_loss that is normalised (it is
+        # soft S', so ~0.1-0.3). Summing over a doubly stochastic matrix is O(n),
+        # reaching ~100 at n = 100: guidance up to a thousand times the objective
+        # it was added to, and n-dependent, so no single weight could mean the
+        # same thing at two graph sizes. The 1-D branch also never applied
+        # centrality_loss_weight, so on a single centrality vector the weight was
+        # inert and the guidance could not be turned down at all. Both branches
+        # are gone rather than patched -- an earlier negative result for guided
+        # BASIN is uninterpretable under either.
+        #
+        # Dividing by n makes this a per-row mean, i.e. O(w) and bounded, on the
+        # same scale as symmetry_loss at every n. The flat limit (M -> ones, the
+        # top of the division_constant range) contributes exactly -w regardless of
+        # P_soft, because softmax rows sum to one, so it is inert as a gradient --
+        # the same "off corner" scripts/guidance_status.py reads.
+        if centrality_matrix is not None and self.centrality_loss_weight > 0:
+            centrality_loss = -self.centrality_loss_weight * (
+                torch.sum(P_soft * centrality_matrix) / self.n
+            )
         else:
             centrality_loss = 0.0
 
@@ -368,12 +384,18 @@ class BASIN(torch.nn.Module):
 
     def fit(
         self,
-        centrality_vector: Optional[torch.Tensor] = None,
+        centrality_matrix: Optional[torch.Tensor] = None,
     ) -> Tuple[np.ndarray, float]:
+        """Optimise, optionally under centrality guidance (SGBASIN).
+
+        ``centrality_matrix`` is the mean-normalised similarity matrix
+        ``centrality_similarity(A, ...) / mean(...)``; ``None`` leaves the plain
+        arm byte-identical. See ``_compute_loss`` for the scaling.
+        """
         A_orig = self.A_orig
         A = self.A
-        if centrality_vector is not None:
-            centrality_vector = centrality_vector.to(self.device)
+        if centrality_matrix is not None:
+            centrality_matrix = centrality_matrix.to(self.device)
 
         best_loss = float("inf")
         patience_counter = 0
@@ -381,7 +403,7 @@ class BASIN(torch.nn.Module):
 
         for i in range(self.max_iter):
             P_soft = self.forward(i)
-            loss = self._compute_loss(P_soft, A, centrality_vector)
+            loss = self._compute_loss(P_soft, A, centrality_matrix)
 
             self.optimizer.zero_grad()
             loss.backward()
@@ -507,7 +529,7 @@ class BASIN(torch.nn.Module):
 
 
 def multi_restart(
-    optimizer=None, num_restarts=5, centrality_vector=None, verbose=False, seed=None
+    optimizer=None, num_restarts=5, centrality_matrix=None, verbose=False, seed=None
 ):
     """
     Wrapper with multiple random restarts of BASIN.
@@ -516,7 +538,8 @@ def multi_restart(
     Args:
         optimizer: BASIN instance
         num_restarts: number of independent initialisations
-        centrality_vector: Optional centrality vector for additional constraints
+        centrality_matrix: Optional mean-normalised centrality similarity matrix
+            (the guided arm, SGBASIN); None runs the plain arm
         verbose: print progress
         seed: Optional seed for reproducibility
 
@@ -532,6 +555,7 @@ def multi_restart(
     """
     best_final_loss = float("inf")
     best_result = None
+    best_key = None
     all_runs = []
 
     # Set seed if provided for reproducible restarts
@@ -549,14 +573,20 @@ def multi_restart(
         optimizer.reset()
 
         # Run optimization
-        P, _, S_value = optimizer.fit(centrality_vector)
+        P, _, S_value = optimizer.fit(centrality_matrix)
         all_runs.append((P, S_value))
 
         _, final_loss = optimizer.score(P, optimizer.A_orig)
-        # `or best_result is None` covers the case where every restart is rejected
-        # for leaving the feasible set (F > n-2), so every S' is inf.
-        if final_loss < best_final_loss or best_result is None:
+        # Non-degenerate restarts first, then S'; see
+        # src/utils/objective.py:restart_key and docs/selection_protocol.md.
+        # The key also covers the case where every restart is rejected for
+        # leaving the feasible set (F > n-2) and every S' is inf: the ordering
+        # is total, so `best_result` is never left as None.
+        fixed_points = int(round(float(np.trace(P))))
+        key = restart_key(final_loss, fixed_points, P.shape[0])
+        if best_key is None or key < best_key:
             best_final_loss = final_loss
+            best_key = key
             best_result = (P, S_value)
 
         if verbose:
