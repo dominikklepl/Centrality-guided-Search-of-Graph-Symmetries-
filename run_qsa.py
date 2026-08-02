@@ -26,15 +26,28 @@ from src.utils.experiment_utils import (  # noqa: E402
 
 # Import QSA algorithm
 from src.qsa.opt import QSA  # noqa: E402
+from src.qsa.qsa_centrality import CentralityQSA, restart_matrices  # noqa: E402
 from src.utils.cluster import available_cores
-from src.utils.objective import hungarian_decode_feasible, objective
+from src.utils.objective import (  # noqa: E402
+    hungarian_decode_feasible,
+    mixture_weights,
+    objective,
+)
+
+# Which arm this process evaluates. `run_qsa_centrality.py` sets the variable and
+# re-enters here, so both arms share one loop, one rounding and one best-of-k
+# rule -- the same switch name the tuner uses (see scripts/hyperopt_qsa.py).
+VARIANT = os.environ.get("SYM_QSA_VARIANT", "qsa").lower()
+if VARIANT not in ("qsa", "sgqsa"):
+    raise SystemExit(f"SYM_QSA_VARIANT must be 'qsa' or 'sgqsa', got {VARIANT!r}")
+ALGORITHM = "qsa" if VARIANT == "qsa" else "qsa_centrality"
 
 # Load optimized hyperparameters
-HYPERPARAMS_PATH = hyperparams_path("qsa")
+HYPERPARAMS_PATH = hyperparams_path(ALGORITHM)
 with open(HYPERPARAMS_PATH, "rb") as f:
     BEST_PARAMS = pickle.load(f)
 
-print(f"Loaded optimized hyperparameters: {BEST_PARAMS}")
+print(f"Loaded optimized hyperparameters for {ALGORITHM}: {BEST_PARAMS}")
 
 
 def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
@@ -62,8 +75,21 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
         # Use the penalty parameter c from optimized hyperparameters
         c = BEST_PARAMS.get("c", 10.0)  # Penalty value for diagonal elements
 
-        # Use the optimized initialization method
-        init_method = BEST_PARAMS.get("P0", "barycenter")
+        # Use the optimized initialization method. The tuner records it under
+        # `init_method`; reading only `P0` silently pinned every evaluation to
+        # barycenter regardless of what the search selected.
+        init_method = BEST_PARAMS.get("init_method", BEST_PARAMS.get("P0", "barycenter"))
+
+        # One guidance matrix per inner restart, from the tuned blend: under
+        # "all" a different centrality measure each time, under "mixture" the
+        # same blended matrix every time. `None` in the unguided arm, which then
+        # runs the identical solver.
+        matrices = None
+        if VARIANT == "sgqsa":
+            matrices = restart_matrices(
+                A, dict(BEST_PARAMS, weights=mixture_weights(BEST_PARAMS)),
+                BEST_PARAMS.get("n_runs", 1),
+            )
 
         # Store results from multiple runs
         all_permutations = []
@@ -76,8 +102,15 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
         # Inner restarts, best-of-k on the score, read from the tuned pickle so
         # QSA is evaluated with the budget it was selected under. Barycenter
         # initialisation is deterministic, so its restarts return the identical
-        # answer and collapse to one.
-        inner_runs = 1 if init_method == "barycenter" else BEST_PARAMS.get("n_runs", 1)
+        # answer and collapse to one -- unless the guidance differs between them,
+        # which under the "all" blend it does, making four barycenter solves four
+        # genuinely different solves. Same rule as scripts/hyperopt_qsa.py.
+        varies = matrices is not None and BEST_PARAMS.get("centrality_type") == "all"
+        inner_runs = (
+            1
+            if init_method == "barycenter" and not varies
+            else BEST_PARAMS.get("n_runs", 1)
+        )
 
         for run_idx in range(num_restarts):
             method_start_time = time.time()
@@ -89,15 +122,27 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
                 run_seed = seed + run_idx * inner_runs + inner
 
                 # Initialize the QSA solver
-                qsa = QSA(
+                common = dict(
                     max_iter=steps,  # Maximum number of Frank-Wolfe iterations
                     tol=BEST_PARAMS.get("tol", 1e-8),  # Convergence tolerance
                     rng=run_seed,  # Random seed for reproducibility
                     verbose=False,  # Don't show progress bar
                 )
+                M = None if matrices is None else matrices[inner]
+                if matrices is None:
+                    qsa = QSA(**common)
+                else:
+                    qsa = CentralityQSA(
+                        centrality_weight=BEST_PARAMS["centrality_weight"],
+                        centrality_type=BEST_PARAMS["centrality_type"],
+                        centrality_division_constant=BEST_PARAMS[
+                            "centrality_division_constant"
+                        ],
+                        **common,
+                    )
 
                 # Solve the approximate symmetry problem
-                result = qsa.solve(A=A, c=c, P0=init_method)
+                result = qsa.solve(A=A, c=c, P0=init_method, M=M)
 
                 # Extract the doubly stochastic matrix P
                 P_ds = result["P"]
@@ -165,7 +210,7 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
 
         # Get output paths and save permutation
         _, _, _, pickle_base_name = get_permutation_output_paths(
-            graph_file, graph_idx, graph_type, "qsa"
+            graph_file, graph_idx, graph_type, ALGORITHM
         )
 
         # Save all permutations to the same CSV file
@@ -174,7 +219,7 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
             graph_file,
             graph_idx,
             graph_type,
-            "qsa",
+            ALGORITHM,
             all_permutations=all_permutations,
             all_values=all_values,
             all_fixed_points=all_fixed_points,
@@ -326,7 +371,7 @@ def main():
                     if args.index is not None and graph_idx != args.index:
                         continue
                     if is_already_processed(
-                        file, graph_idx, graph_type, algorithm="qsa"
+                        file, graph_idx, graph_type, algorithm=ALGORITHM
                     ):
                         print(
                             f"  Skipping already processed graph {graph_idx} in {file}"
@@ -378,7 +423,7 @@ def main():
     print("\nCollecting results by file...")
     for file, file_result_list in file_results.items():
         if file_result_list:
-            collect_results_for_file(file_result_list, algorithm="qsa")
+            collect_results_for_file(file_result_list, algorithm=ALGORITHM)
 
     print(f"Processed {len(results)} graphs in total.")
     print("Done!")

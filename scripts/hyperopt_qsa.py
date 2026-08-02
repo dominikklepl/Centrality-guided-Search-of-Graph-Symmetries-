@@ -1,4 +1,17 @@
 #!/usr/bin/env python3
+"""Optuna search for the QSA arms.
+
+One script, two arms, switched by `SYM_QSA_VARIANT`, exactly as
+`scripts/hyperopt_tabu.py` switches TS and SGTS:
+
+    SYM_QSA_VARIANT=qsa    (default)  plain QSA     -> hyperparameters/qsa_hyperopt*/
+    SYM_QSA_VARIANT=sgqsa            guided SGQSA  -> hyperparameters/qsa_centrality_hyperopt*/
+
+The guided space is the unguided space plus exactly the three knobs of
+`hyperopt_population.guidance_space`, under the same budget, batching, pruning,
+weighting and feasibility handling -- so the arms differ in the guidance and in
+nothing else.
+"""
 import os
 import sys
 import optuna
@@ -10,9 +23,19 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 # Import the QSA algorithm
 from src.qsa.opt import QSA  # noqa: E402
+from src.qsa.qsa_centrality import CentralityQSA, restart_matrices  # noqa: E402
 from src.utils.objective import hungarian_decode_feasible  # noqa: E402
 
 import hyperopt_common as hc  # noqa: E402
+# Imported rather than re-declared so every guided arm searches identical
+# guidance bounds; a second copy of these three lines is how two arms drift.
+from hyperopt_population import guidance_space  # noqa: E402
+
+VARIANT = os.environ.get("SYM_QSA_VARIANT", "qsa").lower()
+if VARIANT not in ("qsa", "sgqsa"):
+    raise SystemExit(f"SYM_QSA_VARIANT must be 'qsa' or 'sgqsa', got {VARIANT!r}")
+METHOD = "qsa" if VARIANT == "qsa" else "qsa_centrality"
+GUIDED = VARIANT == "sgqsa"
 
 # Set from the CLI in __main__; module level so objective() can read them.
 # The default is the adopted V2 objective S'; --metric s is the V1 variant.
@@ -50,6 +73,9 @@ BATCHES = []
 GRAPH_WORKERS = 1
 # Aggregation convention for the per-graph objective values; see hc.graph_weight.
 WEIGHTING = "graph"
+# How the fixed-point collapse is kept out of the search; overwritten from the
+# CLI in __main__. See hyperopt_common.fold_results.
+FEASIBILITY = "constraint"
 
 
 def evaluate_graph(A, params, metric, seed):
@@ -60,21 +86,65 @@ def evaluate_graph(A, params, metric, seed):
     The seed is passed explicitly for the same reason -- it used to be read from
     the module-level SEED, which a spawned worker would not have seen.
     """
+    # The guidance each restart gets. `None` for the unguided arm; otherwise one
+    # matrix per restart, which under "all" is a different centrality measure each
+    # time and under "mixture" is the same blended matrix every time.
+    matrices = None
+    if "centrality_weight" in params:
+        matrices = restart_matrices(A, params, params["n_runs"])
+
     # Barycenter initialisation is deterministic, so its restarts return the
     # identical answer and only the random initialisations can use the budget.
     # Collapsing them is not a budget advantage -- there is nothing to be best of.
-    runs = 1 if params["init_method"] == "barycenter" else params["n_runs"]
+    #
+    # The rule keys off the guidance as well as the init, because a deterministic
+    # init does not make the restarts identical if their guidance differs: under
+    # "all" the four barycenter solves differ in their similarity matrix and are
+    # four genuinely different solves. Under "mixture", and in the unguided arm,
+    # they are one solve repeated and are collapsed.
+    varies = matrices is not None and params["centrality_type"] == "all"
+    runs = 1 if params["init_method"] == "barycenter" and not varies else params["n_runs"]
 
-    best = float("inf")
+    # Best of the restarts on the objective, carrying that run's collapse
+    # violation with it -- the violation of the run that was *selected*, not the
+    # best violation seen, or a configuration could be credited with the score
+    # of one restart and the feasibility of another.
+    #
+    # Non-degenerate restarts come first and only then does the score decide,
+    # which is the inner selection of docs/selection_protocol.md section 2. The
+    # predicate is `violation > 0` rather than a call to restart_key, and the two
+    # are the same test: collapse_violation is positive exactly when F > n/2 and
+    # D > 0, including the D = 0 exemption for the exact automorphisms six of the
+    # training graphs admit. Selecting on the score alone here would be actively
+    # harmful, because a collapsed restart has a spuriously *low* S'.
+    #
+    # This matters only for the random initialisations. Barycenter collapses to
+    # runs = 1 above, which is the sense in which QSA is the deterministic
+    # exception -- init_method is a tuned categorical, so the random arms really
+    # do run four restarts and really do need the ordering.
+    best = (float("inf"), 0.0)
+    best_key = None
     for run in range(runs):
-        qsa = QSA(
+        common = dict(
             max_iter=params["max_iter"],
             tol=params["tol"],
             rng=seed + run,
             verbose=0,
         )
+        # The guided arm instantiates the class the guided runner instantiates,
+        # so tuning and evaluation cannot diverge in anything but the seed.
+        M = None if matrices is None else matrices[run]
+        if matrices is None:
+            qsa = QSA(**common)
+        else:
+            qsa = CentralityQSA(
+                centrality_weight=params["centrality_weight"],
+                centrality_type=params["centrality_type"],
+                centrality_division_constant=params["centrality_division_constant"],
+                **common,
+            )
 
-        result = qsa.solve(A=A, c=params["c"], P0=params["init_method"])
+        result = qsa.solve(A=A, c=params["c"], P0=params["init_method"], M=M)
 
         # Extract the doubly stochastic matrix P
         P_ds = result["P"]
@@ -84,10 +154,13 @@ def evaluate_graph(A, params, metric, seed):
         # is the global optimum of the unbounded objective, not a rare accident.
         P = hungarian_decode_feasible(P_ds)
 
-        # Score against the configured objective (S or S'); the >n/2 fixed-point
-        # rejection that drives tuning away from the collapse is applied inside
-        # objective_score.
-        best = min(best, hc.objective_score(A, P, metric=metric))
+        # Score against the configured objective (S or S') and record how far
+        # this rounding fell into the collapse; the constraint, not the score,
+        # is what drives tuning away from it.
+        candidate = hc.score_and_violation(A, P, metric=metric)
+        key = (1 if candidate[1] > 0.0 else 0, candidate[0])
+        if best_key is None or key < best_key:
+            best, best_key = candidate, key
 
     return best
 
@@ -120,6 +193,8 @@ def objective(trial):
         "max_iter": MAX_ITER,
         "n_runs": RUNS,
     }
+    if GUIDED:
+        params.update(guidance_space(trial))
 
     # Everything the runner needs, budget included, so the pickle and the search
     # cannot disagree about what was tuned.
@@ -143,19 +218,25 @@ def objective(trial):
 
         # No prune check after the final batch: the trial is finished, and
         # pruning it there would discard a complete observation.
+        value, constraint, cstats = hc.fold_results(res, seen, WEIGHTING, FEASIBILITY)
+        # Recorded every batch, not only at the end, so a pruned trial still
+        # tells the sampler whether it was collapsing.
+        hc.record_constraint(trial, constraint, cstats)
+
         if step < len(BATCHES):
-            trial.report(hc.aggregate(res, seen, WEIGHTING), step)
+            trial.report(value, step)
             if trial.should_prune():
                 raise optuna.TrialPruned()
 
-    return hc.aggregate(res, seen, WEIGHTING)
+    return value
 
 
 # Main execution when script is run directly
 if __name__ == "__main__":
-    cfg = hc.parse_args("qsa", default_trials=N_TRIALS, default_seed=SEED)
+    cfg = hc.parse_args(METHOD, default_trials=N_TRIALS, default_seed=SEED)
     METRIC = cfg.metric
     WEIGHTING = cfg.weighting
+    FEASIBILITY = cfg.feasibility
     DATA_DIR = cfg.data_dir
     SEED = cfg.seed
 
@@ -175,9 +256,15 @@ if __name__ == "__main__":
 
     study = hc.build_study(cfg)
 
+    # cfg.trials is a total, not an increment: this search may be a
+    # continuation resubmission into an existing journal. See
+    # hyperopt_common.remaining_trials.
+    todo = hc.remaining_trials(cfg, study)
+    print(f"  trials    : {todo} remaining of {cfg.trials} target")
+
     study.optimize(
         objective,
-        n_trials=cfg.trials,
+        n_trials=todo,
         n_jobs=cfg.n_jobs,
         show_progress_bar=cfg.n_jobs == 1,
     )

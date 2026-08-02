@@ -14,8 +14,9 @@ PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(PROJECT_ROOT)
 
 import run_tabu  # noqa: E402
-from src.tabu.tabu_centrality import CENTRALITIES, guided_tabu  # noqa: E402
+from src.tabu.tabu_centrality import guided_tabu  # noqa: E402
 from src.utils.experiment_utils import hyperparams_path  # noqa: E402
+from src.utils.objective import mixture_weights  # noqa: E402
 
 ALGORITHM = "tabu_centrality"
 
@@ -26,26 +27,6 @@ def load_best_params():
         params = pickle.load(f)
     print(f"Loaded optimized hyperparameters: {params}")
     return params
-
-
-def weights_from(params):
-    """The mixture weights, however the tuner recorded them.
-
-    `resolved_params` carries a `weights` dict; a study finalised before that
-    attribute existed carries the four flat `w_{centrality}` keys instead. A
-    mixture configuration with neither is refused rather than run: `guided_tabu`
-    would fall back to uniform weights and quietly evaluate a configuration the
-    search never selected.
-    """
-    if params.get("weights"):
-        return params["weights"]
-    flat = {c: params[f"w_{c}"] for c in CENTRALITIES if f"w_{c}" in params}
-    if params.get("centrality_type") == "mixture" and not flat:
-        raise SystemExit(
-            "centrality_type='mixture' but no weights in best_params.pkl -- "
-            "re-run scripts/hyperopt_finalize.py against a study whose trials "
-            "recorded resolved_params")
-    return flat or None
 
 
 def search(A, params, seed):
@@ -60,7 +41,7 @@ def search(A, params, seed):
         centrality_type=params["centrality_type"],
         beta=params["beta"],
         candidate_fraction=params["candidate_fraction"],
-        weights=weights_from(params),
+        weights=mixture_weights(params),
         seed=seed,
         fp=params.get("max_fixed_points"),
         patience=params.get("patience"),

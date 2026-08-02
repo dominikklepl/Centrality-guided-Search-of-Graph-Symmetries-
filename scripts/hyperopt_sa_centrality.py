@@ -13,6 +13,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from src.annealing.sa_eigenvector_two_step import annealing  # noqa: E402
 
 import hyperopt_common as hc  # noqa: E402
+from hyperopt_population import guidance_space  # noqa: E402
 
 # Set from the CLI in __main__; module level so objective() can read them.
 # The default is the adopted V2 objective S'; --metric s is the V1 variant.
@@ -35,6 +36,9 @@ BATCHES = []
 GRAPH_WORKERS = 1
 # Aggregation convention for the per-graph objective values; see hc.graph_weight.
 WEIGHTING = "graph"
+# How the fixed-point collapse is kept out of the search; overwritten from the
+# CLI in __main__. See hyperopt_common.fold_results.
+FEASIBILITY = "constraint"
 
 
 # SA's stopping protocol (adopted 2026-08-01): a cap high enough never to bind
@@ -52,6 +56,12 @@ WEIGHTING = "graph"
 STEPS = 1_000_000
 PATIENCE = 40_000
 
+# Restarts per graph, matching plain SA's `runs=4` in `scripts/hyperopt_sa.py`.
+# It used to be left at the old default of 1, which multiplied to four anneals
+# only because "all" ran one per centrality measure; `annealing` now spends
+# `runs` anneals whatever the blend, so the count has to be stated.
+RUNS = 4
+
 def evaluate_graph(A, params, metric):
     """One graph, one configuration -- the unit of work handed to a worker.
 
@@ -63,15 +73,18 @@ def evaluate_graph(A, params, metric):
         b=None,
         temp=params["temp"],
         steps=STEPS,
+        runs=RUNS,
         patience=PATIENCE,
         division_constant=params["division_constant"],
         probability_constant=params["probability_constant"],
         centrality_type=params["centrality_type"],
+        weights=params["weights"],
     )
 
-    # Score against the configured objective (S or S'); the >n/2 fixed-point
-    # rejection of V1 is applied inside objective_score_from_perm.
-    return hc.objective_score_from_perm(A, best_state, metric=metric)
+    # `(value, collapse violation)`. The value is the honest metric even when
+    # the solution collapsed; keeping the collapse out of the search is the
+    # constraint's job, not the score's. Evaluation applies neither.
+    return hc.score_and_violation_from_perm(A, best_state, metric=metric)
 
 
 def objective(trial):
@@ -85,15 +98,24 @@ def objective(trial):
     t_lo, t_hi = hc.temp_range()
     params = {
         "temp": trial.suggest_float("temp", t_lo, t_hi, log=True),
-        "division_constant": trial.suggest_float("division_constant", 0.001, 10.0, log=True),
         "probability_constant": trial.suggest_float("probability_constant", 0.001, 10.0, log=True),
-        "centrality_type": "all" #trial.suggest_categorical("centrality_type", ["eigenvector", "betweenness", "degree", "clustering"]),
     }
+    # The blend mode and the weights it conditions on, shared verbatim with every
+    # other guided arm; `division_constant` is annealing's name for the shape
+    # constant the population arms call `centrality_division_constant`, and the
+    # bounds were already identical.
+    # SGSA takes no guidance weight: the similarity matrix *is* the move proposal
+    # distribution, whose strength is set by `division_constant` against the
+    # `probability_constant` floor, so there is nothing for a weight to scale.
+    params.update(
+        guidance_space(trial, dc_key="division_constant", with_weight=False)
+    )
 
     # The budget travels with the tuned configuration, so the runner cannot
     # evaluate at a different one than the search selected under.
     params["steps"] = STEPS
     params["patience"] = PATIENCE
+    params["runs"] = RUNS
     trial.set_user_attr("resolved_params", params)
 
     # One stratified batch at a time, each batch evaluated across GRAPH_WORKERS
@@ -114,12 +136,17 @@ def objective(trial):
 
         # No prune check after the final batch: the trial is finished, and
         # pruning it there would discard a complete observation.
+        value, constraint, cstats = hc.fold_results(res, seen, WEIGHTING, FEASIBILITY)
+        # Recorded every batch, not only at the end, so a pruned trial still
+        # tells the sampler whether it was collapsing.
+        hc.record_constraint(trial, constraint, cstats)
+
         if step < len(BATCHES):
-            trial.report(hc.aggregate(res, seen, WEIGHTING), step)
+            trial.report(value, step)
             if trial.should_prune():
                 raise optuna.TrialPruned()
 
-    return hc.aggregate(res, seen, WEIGHTING)
+    return value
 
 
 # Main execution when script is run directly
@@ -127,6 +154,7 @@ if __name__ == "__main__":
     cfg = hc.parse_args("sa_centrality", default_trials=N_TRIALS, default_seed=SEED)
     METRIC = cfg.metric
     WEIGHTING = cfg.weighting
+    FEASIBILITY = cfg.feasibility
     DATA_DIR = cfg.data_dir
     SEED = cfg.seed
 
@@ -146,9 +174,15 @@ if __name__ == "__main__":
 
     study = hc.build_study(cfg)
 
+    # cfg.trials is a total, not an increment: this search may be a
+    # continuation resubmission into an existing journal. See
+    # hyperopt_common.remaining_trials.
+    todo = hc.remaining_trials(cfg, study)
+    print(f"  trials    : {todo} remaining of {cfg.trials} target")
+
     study.optimize(
         objective,
-        n_trials=cfg.trials,
+        n_trials=todo,
         n_jobs=cfg.n_jobs,
         show_progress_bar=cfg.n_jobs == 1,
     )

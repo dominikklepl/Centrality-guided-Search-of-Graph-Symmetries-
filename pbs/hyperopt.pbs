@@ -38,8 +38,8 @@
 #   qsub -v METHOD=sa,LABEL=wide,SYM_TEMP_MIN=1e-8 pbs/hyperopt.pbs
 #
 # Variables (all optional except METHOD):
-#   METHOD  sa | sa_centrality | qsa | basin | tabu | tabu_centrality | pso |
-#           pso_centrality | aco | aco_centrality | de | de_centrality
+#   METHOD  sa | sa_centrality | qsa | qsa_centrality | basin | tabu |
+#           tabu_centrality | pso | pso_centrality | de | de_centrality
 #                                                   (required)
 #   METRIC  s | sprime | sprime_rel                  (default sprime)
 #   WEIGHTING  graph | nodes | pairs -- how per-graph scores are averaged into
@@ -53,24 +53,34 @@
 #   WORKERS graph workers per trial                 (default $NCPUS)
 #   BATCHES stratified batches per trial            (default 2)
 #   PRUNER  none | median | hyperband               (default median)
+#   FEASIBILITY  constraint | reject -- how the F > n/2 collapse is kept out of
+#           the search. `constraint` hands a hinge violation to TPE via
+#           constraints_func and leaves the objective value honest; `reject`
+#           is the V1-era behaviour that overwrites the score with 1000.0.
+#                                                    (default constraint)
 #   LABEL   suffix isolating a variant search      (default none)
 #   SYM_TEMP_MIN / SYM_TEMP_MAX  annealing temperature bounds (sa* only)
 #   SYM_BASIN_M_FORM  both | ratio | int -- pin the embedding-dimension
 #                     parametrisation instead of searching it (basin only)
-#   SYM_BASIN_M_RATIO_MAX  upper bound on m/n in the ratio form  (default 50)
+#   SYM_BASIN_M_RATIO_MIN  lower bound on m/n in the ratio form  (default 0.05)
+#                     Below 1 is the low-rank regime: m < n, fewer parameters
+#                     than the dense relaxation. Sampled log-uniform.
+#   SYM_BASIN_M_RATIO_MAX  upper bound on m/n in the ratio form  (default 60)
 #   SYM_BASIN_M_INT_MAX    upper bound on absolute m             (default 5000)
 #   SYM_QSA_C_MIN / SYM_QSA_C_MAX  diagonal-penalty bounds (qsa only; the scale
 #                     turns logarithmic when the floor drops below 1)
-#   SYM_TABU_VARIANT  tabu | sgts | sgts_mix -- which tabu arm to search
+#   SYM_TABU_VARIANT  tabu | sgts -- which tabu arm to search
 #   SYM_TABU_GUIDANCE_MODE  mask | bias | both -- pin how the guidance acts
 #                     instead of letting the search pick the channel
 #   SYM_TABU_MAX_FP   cap on tr(P) during the search (default n-2, the same cap
 #                     SA uses and the same one the tabu runners apply at
 #                     evaluation; set it only to deviate deliberately)
-#   SYM_TABU_ITER_LO / SYM_TABU_ITER_HI  bounds of the tabu iteration budget,
-#                     which is tuned on a log scale (default 1000..200000). The
-#                     range must bracket the collapse onset (~7758/run at
-#                     n=100), or the search-only F > n/2 rejection never fires.
+#   SYM_TABU_ITERATIONS  tabu's iteration budget (default 30000). Fixed, not
+#                     tuned, and identical in both arms: the budget decides how
+#                     much compute the method gets, so a tuner given it makes
+#                     the guided/unguided ablation a compute comparison. Set it
+#                     for *both* arms or for neither.
+#   SYM_TABU_BIAS_MAX  upper bound on bias_strength           (default 1.0)
 #   SYM_TABU_PATIENCE  stop a tabu run after this many iterations without an
 #                     improvement of the incumbent best. Unset means stock Ro-TS,
 #                     which always spends the full budget. Shared by both arms,
@@ -90,6 +100,7 @@ TRIALS="${TRIALS:-500}"
 WORKERS="${WORKERS:-$CORES}"
 BATCHES="${BATCHES:-2}"
 PRUNER="${PRUNER:-median}"
+FEASIBILITY="${FEASIBILITY:-constraint}"
 LABEL="${LABEL:-}"
 
 # hyperopt_common derives its defaults from --metric alone, so a labelled run
@@ -112,15 +123,17 @@ fi
 if [[ "$WEIGHTING" != "graph" ]]; then
     SUFFIX="${SUFFIX}_${WEIGHTING}"
 fi
+if [[ "$FEASIBILITY" != "constraint" ]]; then
+    SUFFIX="${SUFFIX}_${FEASIBILITY}"
+fi
 # Both tabu arms share one search script, switched by an environment variable,
 # the way the GA arms share theirs. Everything downstream still keys off METHOD,
 # so the journal, study and output directory separate the arms as usual.
 SCRIPT="$METHOD"
 if [[ "$METHOD" == "tabu" || "$METHOD" == "tabu_centrality" ]]; then
     SCRIPT="tabu"
-    # An explicit SYM_TABU_VARIANT wins, which is how the mixture arm
-    # (SYM_TABU_VARIANT=sgts_mix) is selected -- it writes to the same METHOD as
-    # sgts and is separated from it by LABEL.
+    # An explicit SYM_TABU_VARIANT still wins; the retired sgts_mix arm was
+    # selected that way, and the blend is a searched parameter now.
     if [[ -z "${SYM_TABU_VARIANT:-}" ]]; then
         if [[ "$METHOD" == "tabu_centrality" ]]; then
             SYM_TABU_VARIANT="sgts"
@@ -129,6 +142,18 @@ if [[ "$METHOD" == "tabu" || "$METHOD" == "tabu_centrality" ]]; then
         fi
     fi
     export SYM_TABU_VARIANT
+fi
+# The QSA arms share one search script the same way.
+if [[ "$METHOD" == "qsa" || "$METHOD" == "qsa_centrality" ]]; then
+    SCRIPT="qsa"
+    if [[ -z "${SYM_QSA_VARIANT:-}" ]]; then
+        if [[ "$METHOD" == "qsa_centrality" ]]; then
+            SYM_QSA_VARIANT="sgqsa"
+        else
+            SYM_QSA_VARIANT="qsa"
+        fi
+    fi
+    export SYM_QSA_VARIANT
 fi
 if [[ -n "${SYM_TABU_MAX_FP:-}" ]]; then
     export SYM_TABU_MAX_FP
@@ -141,20 +166,25 @@ fi
 if [[ -n "${SYM_TABU_GUIDANCE_MODE:-}" ]]; then
     export SYM_TABU_GUIDANCE_MODE
 fi
-# Bounds of the tuned iteration budget. Set them for *both* arms or for
-# neither -- the same rule SYM_POP_MAX_ITER carries for pso/de.
-if [[ -n "${SYM_TABU_ITER_LO:-}" ]]; then
-    export SYM_TABU_ITER_LO
-fi
-if [[ -n "${SYM_TABU_ITER_HI:-}" ]]; then
-    export SYM_TABU_ITER_HI
-fi
-# The stagnation stop that makes a large budget affordable: the
-# incumbent is monotone in the budget, so stopping after this many barren
-# iterations discards only iterations that had produced nothing. Shared by both
-# arms for the same reason the cap is.
+# A stagnation stop, which tabu does not use by default and should not: the
+# patience sweep of 2026-08-01 never reached a plateau -- cap_bound is 0 in all
+# 360 rows and at n=100 the largest patience tried still had S' falling. Tabu
+# has not converged when patience fires, so there is no non-binding value.
 if [[ -n "${SYM_TABU_PATIENCE:-}" ]]; then
     export SYM_TABU_PATIENCE
+fi
+# Override the fixed budget. Both arms or neither -- an ablation whose guided
+# arm also buys more compute cannot attribute anything to guidance; the first
+# pair of searches picked 4112 against 6915 and half the apparent effect of the
+# guidance was the extra 68% of iterations.
+if [[ -n "${SYM_TABU_ITERATIONS:-}" ]]; then
+    export SYM_TABU_ITERATIONS
+fi
+# Upper bound on the guidance strength. Capped at 1 rather than 3 for V2: the
+# bias sweep showed everything above ~0.05 buys its apparent gain by collapsing
+# onto fixed points, so the top of the old range was pure degeneracy.
+if [[ -n "${SYM_TABU_BIAS_MAX:-}" ]]; then
+    export SYM_TABU_BIAS_MAX
 fi
 
 # The genetic algorithm does not come through here: islands() needs a chunk's
@@ -182,6 +212,9 @@ fi
 if [[ -n "${SYM_BASIN_M_FORM:-}" ]]; then
     export SYM_BASIN_M_FORM
 fi
+if [[ -n "${SYM_BASIN_M_RATIO_MIN:-}" ]]; then
+    export SYM_BASIN_M_RATIO_MIN
+fi
 if [[ -n "${SYM_BASIN_M_RATIO_MAX:-}" ]]; then
     export SYM_BASIN_M_RATIO_MAX
 fi
@@ -208,14 +241,15 @@ echo "label      : ${LABEL:-none}"
 echo "trials     : $TRIALS sequential"
 echo "workers    : $WORKERS graph workers x $BATCHES batches"
 echo "pruner     : $PRUNER"
+echo "feasible   : $FEASIBILITY (F > n/2 collapse guard)"
 echo "journal    : $JOURNAL"
 echo "study      : $STUDY"
 echo "out-dir    : $OUTDIR"
 echo "temp range : ${SYM_TEMP_MIN:-default}..${SYM_TEMP_MAX:-default}"
 echo "m form     : ${SYM_BASIN_M_FORM:-both}"
-echo "m bounds   : ratio<=${SYM_BASIN_M_RATIO_MAX:-50} int<=${SYM_BASIN_M_INT_MAX:-5000}"
+echo "m bounds   : ratio ${SYM_BASIN_M_RATIO_MIN:-0.05}..${SYM_BASIN_M_RATIO_MAX:-60} (log) int<=${SYM_BASIN_M_INT_MAX:-5000}"
 echo "qsa c      : ${SYM_QSA_C_MIN:-1.0}..${SYM_QSA_C_MAX:-30.0}"
-echo "tabu arm   : ${SYM_TABU_VARIANT:-n/a}, max F ${SYM_TABU_MAX_FP:-n-2}, iterations ${SYM_TABU_ITER_LO:-1000}..${SYM_TABU_ITER_HI:-200000} tuned, patience ${SYM_TABU_PATIENCE:-none}"
+echo "tabu arm   : ${SYM_TABU_VARIANT:-n/a}, max F ${SYM_TABU_MAX_FP:-n-2}, iterations ${SYM_TABU_ITERATIONS:-30000} fixed, patience ${SYM_TABU_PATIENCE:-none}"
 
 # One process. OPTUNA_WORKER_ID is deliberately left unset: it offsets the
 # sampler seed, which is only wanted when several processes share a study.
@@ -227,6 +261,7 @@ python "scripts/hyperopt_${SCRIPT}.py" \
     --graph-workers "$WORKERS" \
     --prune-batches "$BATCHES" \
     --pruner "$PRUNER" \
+    --feasibility "$FEASIBILITY" \
     --storage "$JOURNAL" \
     --study-name "$STUDY" \
     --out-dir "$OUTDIR" \
@@ -236,6 +271,7 @@ echo "search finished, failed=$failed"
 python scripts/hyperopt_finalize.py "$METHOD" \
     --metric "$METRIC" \
     --weighting "$WEIGHTING" \
+    --feasibility "$FEASIBILITY" \
     --storage "$JOURNAL" \
     --study-name "$STUDY" \
     --out-dir "$OUTDIR"
