@@ -3,6 +3,7 @@ import random
 import numpy as np
 from .annealer import Annealer
 from .sprime import SPrimeAnnealMixin
+from ..utils.objective import restart_key
 
 class SymmetryAproximator(SPrimeAnnealMixin, Annealer):
     def __init__(self, state, A, B, mfp):
@@ -141,7 +142,7 @@ def annealing(a, b=None, temp=1, steps=20000, runs=1, fp=None, patience=None,
     `steps_offered` (`runs * steps`) -- the evidence that the cap was high enough
     to be irrelevant, matching the contract of `src/tabu/tabu.py:robust_tabu`.
     """
-    best_state, best_energy = None, None
+    best_state, best_energy, best_key = None, None, None
     N = len(a)
     mfp = N - 2 if fp is None else fp
     total_used = 0
@@ -164,8 +165,11 @@ def annealing(a, b=None, temp=1, steps=20000, runs=1, fp=None, patience=None,
         # recomputed from scratch rather than trusting the incremental value
         fps = count_fp(state)
         e = 4 * SA.energy() / (N*(N-1) - fps*(fps-1))
-        if best_energy is None or e < best_energy:
-            best_state, best_energy = state, e
+        # Non-degenerate restarts first, then score; see
+        # src/utils/objective.py:restart_key and docs/selection_protocol.md.
+        key = restart_key(e, fps, N)
+        if best_key is None or key < best_key:
+            best_state, best_energy, best_key = state, e, key
     if stats is not None:
         stats["steps_used"] = total_used
         stats["steps_offered"] = runs * steps

@@ -55,6 +55,9 @@ BATCHES = []
 GRAPH_WORKERS = 1
 # Aggregation convention for the per-graph objective values; see hc.graph_weight.
 WEIGHTING = "graph"
+# How the fixed-point collapse is kept out of the search; overwritten from the
+# CLI in __main__. See hyperopt_common.fold_results.
+FEASIBILITY = "constraint"
 
 
 def evaluate_graph(A, params, metric, max_iter, seed, use_gpu):
@@ -93,8 +96,10 @@ def evaluate_graph(A, params, metric, max_iter, seed, use_gpu):
     )
 
     # multi_restart already returns S, but rescoring here keeps the objective
-    # selectable (S vs S') and applies the search-only >n/2 rejection.
-    return hc.objective_score(A, P, metric=metric)
+    # selectable (S vs S') and yields the collapse violation alongside it. The
+    # value is the honest metric even for a collapsed solution; keeping the
+    # collapse out of the search is the constraint's job.
+    return hc.score_and_violation(A, P, metric=metric)
 
 
 def objective(trial):
@@ -153,12 +158,27 @@ def objective(trial):
     # Both ceilings are overridable because the first pinned pair of searches ran
     # into them: the ratio search settled at m = 49.91 n against a ceiling of 50,
     # pressed flat against the bound, so its optimum was truncated rather than
-    # found. A bound the optimum sits on is not a result.
-    ratio_max = float(os.environ.get("SYM_BASIN_M_RATIO_MAX", 50.0))
+    # found. A bound the optimum sits on is not a result. The ceiling is 60 from
+    # 2026-08-02 for the same reason -- it gives the optimum somewhere to go.
+    #
+    # The floor moved from 1.0 to 0.05 on the same date, and matters more. At a
+    # floor of 1.0 the ratio form can only express m >= n, so S and T carry
+    # 2*n*m >= 2n^2 parameters against n^2 for the dense doubly-stochastic
+    # relaxation BASIN is meant to factorise: the low-rank regime was outside the
+    # search space entirely, and no scalability claim (R4.4) could be made from a
+    # parametrisation that is strictly larger than the thing it replaces. 0.05
+    # reaches m = 5 at n = 100.
+    #
+    # Sampled on a log scale because the range now spans three orders of
+    # magnitude. Linear sampling would put ~1.6% of the mass below m = n and
+    # spend the rest re-confirming the over-parametrised regime already known to
+    # score 0.1108.
+    ratio_min = float(os.environ.get("SYM_BASIN_M_RATIO_MIN", 0.05))
+    ratio_max = float(os.environ.get("SYM_BASIN_M_RATIO_MAX", 60.0))
     int_max = int(os.environ.get("SYM_BASIN_M_INT_MAX", 5000))
     if params["m_is_ratio"]:
         # float -> BASIN reads it as a ratio of n
-        params["m"] = trial.suggest_float("m_float", 1.0, ratio_max)
+        params["m"] = trial.suggest_float("m_float", ratio_min, ratio_max, log=True)
     else:
         params["m"] = trial.suggest_int("m_int", 1, int_max)
 
@@ -226,12 +246,17 @@ def objective(trial):
 
         # No prune check after the final batch: the trial is finished, and
         # pruning it there would discard a complete observation.
+        value, constraint, cstats = hc.fold_results(res, seen, WEIGHTING, FEASIBILITY)
+        # Recorded every batch, not only at the end, so a pruned trial still
+        # tells the sampler whether it was collapsing.
+        hc.record_constraint(trial, constraint, cstats)
+
         if step < len(BATCHES):
-            trial.report(hc.aggregate(res, seen, WEIGHTING), step)
+            trial.report(value, step)
             if trial.should_prune():
                 raise optuna.TrialPruned()
 
-    return hc.aggregate(res, seen, WEIGHTING)
+    return value
 
 
 # Main execution when script is run directly
@@ -239,6 +264,7 @@ if __name__ == "__main__":
     cfg = hc.parse_args("basin", default_trials=N_TRIALS, default_seed=SEED)
     METRIC = cfg.metric
     WEIGHTING = cfg.weighting
+    FEASIBILITY = cfg.feasibility
     DATA_DIR = cfg.data_dir
     SEED = cfg.seed
 
@@ -258,9 +284,15 @@ if __name__ == "__main__":
 
     study = hc.build_study(cfg)
 
+    # cfg.trials is a total, not an increment: this search may be a
+    # continuation resubmission into an existing journal. See
+    # hyperopt_common.remaining_trials.
+    todo = hc.remaining_trials(cfg, study)
+    print(f"  trials    : {todo} remaining of {cfg.trials} target")
+
     study.optimize(
         objective,
-        n_trials=cfg.trials,
+        n_trials=todo,
         n_jobs=cfg.n_jobs,
         show_progress_bar=cfg.n_jobs == 1,
     )

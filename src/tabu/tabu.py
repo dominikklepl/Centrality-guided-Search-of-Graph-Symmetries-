@@ -38,6 +38,7 @@ Three things differ from stock Ro-TS, all forced by our problem:
 import numpy as np
 
 from .delta import apply_swap, build_delta, cost, permuted
+from ..utils.objective import restart_key
 
 INF = np.inf
 
@@ -268,7 +269,7 @@ def robust_tabu(A, iterations=10000, tenure_lo=0.9, tenure_hi=1.1, runs=1,
     mfp = n - 2 if fp is None else fp
     rng = np.random.default_rng(seed)
 
-    best_state, best_energy = None, None
+    best_state, best_energy, best_key = None, None, None
     total_used = 0
     for _ in range(runs):
         state, reported, used = _one_run(A, n, iterations, tenure_lo, tenure_hi, mfp,
@@ -289,8 +290,11 @@ def robust_tabu(A, iterations=10000, tenure_lo=0.9, tenure_hi=1.1, runs=1,
         if fps > mfp:
             raise AssertionError(
                 f"tabu returned a permutation with F={fps} above the cap {mfp}")
-        if best_energy is None or e < best_energy:
-            best_state, best_energy = state, e
+        # Non-degenerate restarts first, then score; see
+        # src/utils/objective.py:restart_key and docs/selection_protocol.md.
+        key = restart_key(e, fps, n)
+        if best_key is None or key < best_key:
+            best_state, best_energy, best_key = state, e, key
 
     if stats is not None:
         stats["iterations_used"] = total_used

@@ -73,8 +73,19 @@ qsub -v METHOD=basin,METRIC=sprime,TRIALS=500 pbs/hyperopt.pbs
 
 `--metric`, `--weighting` and the journal plumbing live in
 `scripts/hyperopt_common.py`, so every search enumerates the training graphs in the
-same order and rejects `F > n/2` the same way. That rejection is **search-only** --
-evaluation never applies it, because fixed points can be genuine and S' already
+same order and handles the fixed-point collapse the same way.
+
+**Feasibility.** `F > n/2` is a **constraint on the sampler**, not a penalty on the
+score (`--feasibility constraint`, the default). Each graph contributes a hinge
+violation `max(0, (F - n/2) / n)`; the trial's constraint is the weighted mean of
+those, recorded after every batch so a pruned trial still reports whether it was
+collapsing, and handed to `TPESampler(constraints_func=...)`. The objective value
+stays the honest S' even for a collapsed solution. The older behaviour -- replacing
+the score with `REJECT_SCORE = 1000.0` -- is still reachable as
+`--feasibility reject`, but it puts a cliff in the response surface that TPE models
+badly: the tabu searches converged to configurations sitting just under it with the
+guidance effectively switched off. Either way this is **search-only**; evaluation
+applies no fixed-point rejection, because fixed points can be genuine and S' already
 normalises for them.
 
 **Weighting.** `graph` is the macro-average, one vote per graph; `pairs` weights by

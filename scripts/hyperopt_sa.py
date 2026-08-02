@@ -35,6 +35,9 @@ BATCHES = []
 GRAPH_WORKERS = 1
 # Aggregation convention for the per-graph objective values; see hc.graph_weight.
 WEIGHTING = "graph"
+# How the fixed-point collapse is kept out of the search; overwritten from the
+# CLI in __main__. See hyperopt_common.fold_results.
+FEASIBILITY = "constraint"
 
 
 # SA's stopping protocol (adopted 2026-08-01): a cap high enough never to bind
@@ -72,9 +75,10 @@ def evaluate_graph(A, params, metric):
         runs=4,
     )
 
-    # Score against the configured objective (S or S'); the >n/2 fixed-point
-    # rejection of V1 is applied inside objective_score_from_perm.
-    return hc.objective_score_from_perm(A, best_state, metric=metric)
+    # `(value, collapse violation)`. The value is the honest metric even when
+    # the solution collapsed; keeping the collapse out of the search is the
+    # constraint's job, not the score's. Evaluation applies neither.
+    return hc.score_and_violation_from_perm(A, best_state, metric=metric)
 
 
 def objective(trial):
@@ -111,12 +115,17 @@ def objective(trial):
 
         # No prune check after the final batch: the trial is finished, and
         # pruning it there would discard a complete observation.
+        value, constraint, cstats = hc.fold_results(res, seen, WEIGHTING, FEASIBILITY)
+        # Recorded every batch, not only at the end, so a pruned trial still
+        # tells the sampler whether it was collapsing.
+        hc.record_constraint(trial, constraint, cstats)
+
         if step < len(BATCHES):
-            trial.report(hc.aggregate(res, seen, WEIGHTING), step)
+            trial.report(value, step)
             if trial.should_prune():
                 raise optuna.TrialPruned()
 
-    return hc.aggregate(res, seen, WEIGHTING)
+    return value
 
 
 # Main execution when script is run directly
@@ -124,6 +133,7 @@ if __name__ == "__main__":
     cfg = hc.parse_args("sa", default_trials=N_TRIALS, default_seed=SEED)
     METRIC = cfg.metric
     WEIGHTING = cfg.weighting
+    FEASIBILITY = cfg.feasibility
     DATA_DIR = cfg.data_dir
     SEED = cfg.seed
 
@@ -143,9 +153,15 @@ if __name__ == "__main__":
 
     study = hc.build_study(cfg)
 
+    # cfg.trials is a total, not an increment: this search may be a
+    # continuation resubmission into an existing journal. See
+    # hyperopt_common.remaining_trials.
+    todo = hc.remaining_trials(cfg, study)
+    print(f"  trials    : {todo} remaining of {cfg.trials} target")
+
     study.optimize(
         objective,
-        n_trials=cfg.trials,
+        n_trials=todo,
         n_jobs=cfg.n_jobs,
         show_progress_bar=cfg.n_jobs == 1,
     )
