@@ -102,6 +102,17 @@ def evaluate_graph(A, params, weight, centrality_type, metric, seed):
     return score, violation, int(round(float(np.trace(P))))
 
 
+def write_rows(path, rows):
+    """The sweep so far, as CSV."""
+    import csv
+
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--params", default="hyperparameters/basin_hyperopt/best_params.pkl",
@@ -150,14 +161,11 @@ def main():
         print(f"  {centrality:12s} w={weight:<5g} mean S'={r['mean_sprime']:.5f}  "
               f"collapsed {r['n_collapsed']}/{len(graphs)}  "
               f"mean F={r['mean_fixed_points']:.1f}")
+        # Rewritten after every cell, not once at the end: a cell is a full pass
+        # over the training set, and a walltime kill 20 cells in would otherwise
+        # leave nothing on disk.
+        write_rows(cfg.out, rows)
 
-    import csv
-
-    os.makedirs(os.path.dirname(cfg.out) or ".", exist_ok=True)
-    with open(cfg.out, "w", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
     print(f"\nwrote {cfg.out}")
 
     base = rows[0]["mean_sprime"]

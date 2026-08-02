@@ -18,15 +18,20 @@ WORKDIR=~/projects/finding-graph-symmetries
 cd $WORKDIR || exit 1
 source .venv/bin/activate
 mkdir -p logs results
-exec > logs/${PBS_JOBNAME}.out 2> logs/${PBS_JOBNAME}.err
+# The job id, not just the name: the sweep is run more than once -- against the
+# V1 configuration now and against the adopted one when BASIN's search finishes
+# -- and two concurrent runs sharing one log tell you nothing about either.
+exec > logs/${PBS_JOBNAME}.${PBS_JOBID%%.*}.out 2> logs/${PBS_JOBNAME}.${PBS_JOBID%%.*}.err
 
 PARAMS=${PARAMS:-hyperparameters/basin_hyperopt/best_params.pkl}
 DATA=${DATA:-data/training/}
 METRIC=${METRIC:-sprime}
 DC=${DC:-1.0}
+OUT=${OUT:-results/basin_guidance_ab.csv}
 
 echo "Node: $(hostname) | Start: $(date)"
 echo "params $PARAMS | data $DATA | metric $METRIC | division constant $DC"
+echo "out    $OUT"
 
 python scripts/basin_guidance_ab.py \
     --params "$PARAMS" \
@@ -34,6 +39,6 @@ python scripts/basin_guidance_ab.py \
     --metric "$METRIC" \
     --division-constant "$DC" \
     --workers 32 \
-    --out results/basin_guidance_ab.csv
+    --out "$OUT"
 
 echo "Done: $(date)"
