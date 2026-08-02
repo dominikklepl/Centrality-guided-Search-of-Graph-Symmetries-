@@ -243,34 +243,40 @@ def test_stored_value_and_fixed_points_reconstruct_the_reported_sprime():
 def test_mixture_weights_survive_the_round_trip_to_the_runner():
     """The runner must reconstruct the tuner's weights, or refuse to run.
 
-    `centrality_type` is pinned and `weights` is assembled from four separate
-    suggestions, so neither reaches `study.best_params`. A pickle missing them
-    would make `guided_tabu` fall back to a uniform mixture -- a configuration the
-    search never selected -- without any error.
+    `weights` is assembled from four separate suggestions, so it never reaches
+    `study.best_params`. A pickle missing it would make `guided_tabu` fall back
+    to a uniform mixture -- a configuration the search never selected -- without
+    any error.
+
+    `mixture_weights` is the shared reader every guided runner uses, so this
+    refusal is not one runner's private diligence.
     """
-    import run_tabu_centrality as rtc
+    from src.utils.objective import mixture_weights
 
     w = {c: 0.25 + 0.1 * i for i, c in enumerate(CENTRALITIES)}
-    assert rtc.weights_from({"centrality_type": "mixture", "weights": w}) == w
+    assert mixture_weights({"guidance_blend": "mixture", "weights": w}) == w
     flat = {f"w_{c}": v for c, v in w.items()}
-    assert rtc.weights_from(dict(flat, centrality_type="mixture")) == w
-    assert rtc.weights_from({"centrality_type": "all"}) is None
+    assert mixture_weights(dict(flat, guidance_blend="mixture")) == w
+    assert mixture_weights({"guidance_blend": "all"}) is None
     with pytest.raises(SystemExit):
-        rtc.weights_from({"centrality_type": "mixture"})
+        mixture_weights({"guidance_blend": "mixture"})
 
 
-def test_iteration_budget_is_searched_on_a_log_range(monkeypatch):
-    """`iterations` is tuned, over a range that spans the collapse onset.
+def test_iteration_budget_is_fixed_and_not_searched(monkeypatch):
+    """`iterations` is a constant, absent from the space, above the onset.
 
-    The budget is the only lever separating tabu's stable regime from the
-    fixed-point collapse, so the search needs it (decision of 2026-08-01). The
-    range must bracket the onset (~7758 iterations per run at n=100): pinned
-    below it, as V1's 5000 was, the search-only `F > n/2` rejection never fires
-    and the collapse is simply hidden rather than avoided.
+    Tuning it does not tune a hyperparameter, it hands the tuner control of how
+    much compute the method gets: the first V2 searches picked 4112 for TS
+    against 6915 for SGTS, and that difference alone accounts for about half the
+    arms' S' gap. Both arms must therefore be given the same fixed budget.
 
-    The cost is that the two arms may settle on different budgets, as the first
-    V2 searches did (19458 vs 3315); that is reported as wall time per arm
-    alongside S', not suppressed by pinning.
+    It must nonetheless sit *above* the collapse onset (~7758 iterations per run
+    at n=100). A budget small enough to make the near-identity unreachable would
+    make TS the one method whose feasible set is enforced by its stopping rule
+    rather than by the constraint every other method faces.
+
+    The dimension must be absent from the space, not present with collapsed
+    bounds, so TPE is never asked to model a constant.
     """
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
     import hyperopt_tabu as ht
@@ -289,9 +295,12 @@ def test_iteration_budget_is_searched_on_a_log_range(monkeypatch):
 
     t = Trial()
     params = ht.suggest(t)
-    assert ("iterations", ht.ITERATIONS_LO, ht.ITERATIONS_HI, True) in t.asked
-    assert params["iterations"] == ht.ITERATIONS_LO
-    assert ht.ITERATIONS_LO <= 7758 <= ht.ITERATIONS_HI
+    assert not any(a == "iterations" or (isinstance(a, tuple) and a[0] == "iterations")
+                   for a in t.asked), "iterations must not be a suggestion"
+    assert params["iterations"] == ht.ITERATIONS
+    assert ht.ITERATIONS > 7758, "budget must not hide the collapse regime"
+    # No stagnation stop: the patience sweep never reached a plateau at n=100.
+    assert ht.PATIENCE is None
 
 
 def test_search_fp_ban_is_respected():
