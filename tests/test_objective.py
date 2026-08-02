@@ -167,3 +167,93 @@ def test_centrality_similarity_shape_and_diagonal():
     # The diagonal must not be the most attractive entry: mapping a node to
     # itself is a fixed point, which the objective already penalises.
     assert np.all(np.diag(M) <= M.min() + 1e-9)
+
+
+# --- the shared guidance layer -------------------------------------------------
+#
+# One policy for all five guided arms: how many restarts a blend costs, which
+# guidance each restart gets, and how the four measures combine. The property
+# that matters most is containment -- a mixture at a simplex vertex must
+# reproduce that measure's own guidance exactly, because that is what makes
+# dropping the single-centrality categorical lossless rather than a narrowing.
+
+
+def test_guidance_schedule_lengths_and_content():
+    all_sched = list(obj.guidance_schedule("all", 4))
+    assert [c for c, _ in all_sched] == list(obj.CENTRALITY_TYPES)
+
+    w = {c: 0.25 for c in obj.CENTRALITY_TYPES}
+    mix = list(obj.guidance_schedule("mixture", 4, w))
+    assert [c for c, _ in mix] == ["mixture"] * 4
+    assert all(rw == w for _, rw in mix)
+
+    # Both modes cost the same number of restarts at every count, which is what
+    # stops TPE from preferring a mode for the compute it was handed.
+    for n_runs in (1, 3, 4, 7):
+        assert len(list(obj.guidance_schedule("all", n_runs))) == n_runs
+        assert len(list(obj.guidance_schedule("mixture", n_runs, w))) == n_runs
+
+    # A single named measure is a schedule too: every restart gets it.
+    single = list(obj.guidance_schedule("degree", 3))
+    assert [c for c, _ in single] == ["degree"] * 3
+
+
+@pytest.mark.parametrize("centrality", obj.CENTRALITY_TYPES)
+def test_mixture_at_a_simplex_vertex_is_that_measure(centrality):
+    rng = np.random.default_rng(5)
+    A = random_graph(30, 0.3, rng)
+    vertex = obj.blend_similarity(A, {centrality: 1.0})
+    single = obj.centrality_similarity(A, centrality)
+    assert np.allclose(vertex, single / single.mean())
+
+
+def test_uniform_weights_are_the_mean_of_the_four():
+    rng = np.random.default_rng(6)
+    A = random_graph(30, 0.3, rng)
+    uniform = obj.blend_similarity(A, {c: 1.0 for c in obj.CENTRALITY_TYPES})
+    parts = [obj.centrality_similarity(A, c) for c in obj.CENTRALITY_TYPES]
+    assert np.allclose(uniform, np.mean([M / M.mean() for M in parts], axis=0))
+    # Only the ratios matter, so the tuner may suggest weights unnormalised.
+    scaled = obj.blend_similarity(A, {c: 7.0 for c in obj.CENTRALITY_TYPES})
+    assert np.allclose(uniform, scaled)
+
+
+def test_every_guidance_matrix_is_unit_mean():
+    """Single measures included, and not merely for tidiness.
+
+    SGSA compares similarity differences against an absolute floor
+    (`probability_constant`) and SGTS against `bias_strength`, so a raw
+    single-measure matrix and a blended one would be different guidance
+    *strengths* as well as different guidance. Normalising both makes the mode a
+    choice about shape alone.
+    """
+    rng = np.random.default_rng(7)
+    A = random_graph(25, 0.3, rng)
+    for blend, weights in (
+        ("all", None),
+        ("mixture", {c: 1.0 for c in obj.CENTRALITY_TYPES}),
+        ("degree", None),
+    ):
+        for M in obj.guidance_matrices(A, blend, 4, weights):
+            assert M.mean() == pytest.approx(1.0)
+
+
+def test_repeated_guidance_is_shared_not_recomputed():
+    """Betweenness is O(nm); a mixture's restarts differ in seed, not guidance."""
+    rng = np.random.default_rng(8)
+    A = random_graph(20, 0.3, rng)
+    mix = obj.guidance_matrices(A, "mixture", 4, {c: 1.0 for c in obj.CENTRALITY_TYPES})
+    assert len({id(M) for M in mix}) == 1
+    assert len({id(M) for M in obj.guidance_matrices(A, "all", 4)}) == 4
+
+
+def test_mixture_weights_reads_either_recording():
+    w = {c: 0.1 * (i + 1) for i, c in enumerate(obj.CENTRALITY_TYPES)}
+    assert obj.mixture_weights({"guidance_blend": "mixture", "weights": w}) == w
+    flat = {f"w_{c}": v for c, v in w.items()}
+    assert obj.mixture_weights(dict(flat, guidance_blend="mixture")) == w
+    assert obj.mixture_weights({"guidance_blend": "all"}) is None
+    # Refuse rather than silently fall back to a uniform mixture the search
+    # never selected.
+    with pytest.raises(SystemExit):
+        obj.mixture_weights({"guidance_blend": "mixture"})

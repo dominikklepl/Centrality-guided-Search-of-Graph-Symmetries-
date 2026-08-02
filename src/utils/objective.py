@@ -175,18 +175,224 @@ def centrality_similarity(
     return 1.0 / (division_constant + diff)
 
 
+#: How a guided arm may combine the four centrality measures. Searched as a
+#: categorical by every guided arm; see ``guidance_schedule``.
+GUIDANCE_BLENDS = ("all", "mixture")
+
+
+def blend_similarity(
+    A: np.ndarray,
+    weights: Dict[str, float],
+    division_constant: float = 1.0,
+    builder: Optional[Callable] = None,
+) -> np.ndarray:
+    """A weighted blend of the four ``centrality_similarity`` matrices.
+
+    The four measures live on incomparable scales -- betweenness and clustering
+    are not commensurate with degree -- so a weighted average of the raw
+    centrality values would be dominated by whichever happens to have the
+    largest spread. Each matrix is therefore rescaled to unit mean before
+    blending, which makes the weights a statement about how much each notion of
+    structural similarity contributes and nothing else.
+
+    Weights are taken as given and normalised here, so a caller may hand over
+    unnormalised suggestions and never has to satisfy a simplex constraint. A
+    simplex vertex reproduces that measure's own matrix up to the unit-mean
+    rescale, which is what makes the mixture space strictly contain the
+    single-centrality space it replaces.
+
+    ``builder(A, centrality_type, division_constant)`` defaults to
+    ``centrality_similarity`` but is the hook by which a family blends *its own*
+    matrices: annealing's convention rewards a fixed point on the diagonal and
+    tabu's forbids it, and a blend has to inherit whichever convention the arm it
+    guides was measured under. Only the policy above is shared; see
+    ``guidance_schedule``.
+    """
+    if builder is None:
+        builder = centrality_similarity
+    w = np.array(
+        [max(0.0, float((weights or {}).get(c, 0.0))) for c in CENTRALITY_TYPES]
+    )
+    if w.sum() <= 0:
+        w = np.ones(len(CENTRALITY_TYPES))
+    w /= w.sum()
+
+    M = np.zeros((A.shape[0], A.shape[0]), dtype=float)
+    for weight, centrality_type in zip(w, CENTRALITY_TYPES):
+        if weight == 0.0:
+            continue
+        Mk = builder(A, centrality_type, division_constant)
+        M += weight * (Mk / Mk.mean())
+    return M
+
+
+def guidance_schedule(blend, n_runs: int, weights: Optional[Dict] = None) -> list:
+    """Which guidance each of ``n_runs`` restarts uses.
+
+    Returns one ``(centrality_type, weights)`` entry per restart:
+
+    * ``"all"`` -- the four measures cycled across the restarts, each entry
+      ``(measure, None)``. This is SGSA's and SGTS's existing convention.
+    * ``"mixture"`` -- ``("mixture", weights)`` repeated, so every restart is
+      guided by the same blended matrix and the restarts differ only in their
+      seed, as an unguided arm's do.
+    * a single measure name -- that measure repeated, which is what a pickle
+      from a pre-blend search resolves to.
+
+    Either way the arm spends exactly ``n_runs`` restarts. That is the point of
+    routing every family through one function: if ``"all"`` multiplied the
+    restart count instead of dividing it, the search would prefer that mode for
+    having been handed four times the compute, and the guided/unguided ablation
+    would compare budgets rather than guidance.
+
+    Only the *policy* is shared. Building the matrix stays each family's own
+    business, because the families do not agree on its convention -- tabu zeroes
+    the diagonal, ``centrality_similarity`` sets it from a 1e4 difference, and
+    PSO min-max rescales afterwards. Forcing one convention would silently
+    change three arms' guidance semantics for no gain.
+    """
+    if n_runs < 1:
+        raise ValueError(f"n_runs must be >= 1, got {n_runs}")
+    if blend == "mixture":
+        return [("mixture", weights)] * n_runs
+    if blend == "all":
+        return [
+            (CENTRALITY_TYPES[i % len(CENTRALITY_TYPES)], None) for i in range(n_runs)
+        ]
+    if blend in CENTRALITY_TYPES:
+        return [(blend, None)] * n_runs
+    raise ValueError(
+        f"unknown guidance blend {blend!r}, expected one of "
+        f"{GUIDANCE_BLENDS + CENTRALITY_TYPES}"
+    )
+
+
+def guidance_matrices(
+    A: np.ndarray,
+    blend,
+    n_runs: int,
+    weights: Optional[Dict] = None,
+    division_constant: float = 1.0,
+    builder: Optional[Callable] = None,
+) -> list:
+    """``guidance_schedule`` resolved to one similarity matrix per restart.
+
+    ``builder`` is the family's own matrix construction and defaults to the house
+    ``centrality_similarity``, which QSA, PSO and DE use; annealing passes its
+    own, whose diagonal differs, and tabu calls ``guidance_schedule`` directly.
+
+    Every matrix is returned at unit mean, single measures included. Not all
+    consumers are scale-invariant -- SGSA compares similarity differences against
+    an absolute floor (``probability_constant``) and SGTS against
+    ``bias_strength`` -- so a raw single-measure matrix and a blended one, which
+    is unit-mean by construction, would be different guidance *strengths* as well
+    as different guidance. Normalising both makes the mode a choice about shape
+    alone, and makes a mixture at a simplex vertex reproduce that measure's own
+    guidance exactly, which is what makes the searched blend strictly contain the
+    single-centrality space it replaced.
+
+    Each distinct measure is computed once and shared across the restarts that
+    ask for it: betweenness is O(nm) and would otherwise be recomputed per run
+    for no gain, since the matrix depends only on the graph. ``"mixture"`` caches
+    under one key because the schedule hands every restart the same weights --
+    the restarts of a mixture differ in their seed, not in their guidance.
+    """
+    if builder is None:
+        builder = centrality_similarity
+    cache: Dict[str, np.ndarray] = {}
+    matrices = []
+    for centrality_type, run_weights in guidance_schedule(blend, n_runs, weights):
+        if centrality_type not in cache:
+            if centrality_type == "mixture":
+                M = blend_similarity(A, run_weights, division_constant, builder)
+            else:
+                M = builder(A, centrality_type, division_constant)
+                M = M / M.mean()
+            cache[centrality_type] = M
+        matrices.append(cache[centrality_type])
+    return matrices
+
+
+def mixture_weights(params: Dict) -> Optional[Dict[str, float]]:
+    """The mixture weights out of a tuned pickle, however the tuner recorded them.
+
+    ``resolved_params`` carries a ``weights`` dict; a study finalised before that
+    attribute existed carries the four flat ``w_{centrality}`` keys instead. A
+    mixture configuration with neither is refused rather than run: the arm would
+    fall back to uniform weights and quietly evaluate a configuration the search
+    never selected. Shared by all five guided runners so that the refusal is not
+    one runner's private diligence.
+    """
+    if params.get("weights"):
+        return params["weights"]
+    flat = {c: params[f"w_{c}"] for c in CENTRALITY_TYPES if f"w_{c}" in params}
+    blend = params.get("guidance_blend", params.get("centrality_type"))
+    if blend == "mixture" and not flat:
+        raise SystemExit(
+            "guidance blend is 'mixture' but best_params.pkl carries no weights "
+            "-- re-run scripts/hyperopt_finalize.py against a study whose trials "
+            "recorded resolved_params"
+        )
+    return flat or None
+
+
+#: Fixed points allowed before a solution counts as degenerate, as a fraction of
+#: n. Shared with ``scripts/hyperopt_common.COLLAPSE_FRACTION``; the two must
+#: agree or a method would return a solution its own search calls infeasible.
+COLLAPSE_FRACTION = 0.5
+
+
+def restart_key(score: float, fixed_points: int, n: int) -> Tuple[int, float]:
+    """Sort key selecting among the independent restarts of one method.
+
+    Non-degenerate restarts (``F <= n/2``) come first, and only then does the
+    score decide. Plain best-of-``n_runs`` by S' is not merely neutral here but
+    actively harmful: with ``B = A`` a near-identity has small D and therefore
+    small S', so the lowest-scoring restart is often the collapsed one, and
+    adding restarts makes a degenerate answer *more* likely rather than less.
+
+    The fallback is implicit -- when every restart is degenerate the first
+    element ties at 1 and the score decides, so a method that cannot avoid the
+    collapse still returns its best attempt rather than nothing. That case is
+    what the trial constraint in ``hyperopt_common`` then reports.
+
+    A score of zero is exempt from the fixed-point test. ``score`` is S' here in
+    every caller, and S' = 0 iff D = 0 iff the permutation is an exact
+    automorphism -- a perfect solution, and the global optimum, whatever its
+    fixed-point count. Six of the sixty training graphs carry twin nodes whose
+    transposition is exactly that, with F = n-2 (see
+    ``hyperopt_common.collapse_violation`` and
+    ``scripts/preflight_collapse_criterion.py``), so without the exemption the
+    inner selection would discard the best answer available on those graphs.
+    The two feasibility tests must agree, or a method would return a solution
+    its own search rejects.
+
+    Applied identically in tuning and at evaluation: this is part of what the
+    method *is*, not a tuning-time filter, and it alters no reported score.
+    See ``docs/selection_protocol.md`` section 2.
+    """
+    degenerate = fixed_points > COLLAPSE_FRACTION * n and score > 0
+    return (1 if degenerate else 0, score)
+
+
 def multi_restart(
-    factory: Callable[[Optional[int]], "object"],
+    factory: Callable[[Optional[int], int], "object"],
     n_runs: int = 3,
     seed: Optional[int] = None,
     verbose: bool = False,
 ) -> Tuple[np.ndarray, float, int]:
-    """Best of ``n_runs`` independent runs, selected on the reported objective.
+    """Best non-degenerate of ``n_runs`` independent runs; see ``restart_key``.
 
-    ``factory`` takes a per-run seed and returns an optimiser exposing
-    ``optimize() -> (P, score, fixed_points)``. Restart seeds are drawn from a
-    generator seeded once, so the whole restart sequence is reproducible from a
-    single number.
+    ``factory`` takes a per-run seed and the run's index, and returns an
+    optimiser exposing ``optimize() -> (P, score, fixed_points)``. Restart seeds
+    are drawn from a generator seeded once, so the whole restart sequence is
+    reproducible from a single number.
+
+    The index is what lets a guided arm give each restart its own guidance --
+    ``"all"`` cycles the four centrality measures across the restarts. Passing it
+    explicitly rather than letting the factory close over a counter keeps the
+    guidance a function of the run number, so the same seed and the same schedule
+    reproduce the same four runs whatever order they are built in.
     """
     if seed is not None:
         rng = np.random.default_rng(seed)
@@ -194,12 +400,13 @@ def multi_restart(
     else:
         seeds = [None] * n_runs
 
-    best_perm, best_score, best_fp = None, float("inf"), 0
+    best_perm, best_score, best_fp, best_key = None, float("inf"), 0, None
     for i, run_seed in enumerate(seeds):
-        P, score, fp = factory(run_seed).optimize()
+        P, score, fp = factory(run_seed, i).optimize()
         if verbose:
             print(f"  run {i + 1}/{n_runs}: {score:.6f} (F={fp})")
-        if score < best_score:
-            best_perm, best_score, best_fp = P, score, fp
+        key = restart_key(score, fp, P.shape[0])
+        if best_key is None or key < best_key:
+            best_perm, best_score, best_fp, best_key = P, score, fp, key
 
     return best_perm, best_score, best_fp
