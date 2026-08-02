@@ -19,7 +19,7 @@ import numpy as np
 sys.path.append(str(Path(__file__).resolve().parents[2]))
 
 from src.de.de import DifferentialEvolution  # noqa: E402
-from src.utils.objective import multi_restart  # noqa: E402
+from src.utils.objective import guidance_matrices, multi_restart  # noqa: E402
 
 
 class CentralityDifferentialEvolution(DifferentialEvolution):
@@ -39,11 +39,22 @@ def optimize_multiple_runs(
     n_runs: int = 3,
     seed: Optional[int] = None,
     verbose: bool = False,
+    centrality_type: str = "all",
+    centrality_division_constant: float = 1.0,
+    weights: Optional[dict] = None,
     **kwargs,
 ) -> Tuple[np.ndarray, float, int]:
-    """Best of ``n_runs`` independent guided populations. Returns ``(P, score, F)``."""
+    """Best of ``n_runs`` independent guided populations. Returns ``(P, score, F)``.
+
+    The blend semantics are SGPSO's; see ``src.pso.pso_centrality``.
+    """
+    matrices = guidance_matrices(
+        A, centrality_type, n_runs, weights, centrality_division_constant
+    )
     return multi_restart(
-        lambda s: CentralityDifferentialEvolution(A, seed=s, verbose=verbose, **kwargs),
+        lambda s, i: CentralityDifferentialEvolution(
+            A, seed=s, verbose=verbose, similarity_matrix=matrices[i], **kwargs
+        ),
         n_runs=n_runs,
         seed=seed,
         verbose=verbose,

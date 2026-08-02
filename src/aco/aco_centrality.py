@@ -51,7 +51,7 @@ def optimize_multiple_runs(
 ) -> Tuple[np.ndarray, float, int]:
     """Best of ``n_runs`` independent guided colonies. Returns ``(P, score, F)``."""
     return multi_restart(
-        lambda s: CentralityAntColonyOptimizer(A, seed=s, verbose=verbose, **kwargs),
+        lambda s, _i: CentralityAntColonyOptimizer(A, seed=s, verbose=verbose, **kwargs),
         n_runs=n_runs,
         seed=seed,
         verbose=verbose,

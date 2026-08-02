@@ -24,7 +24,7 @@ import numpy as np
 sys.path.append(str(Path(__file__).resolve().parents[2]))
 
 from src.pso.pso import ParticleSwarmOptimizer  # noqa: E402
-from src.utils.objective import multi_restart  # noqa: E402
+from src.utils.objective import guidance_matrices, multi_restart  # noqa: E402
 
 
 class CentralityParticleSwarmOptimizer(ParticleSwarmOptimizer):
@@ -44,11 +44,26 @@ def optimize_multiple_runs(
     n_runs: int = 3,
     seed: Optional[int] = None,
     verbose: bool = False,
+    centrality_type: str = "all",
+    centrality_division_constant: float = 1.0,
+    weights: Optional[dict] = None,
     **kwargs,
 ) -> Tuple[np.ndarray, float, int]:
-    """Best of ``n_runs`` independent guided swarms. Returns ``(P, score, F)``."""
+    """Best of ``n_runs`` independent guided swarms. Returns ``(P, score, F)``.
+
+    ``centrality_type`` is the searched blend -- ``"all"`` to cycle the four
+    measures across the restarts, ``"mixture"`` to give every restart the same
+    matrix blended from all four under ``weights``, or a single measure name.
+    The restart count is ``n_runs`` in every case, so the blend cannot buy
+    compute the unguided arm does not get.
+    """
+    matrices = guidance_matrices(
+        A, centrality_type, n_runs, weights, centrality_division_constant
+    )
     return multi_restart(
-        lambda s: CentralityParticleSwarmOptimizer(A, seed=s, verbose=verbose, **kwargs),
+        lambda s, i: CentralityParticleSwarmOptimizer(
+            A, seed=s, verbose=verbose, similarity_matrix=matrices[i], **kwargs
+        ),
         n_runs=n_runs,
         seed=seed,
         verbose=verbose,

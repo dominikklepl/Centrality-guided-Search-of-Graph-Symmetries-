@@ -186,7 +186,7 @@ def optimize_multiple_runs(
 ) -> Tuple[np.ndarray, float, int]:
     """Best of ``n_runs`` independent colonies. Returns ``(P, score, fixed_points)``."""
     return multi_restart(
-        lambda s: AntColonyOptimizer(A, seed=s, verbose=verbose, **kwargs),
+        lambda s, _i: AntColonyOptimizer(A, seed=s, verbose=verbose, **kwargs),
         n_runs=n_runs,
         seed=seed,
         verbose=verbose,

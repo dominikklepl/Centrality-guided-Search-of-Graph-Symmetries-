@@ -65,6 +65,7 @@ class DifferentialEvolution:
         centrality_weight: float = 0.0,
         centrality_type: str = "eigenvector",
         centrality_division_constant: float = 1.0,
+        similarity_matrix: Optional[np.ndarray] = None,
         max_iter: int = 3000,
         patience: int = 300,
         metric: str = "sprime",
@@ -83,9 +84,16 @@ class DifferentialEvolution:
         self.verbose = verbose
         self.rng = np.random.default_rng(seed)
 
+        # As in `src/pso/pso.py`: a precomputed matrix overrides the parameters
+        # that would build one, because under a searched blend the restart layer
+        # chooses the guidance per run and `centrality_type` names the blend.
         if self.cg > 0.0:
-            M = centrality_similarity(
-                self.A, centrality_type, centrality_division_constant
+            M = (
+                np.asarray(similarity_matrix, dtype=float)
+                if similarity_matrix is not None
+                else centrality_similarity(
+                    self.A, centrality_type, centrality_division_constant
+                )
             )
             self.guidance = (M - M.min()) / (M.max() - M.min() + 1e-12)
         else:
@@ -154,7 +162,7 @@ def optimize_multiple_runs(
 ) -> Tuple[np.ndarray, float, int]:
     """Best of ``n_runs`` independent populations. Returns ``(P, score, F)``."""
     return multi_restart(
-        lambda s: DifferentialEvolution(A, seed=s, verbose=verbose, **kwargs),
+        lambda s, _i: DifferentialEvolution(A, seed=s, verbose=verbose, **kwargs),
         n_runs=n_runs,
         seed=seed,
         verbose=verbose,

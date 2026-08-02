@@ -93,6 +93,7 @@ class ParticleSwarmOptimizer:
         centrality_weight: float = 0.0,
         centrality_type: str = "eigenvector",
         centrality_division_constant: float = 1.0,
+        similarity_matrix: Optional[np.ndarray] = None,
         v_max: float = 0.2,
         max_iter: int = 3000,
         patience: int = 300,
@@ -117,9 +118,18 @@ class ParticleSwarmOptimizer:
 
         # Guidance target, rescaled to the [0, 1] range the positions live in so
         # that its pull is commensurate with the cognitive and social terms.
+        # A precomputed matrix wins over the pair of parameters that would build
+        # one: under a searched blend the restart layer decides which guidance
+        # this run gets, and `centrality_type` then names a blend rather than a
+        # measure. The rescale is applied either way, so a blended matrix reaches
+        # the velocity update on exactly the scale a single-measure one does.
         if self.cg > 0.0:
-            M = centrality_similarity(
-                self.A, centrality_type, centrality_division_constant
+            M = (
+                np.asarray(similarity_matrix, dtype=float)
+                if similarity_matrix is not None
+                else centrality_similarity(
+                    self.A, centrality_type, centrality_division_constant
+                )
             )
             self.guidance = (M - M.min()) / (M.max() - M.min() + 1e-12)
         else:
@@ -193,7 +203,7 @@ def optimize_multiple_runs(
 ) -> Tuple[np.ndarray, float, int]:
     """Best of ``n_runs`` independent swarms. Returns ``(P, score, fixed_points)``."""
     return multi_restart(
-        lambda s: ParticleSwarmOptimizer(A, seed=s, verbose=verbose, **kwargs),
+        lambda s, _i: ParticleSwarmOptimizer(A, seed=s, verbose=verbose, **kwargs),
         n_runs=n_runs,
         seed=seed,
         verbose=verbose,

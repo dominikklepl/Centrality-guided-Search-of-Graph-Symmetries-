@@ -46,6 +46,7 @@ from src.utils.experiment_utils import (  # noqa: E402
     is_already_processed,
     save_permutation_result,
 )
+from src.utils.objective import mixture_weights  # noqa: E402
 
 
 def load_params(method: str) -> Dict:
@@ -90,6 +91,14 @@ def process_graph(
         # pickle written before the key existed.
         call_params = dict(params)
         call_params.setdefault("n_runs", 1)
+        # `guidance_blend` is the tuner's name for the mode; the optimisers read
+        # the same value under `centrality_type` and would reject the duplicate
+        # as an unexpected keyword. The weights come back through
+        # `mixture_weights`, which raises rather than silently guessing uniform
+        # when the pickle says "mixture" and carries none.
+        if "guidance_blend" in call_params:
+            del call_params["guidance_blend"]
+            call_params["weights"] = mixture_weights(params)
 
         perms, values, fixed_points, run_times = [], [], [], []
         for i, run_seed in enumerate(seeds):

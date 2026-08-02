@@ -9,6 +9,13 @@ import networkx as nx
 from .annealer import Annealer
 from .sprime import SPrimeAnnealMixin
 
+import sys
+from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parents[2]))
+
+from src.utils.objective import guidance_matrices  # noqa: E402
+
 
 def count_fp(perm):
     count = 0
@@ -16,6 +23,46 @@ def count_fp(perm):
         if i == v:
             count += 1
     return count
+
+
+def similarity_matrix(A, centrality_type="eigenvector", division_constant=1.0):
+    """``M[i, j] = 1 / (division_constant + |c_i - c_j|)`` in annealing's own form.
+
+    Kept separate from ``src.utils.objective.centrality_similarity`` because the
+    diagonals differ and the diagonal is read: `move` indexes the matrix at
+    ``(node, its image)``, and a node whose image is itself is a fixed point, so
+    here ``M[i, i] = 1 / division_constant`` is the largest entry in the row --
+    the published SGSA treats a fixed point as maximally similar and its results
+    were measured under that. The house version sets the diagonal from a 1e4
+    difference instead. Blending must inherit the convention of the arm it
+    guides, which is what the ``builder`` hook in ``guidance_matrices`` is for.
+    """
+    G = nx.from_numpy_array(A)
+
+    if centrality_type == "eigenvector":
+        try:
+            # 100 iterations might not be sufficient
+            centrality = nx.eigenvector_centrality(G, max_iter=1000)
+        except nx.PowerIterationFailedConvergence:
+            # Fallback to numpy implementation if the standard one fails
+            centrality = nx.eigenvector_centrality_numpy(G)
+    elif centrality_type == "betweenness":
+        centrality = nx.betweenness_centrality(G)
+    elif centrality_type == "degree":
+        centrality = nx.degree_centrality(G)
+    elif centrality_type == "clustering":
+        centrality = nx.clustering(G)
+    else:
+        raise ValueError(
+            f"unknown centrality {centrality_type!r}; a blend name reaches here "
+            "only if the restart layer failed to resolve it to a measure"
+        )
+
+    values = np.array([centrality[i] for i in range(len(centrality))], dtype=float)
+    diff_matrix = np.abs(values.reshape(-1, 1) - values.reshape(1, -1))
+    # The constant avoids division by zero; the higher it is, the more even the
+    # choices become.
+    return 1.0 / (division_constant + diff_matrix)
 
 
 class SymmetryAproximator(SPrimeAnnealMixin, Annealer):
@@ -28,6 +75,7 @@ class SymmetryAproximator(SPrimeAnnealMixin, Annealer):
         probability_constant=0.01,
         division_constant=1,
         centrality_type="eigenvector",
+        similarity_matrix=None,
     ):
         """
         state - initial permutation,
@@ -37,6 +85,10 @@ class SymmetryAproximator(SPrimeAnnealMixin, Annealer):
               identity permutation and thereby keeps the S' denominator positive,
         probability_constant, division_constant - constants used when working with similarities
         centrality_type - type of centrality to use ("eigenvector", "betweenness", "degree", or "clustering")
+        similarity_matrix - a precomputed matrix, which overrides centrality_type
+              and division_constant. Under a searched guidance blend the restart
+              layer decides which matrix each run gets, and centrality_type then
+              names the blend rather than a measure.
         """
         self.N, self.lfp, self.fp = A.shape[0], 0, 0
         self.mfp = self.N - 2 if mfp is None else mfp
@@ -55,8 +107,12 @@ class SymmetryAproximator(SPrimeAnnealMixin, Annealer):
             self.iNeighbor.append(neigh)
 
         # compute the similarity matrix. If two vertices have similar degree, they will have a higher value in this matrix
-        self.similarity_matrix = self.compute_similarity_matrix(
-            self.A, division_constant=self.division_constant
+        self.similarity_matrix = (
+            np.asarray(similarity_matrix, dtype=float)
+            if similarity_matrix is not None
+            else self.compute_similarity_matrix(
+                self.A, division_constant=self.division_constant
+            )
         )
 
         for i, s in enumerate(state):
@@ -75,51 +131,8 @@ class SymmetryAproximator(SPrimeAnnealMixin, Annealer):
         return c + d
 
     def compute_similarity_matrix(self, A, division_constant):
-        """
-        Input: A - adjacency matrix of a graph.
-        Output: a similarity matrix based on the selected centrality measure of the graph.
-        """
-
-        G = nx.from_numpy_array(A)
-
-        # Calculate centrality based on selected method
-        if self.centrality_type == "eigenvector":
-            try:
-                centrality = nx.eigenvector_centrality(
-                    G, max_iter=1000
-                )  # 100 iterations might not be sufficient
-            except nx.PowerIterationFailedConvergence:
-                # Fallback to numpy implementation if the standard one fails
-                centrality = nx.eigenvector_centrality_numpy(G)
-        elif self.centrality_type == "betweenness":
-            centrality = nx.betweenness_centrality(G)
-        elif self.centrality_type == "degree":
-            centrality = nx.degree_centrality(G)
-        elif self.centrality_type == "clustering":
-            centrality = nx.clustering(G)
-        else:
-            # Default to eigenvector centrality if invalid type is specified
-            print(
-                f"Warning: Invalid centrality type '{self.centrality_type}'. Using eigenvector centrality."
-            )
-            try:
-                centrality = nx.eigenvector_centrality(G, max_iter=1000)
-            except nx.PowerIterationFailedConvergence:
-                centrality = nx.eigenvector_centrality_numpy(G)
-
-        n = len(centrality)
-        diff_matrix = np.zeros((n, n))
-
-        # Fill the difference matrix with absolute differences of centralities
-        for i in range(n):
-            for j in range(n):
-                diff_matrix[i, j] = abs(centrality[i] - centrality[j])
-
-        # compute the inverse of the distance matrix - create a form of similariy measure.
-        # Add a constant to avoid division by zero. The higher the constant, the more even the choices will be
-        similarity_matrix = 1.0 / (division_constant + diff_matrix)
-
-        return similarity_matrix
+        """The instance's own matrix; see the module-level `similarity_matrix`."""
+        return similarity_matrix(A, self.centrality_type, division_constant)
 
     # compute 1/4 ||A - pAp^T|| for given p, A
     def energy(self):
@@ -260,78 +273,79 @@ def annealing(
     b=None,
     temp=1,
     steps=30000,
-    runs=1,
+    runs=4,
     fp=None,
     division_constant=1,
     probability_constant=0.01,
-    centrality_type="eigenvector",
+    centrality_type="all",
+    weights=None,
     patience=None,
     stats=None,
 ):
-    """`patience` and `stats` carry the same meaning as in `src/annealing/sa.py`;
-    note that `steps_offered` counts every centrality type, since the best-of-four
-    convention makes one call `len(centrality_types) * runs` annealing runs."""
+    """`patience` and `stats` carry the same meaning as in `src/annealing/sa.py`.
+
+    `centrality_type` is the guidance blend: "all" cycles the four centrality
+    measures across the `runs` restarts, "mixture" gives every restart the same
+    matrix blended from all four under `weights`, and a single measure name
+    repeats that measure. `runs` is the total number of anneals in every case --
+    it used to be the number *per measure*, so "all" quietly cost four times the
+    budget of the unguided arm and the blend mode could have been preferred for
+    its compute rather than its guidance.
+    """
     N = len(a)
 
-    # Determine which centrality types to use
-    centrality_types = (
-        ["eigenvector", "betweenness", "degree", "clustering"]
-        if centrality_type == "all"
-        else [centrality_type]
+    # One matrix per restart, built with annealing's own convention rather than
+    # the house one; see `similarity_matrix` above for why the two differ.
+    matrices = guidance_matrices(
+        np.asarray(a, dtype=float),
+        centrality_type,
+        runs,
+        weights,
+        division_constant,
+        builder=similarity_matrix,
     )
 
-    # Store best results for each centrality type
-    centrality_results = []
+    best_state, best_energy = None, None
     total_used = 0
 
-    for cent_type in centrality_types:
-        best_state_for_centrality, best_energy_for_centrality = None, None
-
-        for _ in range(runs):
+    for M in matrices:
+        perm = np.random.permutation(N)
+        while check(perm):
             perm = np.random.permutation(N)
-            while check(perm):
-                perm = np.random.permutation(N)
 
-            SA = SymmetryAproximator(
-                list(perm),
-                a,
-                b,
-                fp,
-                division_constant=division_constant,
-                probability_constant=probability_constant,
-                centrality_type=cent_type,
-            )
-            SA.Tmax = temp
-            # Tmin only guards the cooling schedule; scale it with Tmax so the
-            # guard stays meaningful now that dS' (and hence the useful
-            # temperature) is of order 1e-3 rather than the integer-valued dD
-            # the old code annealed on.
-            SA.Tmin = 0.01 * temp
-            SA.steps = steps
-            SA.patience = patience
-            SA.copy_strategy = "slice"
-            state, _ = SA.anneal()
-            total_used += SA.steps_used
-
-            fps_in_best_state = count_fp(state)
-
-            e = (
-                4
-                * SA.energy()
-                / ((N * (N - 1)) - (fps_in_best_state * (fps_in_best_state - 1)))
-            )
-            if best_energy_for_centrality is None or e < best_energy_for_centrality:
-                best_state_for_centrality, best_energy_for_centrality = state, e
-
-        centrality_results.append(
-            (best_state_for_centrality, best_energy_for_centrality)
+        SA = SymmetryAproximator(
+            list(perm),
+            a,
+            b,
+            fp,
+            division_constant=division_constant,
+            probability_constant=probability_constant,
+            similarity_matrix=M,
         )
+        SA.Tmax = temp
+        # Tmin only guards the cooling schedule; scale it with Tmax so the
+        # guard stays meaningful now that dS' (and hence the useful
+        # temperature) is of order 1e-3 rather than the integer-valued dD
+        # the old code annealed on.
+        SA.Tmin = 0.01 * temp
+        SA.steps = steps
+        SA.patience = patience
+        SA.copy_strategy = "slice"
+        state, _ = SA.anneal()
+        total_used += SA.steps_used
 
-    # Select the overall best solution across all centralities
-    best_state, best_energy = min(centrality_results, key=lambda x: x[1])
+        fps_in_best_state = count_fp(state)
+
+        e = (
+            4
+            * SA.energy()
+            / ((N * (N - 1)) - (fps_in_best_state * (fps_in_best_state - 1)))
+        )
+        if best_energy is None or e < best_energy:
+            best_state, best_energy = state, e
 
     if stats is not None:
         stats["steps_used"] = total_used
-        stats["steps_offered"] = len(centrality_types) * runs * steps
+        stats["steps_offered"] = runs * steps
 
     return best_state, best_energy
