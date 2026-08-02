@@ -1,0 +1,37 @@
+#!/bin/bash
+#PBS -N collapse_audit
+#PBS -q qprodu
+#PBS -l walltime=8:00:00
+#PBS -l select=1:ncpus=32:mem=64gb
+#
+# What the feasibility constraint discards, for one method's search.
+#
+#   qsub pbs/collapse_audit.pbs                               # tabu, training
+#   qsub -v DATA=data/test/,SAMPLE=240 pbs/collapse_audit.pbs # test subsample
+#
+# ncpus=32 because the script drives a 32-process graph pool and nothing else;
+# see the sizing note in the umbriel skill.
+
+WORKDIR=~/projects/finding-graph-symmetries
+cd $WORKDIR || exit 1
+source .venv/bin/activate
+mkdir -p logs results
+exec > logs/${PBS_JOBNAME}.out 2> logs/${PBS_JOBNAME}.err
+
+METHOD=${METHOD:-tabu}
+JOURNAL=${JOURNAL:-runs/optuna/${METHOD}_sprime_graph.journal}
+DATA=${DATA:-data/training/}
+SAMPLE=${SAMPLE:-0}
+TAG=$(basename "$DATA")
+
+echo "Node: $(hostname) | Start: $(date)"
+echo "method $METHOD | journal $JOURNAL | data $DATA | sample $SAMPLE"
+
+python scripts/collapse_audit.py \
+    --journal "$JOURNAL" \
+    --data "$DATA" \
+    --sample "$SAMPLE" \
+    --workers 32 \
+    --out "results/collapse_audit_${METHOD}_${TAG}.json"
+
+echo "Done: $(date)"
