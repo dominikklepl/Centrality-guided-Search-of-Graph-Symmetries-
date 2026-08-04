@@ -1,8 +1,8 @@
 #!/bin/bash
 #PBS -N symrun
-#PBS -q qlong
+#PBS -q qprodu
 #PBS -l select=1:ncpus=32:mem=120gb
-#PBS -l walltime=72:00:00
+#PBS -l walltime=48:00:00
 #PBS -j oe
 
 # Production run of one method over the whole test set, for the V2 revision.
@@ -27,6 +27,12 @@
 #       qsub -v RUNNER=run_genetic.py,NUM_TASKS=8,TASK_INDEX=$i,EXTRA="--restarts 5 --parallel" \
 #            pbs/run_method.pbs
 #   done
+#
+# qprodu, not qlong: a test-set pass fits inside qprodu's 48 h ceiling, and
+# qprodu outranks qlong (priority 60 vs 40) while drawing on slots the tuning
+# searches are not using. A runner that needs longer overrides both on the
+# command line, e.g. `qsub -q qlong -l walltime=120:00:00 ...`. A walltime kill
+# is recoverable either way: the runners skip graphs already in $SOLUTIONS_DIR.
 #
 # Submit with:
 #   qsub -v RUNNER=run_annealing.py pbs/run_method.pbs

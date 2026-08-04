@@ -106,6 +106,14 @@ def report(path):
             print(f"  {k:30s} best={at_best}  top10%={Counter(tops).most_common(3)}")
             continue
         m_all, m_top = sum(vals) / len(vals), (sum(tops) / len(tops)) if tops else float("nan")
+        if at_best is None:
+            # A conditional knob the incumbent never sampled -- the mixture
+            # weights when the incumbent chose "all". Still worth its means, and
+            # an "off corner" verdict on a knob the winner did not use would be
+            # meaningless, so it is reported without one.
+            print(f"  {k:30s} best=not sampled  top10%_mean={m_top:.4g}  "
+                  f"all_mean={m_all:.4g}")
+            continue
         flag = ""
         if off is not None and at_best is not None:
             lo, hi = min(vals), max(vals)
@@ -124,6 +132,57 @@ def report(path):
         print(f"  {k:30s} best={at_best:.4g}  top10%_mean={m_top:.4g}  "
               f"all_mean={m_all:.4g}  off={off}{flag}")
         print(f"  {'':30s} {note}")
+
+    blend_report(feasible)
+
+
+def blend_report(feasible):
+    """Which blend mode the search is actually finding its good trials in.
+
+    The top-decile counter above says what the incumbent chose; it cannot say
+    whether the other mode was tried and lost or barely tried at all. TPE
+    allocates trials to the mode it already likes, so a 13/13 top decile on a
+    mode holding 80% of the trials is weaker evidence than the same count on a
+    mode holding 30%. Both counts are printed, with the best and median S' each
+    mode reached.
+
+    The mixture weights are then renormalised to sum to one before averaging.
+    They are searched unnormalised, so the raw values carry an arbitrary scale
+    per trial and their raw mean answers "how large were the numbers", not
+    "which measure was preferred".
+    """
+    from statistics import median
+
+    modes = sorted({t.params["guidance_blend"] for t in feasible
+                    if "guidance_blend" in t.params})
+    if len(modes) < 1:
+        return
+    print(f"  {'blend mode':30s} " + "  ".join(
+        f"{m}: n={sum(1 for t in feasible if t.params.get('guidance_blend') == m)}"
+        for m in modes))
+    for m in modes:
+        vals = [t.value for t in feasible if t.params.get("guidance_blend") == m]
+        if vals:
+            print(f"  {'':30s}   {m:8s} best={min(vals):.5f} "
+                  f"median={median(vals):.5f}")
+
+    mix = [t for t in feasible if t.params.get("guidance_blend") == "mixture"]
+    if not mix:
+        return
+    keys = [k for k in OFF if k.startswith("w_")]
+    ranked = sorted(mix, key=lambda t: t.value)
+    top = ranked[:max(3, len(ranked) // 10)]
+    for label, group in (("top", top), ("all", mix)):
+        shares = {k: 0.0 for k in keys}
+        for t in group:
+            raw = {k: t.params.get(k, 0.0) for k in keys}
+            total = sum(raw.values())
+            if total <= 0:
+                continue
+            for k in keys:
+                shares[k] += raw[k] / total / len(group)
+        print(f"  {'normalised share (' + label + ')':30s} " + "  ".join(
+            f"{k[2:]}={shares[k]:.3f}" for k in keys))
 
 
 def main():
