@@ -28,9 +28,21 @@ ENV/
 # Data files
 *.npz
 *.npy
-# data/ is tracked from v1-submission onward: the exact input graphs must be
-# version-pinned for reproducibility (reviewer 2, comment 6). Generated with
-# base_seed = 42 by scripts/generate_training_data.py.
+# data/ was tracked from v1-submission through the V2 revision, on the reasoning
+# that reviewer 2's comment 6 -- pin the exact input graphs -- needed the blobs
+# themselves. It does not. scripts/generate_graphs.py derives every seed from
+# (split, family, n, density, rewiring, index, attempt), writes a manifest.json
+# recording each file's SHA-256, and regenerates and re-checks the whole split
+# with `--verify`. A reader can therefore reproduce the inputs bit-for-bit from
+# the code, which is a stronger claim than trusting a checked-in pickle.
+#
+# The V1 graphs, which are *not* regenerable from the current code (generator v4
+# conditions on connectivity, v1 did not), remain available two ways: the
+# `v1-submission` git tag, and archive/v1-submission_ASOC-D-26-03956.tar.zst.
+# The real structural connectivity matrices come from the open-access paper
+# cited in the manuscript and are not ours to redistribute.
+# Anchored: an unanchored `data/` also matches src/data/, the sampling module.
+/data/
 # solutions/
 
 # MLflow

@@ -1,3 +1,0 @@
-{"path": "data/training/BA/BA_nNodes100_density15.p", "index": 1, "n": 100, "seed": 1614, "score": 0.12888888888888886, "S": 0.12888888888888886, "S_prime": 0.12888888888888886, "fixed_points": 1, "seconds": 181.693012714386}
-{"path": "data/training/BA/BA_nNodes100_density15.p", "index": 0, "n": 100, "seed": 614, "score": 0.12765957446808512, "S": 0.1272727272727273, "S_prime": 0.12765957446808512, "fixed_points": 6, "seconds": 195.2271876335144}
-{"path": "data/training/BA/BA_nNodes100_density15.p", "index": 2, "n": 100, "seed": 2614, "score": 0.12832214765100672, "S": 0.09656565656565656, "S_prime": 0.12832214765100672, "fixed_points": 50, "seconds": 246.04555678367615}
