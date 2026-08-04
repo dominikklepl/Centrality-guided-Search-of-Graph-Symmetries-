@@ -106,10 +106,33 @@ set.
 ## Data Generation
 
 ```bash
-python scripts/generate_training_data.py
+python scripts/generate_graphs.py --split training --samples 3   --overwrite
+python scripts/generate_graphs.py --split test     --samples 100 --overwrite
+python scripts/generate_graphs.py --split test     --verify       # hashes vs manifest
 ```
 
-Generates BA (Barabási–Albert), ER (Erdős–Rényi), and LRM (Lateral Random Model) graphs at sizes 20/50/100 nodes and 15%/40% densities → `data/training/` and `data/test/`.
+Generates BA (Barabási–Albert), ER (Erdős–Rényi), and LRM (Lateral Random Model)
+graphs at sizes 20/50/100 nodes and 15%/40% densities → `data/training/` and
+`data/test/`, with a `manifest.json` recording every file's SHA-256. Seeds are
+derived per graph from `(split, family, n, density, rewiring, i)`, so the two
+splits cannot collide and `--samples` is extensible.
+
+`scripts/generate_training_data.py` is the V1 generator and now **refuses to
+run** — it has no connectivity filter, no derived seeds and no manifest.
+
+**Every graph is connected** (generator v4). An approximate automorphism of a
+disconnected graph is not the quantity the paper measures: isolated nodes are
+interchangeable at zero structural cost, so they hand the search free symmetry.
+Two generator-correct mechanisms produced the disconnected graphs — ER at
+n=20, d=0.15 sits on the connectivity threshold `ln(20)/20 = 0.1498`, and LRM's
+base is an ER(n/2, d) so its d=0.15 cells sit just above `ln(25)/25 = 0.129`.
+Rejection sampling redraws only a rejected graph (`derive_seed(..., attempt)`),
+so 8.3% of training and 8.5% of test moved and the rest are byte-identical to
+v3. **The V1 test set had the same population** (81/1092, 7.4%), so this is a
+change against the published results and the response letter must say so. It
+costs the LRM nothing: the half-swap `σ(i) = i + n/2` is an automorphism of
+every LRM regardless of lateral edges, verified as S' = 0 on all 200 rew0 test
+graphs.
 
 ## Result Aggregation and Analysis
 
