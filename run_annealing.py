@@ -26,6 +26,7 @@ from src.utils.experiment_utils import (  # noqa: E402
 # Import annealing algorithm
 from src.annealing.sa import annealing  # noqa: E402
 from src.utils.cluster import available_cores
+from src.utils.objective import max_fixed_points  # noqa: E402
 
 # Load optimized hyperparameters
 HYPERPARAMS_PATH = hyperparams_path("sa")
@@ -83,6 +84,9 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42,
                 patience=patience,
                 temp=BEST_PARAMS['temp'],
                 runs=4,
+                # The 0.25n admissibility cap, enforced inside the anneal and
+                # identical to the one the search was tuned under.
+                fp=max_fixed_points(A.shape[0]),
             )
             run_time = time.time() - run_start_time
             

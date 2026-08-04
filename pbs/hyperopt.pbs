@@ -53,7 +53,7 @@
 #   WORKERS graph workers per trial                 (default $NCPUS)
 #   BATCHES stratified batches per trial            (default 2)
 #   PRUNER  none | median | hyperband               (default median)
-#   FEASIBILITY  constraint | reject -- how the F > n/2 collapse is kept out of
+#   FEASIBILITY  constraint | reject -- how the F > 0.25n collapse is kept out of
 #           the search. `constraint` hands a hinge violation to TPE via
 #           constraints_func and leaves the objective value honest; `reject`
 #           is the V1-era behaviour that overwrites the score with 1000.0.
@@ -73,9 +73,10 @@
 #   SYM_TABU_VARIANT  tabu | sgts -- which tabu arm to search
 #   SYM_TABU_GUIDANCE_MODE  mask | bias | both -- pin how the guidance acts
 #                     instead of letting the search pick the channel
-#   SYM_TABU_MAX_FP   cap on tr(P) during the search (default n-2, the same cap
-#                     SA uses and the same one the tabu runners apply at
-#                     evaluation; set it only to deviate deliberately)
+#   SYM_TABU_MAX_FP   cap on tr(P) during the search. Default is
+#                     floor(0.25n) -- the admissibility rule itself, the same
+#                     cap SA now uses and the same one the tabu runners apply at
+#                     evaluation; set it only to deviate deliberately.
 #   SYM_TABU_ITERATIONS  tabu's iteration budget (default 30000). Fixed, not
 #                     tuned, and identical in both arms: the budget decides how
 #                     much compute the method gets, so a tuner given it makes
@@ -257,7 +258,7 @@ echo "label      : ${LABEL:-none}"
 echo "trials     : $TRIALS sequential"
 echo "workers    : $WORKERS graph workers x $BATCHES batches"
 echo "pruner     : $PRUNER"
-echo "feasible   : $FEASIBILITY (F > n/2 collapse guard)"
+echo "feasible   : $FEASIBILITY (F > 0.25n collapse guard)"
 echo "journal    : $JOURNAL"
 echo "study      : $STUDY"
 echo "out-dir    : $OUTDIR"
@@ -265,7 +266,7 @@ echo "temp range : ${SYM_TEMP_MIN:-default}..${SYM_TEMP_MAX:-default}"
 echo "m form     : ${SYM_BASIN_M_FORM:-both}"
 echo "m bounds   : ratio ${SYM_BASIN_M_RATIO_MIN:-0.05}..${SYM_BASIN_M_RATIO_MAX:-60} (log) int<=${SYM_BASIN_M_INT_MAX:-5000}"
 echo "qsa c      : ${SYM_QSA_C_MIN:-1.0}..${SYM_QSA_C_MAX:-30.0}"
-echo "tabu arm   : ${SYM_TABU_VARIANT:-n/a}, max F ${SYM_TABU_MAX_FP:-n-2}, iterations ${SYM_TABU_ITERATIONS:-30000} fixed, patience ${SYM_TABU_PATIENCE:-none}"
+echo "tabu arm   : ${SYM_TABU_VARIANT:-n/a}, max F ${SYM_TABU_MAX_FP:-0.25n}, iterations ${SYM_TABU_ITERATIONS:-30000} fixed, patience ${SYM_TABU_PATIENCE:-none}"
 
 # One process. OPTUNA_WORKER_ID is deliberately left unset: it offsets the
 # sampler seed, which is only wanted when several processes share a study.

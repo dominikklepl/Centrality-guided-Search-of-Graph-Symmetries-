@@ -75,6 +75,9 @@ def evaluate_graph(A, params, metric):
         steps=STEPS,
         runs=RUNS,
         patience=PATIENCE,
+        # See scripts/hyperopt_sa.py: the cap is enforced inside the anneal, so
+        # plain and guided SA search the same admissible space.
+        fp=hc.max_fixed_points(A.shape[0]),
         division_constant=params["division_constant"],
         probability_constant=params["probability_constant"],
         centrality_type=params["centrality_type"],

@@ -16,7 +16,7 @@ sys.path.append(PROJECT_ROOT)
 import run_tabu  # noqa: E402
 from src.tabu.tabu_centrality import guided_tabu  # noqa: E402
 from src.utils.experiment_utils import hyperparams_path  # noqa: E402
-from src.utils.objective import mixture_weights  # noqa: E402
+from src.utils.objective import mixture_weights, max_fixed_points  # noqa: E402
 
 ALGORITHM = "tabu_centrality"
 
@@ -43,7 +43,10 @@ def search(A, params, seed):
         candidate_fraction=params["candidate_fraction"],
         weights=mixture_weights(params),
         seed=seed,
-        fp=params.get("max_fixed_points"),
+        # See run_tabu.py: absent, the cap is the 0.25n admissibility rule.
+        fp=(max_fixed_points(A.shape[0])
+            if params.get("max_fixed_points") is None
+            else params["max_fixed_points"]),
         patience=params.get("patience"),
     )
 

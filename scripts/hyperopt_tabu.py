@@ -59,9 +59,10 @@ if VARIANT not in ("tabu", "sgts"):
         f"SYM_TABU_VARIANT must be 'tabu' or 'sgts', got {VARIANT!r}")
 METHOD = "tabu" if VARIANT == "tabu" else "tabu_centrality"
 
-# Cap on tr(P). `None` means n-2, which is what `src/annealing/sa.py:annealing`
-# uses and what `run_tabu.py` and `run_tabu_centrality.py` already pass at
-# evaluation: it bars the identity and nothing else.
+# Cap on tr(P). `None` -- the default -- now means `max_fixed_points(n)`, the
+# same 0.25n every method is judged against, derived per graph rather than
+# fixed here because it depends on n. An integer in SYM_TABU_MAX_FP still
+# overrides it for one-off probes.
 #
 # This was 0 -- fixed points banned outright during the search -- because taboo
 # search tuned without the ban reaches mean F = 14.8 at n <= 100 on the test set
@@ -71,8 +72,13 @@ METHOD = "tabu" if VARIANT == "tabu" else "tabu_centrality"
 # the ablation was no longer measuring the same thing across methods. The
 # decision (Dominik, 2026-08-01) is to give TS exactly SA's cap in both stages
 # and to report mean F alongside S' so the reader can see the regime each method
-# occupies. The search-only `F > n/2` rejection in `objective_score_from_perm`
-# still applies here, identically to every other method.
+# occupies. That is still the rule; what changed on 2026-08-04 is the cap
+# itself. n-2 turned out to be no constraint at all on this method -- TS was the
+# only arm producing solutions above 0.25n, and under the old n/2 trial
+# constraint it produced no feasible trial at all across a whole search, because
+# the collapse was in the space it was searching rather than in a corner of it.
+# Capping the search at 0.25n makes the two stages agree by construction and
+# leaves the trial constraint as a backstop that should never fire.
 _MAX_FP_ENV = os.environ.get("SYM_TABU_MAX_FP", "").strip()
 MAX_FIXED_POINTS = int(_MAX_FP_ENV) if _MAX_FP_ENV else None
 
@@ -154,7 +160,8 @@ def evaluate_graph(A, params, metric):
         tenure_hi=params["tenure_lo_ratio"] + params["tenure_span"],
         runs=RUNS,
         seed=params["seed"],
-        fp=MAX_FIXED_POINTS,
+        fp=MAX_FIXED_POINTS if MAX_FIXED_POINTS is not None
+        else hc.max_fixed_points(A.shape[0]),
         patience=params.get("patience"),
     )
     if "candidate_fraction" in params:

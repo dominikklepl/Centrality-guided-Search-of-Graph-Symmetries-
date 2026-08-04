@@ -26,7 +26,7 @@ from src.utils.experiment_utils import (  # noqa: E402
 
 from src.annealing.sa_eigenvector_two_step import annealing  # noqa: E402
 from src.utils.cluster import available_cores
-from src.utils.objective import mixture_weights  # noqa: E402
+from src.utils.objective import mixture_weights, max_fixed_points  # noqa: E402
 
 # Load optimized hyperparameters
 HYPERPARAMS_PATH = hyperparams_path("sa_centrality")
@@ -87,6 +87,8 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42,
                 # The searched guidance blend: "all", "mixture", or one measure.
                 centrality_type=BEST_PARAMS.get('centrality_type', 'all'),
                 weights=mixture_weights(BEST_PARAMS),
+                # See run_annealing.py: the 0.25n admissibility cap.
+                fp=max_fixed_points(A.shape[0]),
             )
             run_time = time.time() - run_start_time
             

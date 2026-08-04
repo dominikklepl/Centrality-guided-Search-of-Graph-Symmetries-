@@ -1,7 +1,16 @@
 import os
 import pickle
+import sys
+from pathlib import Path
+
 import networkx as nx
 import numpy as np
+
+sys.path.append(str(Path(__file__).resolve().parents[2]))
+
+# The one admissibility rule, shared with every other method and with the
+# tuning-time constraint; see src/utils/objective.COLLAPSE_FRACTION.
+from src.utils.objective import max_fixed_points as _shared_max_fixed_points  # noqa: E402
 
 LARGE_NUMBER = 1000000
 
@@ -49,12 +58,13 @@ if _MISMATCH_NORM not in ("published", "pairs"):
 def max_fixed_points(n):
     """Largest number of fixed points a candidate may have.
 
-    ``n / 2``, exactly as in the submitted code -- a candidate that maps more
-    than half the nodes to themselves is rejected outright rather than penalised
-    smoothly. This is the same rule the shared evaluation objective applies
-    (``scripts/hyperopt_common.objective_score``), and it is deliberately *not*
-    the S' normalisation: the GA family optimises the raw mismatch count and
-    refuses degenerate solutions, in the same way BASIN and QSA optimise
+    ``COLLAPSE_FRACTION * n`` -- a candidate fixing more than a quarter of the
+    nodes is rejected outright rather than penalised smoothly. The submitted
+    code hard-coded ``n / 2`` here; deferring to the shared constant is what
+    keeps the GA family under the same admissibility rule as every other method
+    after that constant was lowered to 0.25 on 2026-08-04. It is deliberately
+    *not* the S' normalisation: the GA family optimises the raw mismatch count
+    and refuses degenerate solutions, in the same way BASIN and QSA optimise
     relaxations of the raw score with their own fixed-point handling.
 
     The point of routing both variants through one function is that GA and SGGA
@@ -67,7 +77,7 @@ def max_fixed_points(n):
     than a lambda is deliberate: the islands model starts its workers with the
     forkserver method, which has to pickle whatever it is handed.
     """
-    return n / 2 if _MFP_OVERRIDE is None else _MFP_OVERRIDE
+    return _shared_max_fixed_points(n) if _MFP_OVERRIDE is None else _MFP_OVERRIDE
 
 def calculate_centralities(A):
     #https://stackoverflow.com/questions/75290487/bonacich-centrality-in-python

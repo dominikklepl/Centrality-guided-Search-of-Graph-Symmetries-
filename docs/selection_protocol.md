@@ -20,19 +20,41 @@ genuine solution on the same graph. **Neither `S` nor `S'` diagnoses this. Only
 `F` does.**
 
 The training and test corpora are BA, ER and LRM graphs, which are asymmetric
-almost surely. A permutation fixing more than half the nodes of such a graph is
-therefore near-certainly the degeneracy rather than a genuine automorphism.
+almost surely. A permutation fixing a large share of the nodes of such a graph
+is therefore near-certainly the degeneracy rather than a genuine automorphism.
 That is the justification for the threshold, and it is a property of the
 corpus, not of any method.
 
-**Definition.** A solution is *degenerate* when `F > n/2` **and** `D > 0`.
+**Definition.** A solution is *degenerate* when `F > 0.25n` **and** `D > 0`.
+
+**Where 0.25 comes from (2026-08-04).** The threshold was `n/2` until every arm
+was profiled on the 84 training graphs at its interim best configuration. Max
+`F/n` was 0.200 for SA and SGSA, 0.050 for QSA and 0.020 for SGQSA; plain tabu
+averaged 0.151 with seven graphs pinned at exactly `n/2`. The regimes are
+disjoint, so 0.25 separates them instead of splitting any: it rejects nothing
+from the four non-tabu arms, and 18/84 (TS) and 10/84 (SGTS) from the tabu ones.
+`n/2` was never a claim about the data -- it admitted a permutation that moves
+only half the nodes, which is not an approximate automorphism of an asymmetric
+graph whatever it scores. See §7 and `src/utils/objective.COLLAPSE_FRACTION`,
+which is the single definition; `scripts/hyperopt_common` imports it.
+
+**Enforced in the search, not after it.** `annealing`, `robust_tabu` and the GA
+fitness all take a cap on `tr(P)`, and all three are given
+`max_fixed_points(n) = floor(0.25n)` in tuning *and* at evaluation. The
+optimiser therefore never spends budget reaching a solution that would be thrown
+away, and the tuning-time trial constraint below is a backstop that should never
+fire for those methods. QSA, BASIN, PSO and DE have no such knob and keep the
+post-hoc rule; none of them comes within `0.2n` of the cap.
 
 The `D = 0` exemption is required, not defensive. The pre-flight of §7 found
 that **6 of the 60 training graphs carry twin nodes** -- two nodes with the same
 neighbourhood -- whose transposition is an *exact* automorphism with `D = 0`,
 `S' = 0` and `F = n - 2` (graphs 6, 7, 8, 24 at n=20; 49, 52 at n=50; all BA,
-where degree-1 leaves share a hub). A bare `F > n/2` rule rejects the perfect
-solution on those graphs, condemning the corpus rather than the method.
+where degree-1 leaves share a hub). A bare threshold rule rejects the perfect
+solution on those graphs, condemning the corpus rather than the method. Note the
+one cost of the in-search cap above: on those six graphs a capped arm can no
+longer *reach* the exact automorphism, since it lies outside the space it
+searches. The exemption still admits it from any arm that finds it.
 
 The exemption cannot be exploited: to escape the criterion a method must produce
 an exact automorphism, which is the global optimum and precisely the answer
@@ -72,7 +94,7 @@ initialisations do run four genuine restarts. Those are selected by the rule
 above like every other method. The implementation
 (`scripts/hyperopt_qsa.py`) tests `violation > 0` rather than calling
 `restart_key`, which is the same predicate: `collapse_violation` is positive
-exactly when `F > n/2` and `D > 0`.
+exactly when `F > 0.25n` and `D > 0`.
 
 **Why this also settles seed robustness.** The four restarts already are four
 independent random draws -- in `robust_tabu` they differ in start derangement
@@ -148,7 +170,7 @@ method is not comparable to a feasible method's and the tables must say so.
 ## 6. Reporting
 
 Every results table -- training and test -- carries mean `F` and the count of
-graphs with `F > n/2` alongside `S'`. This is the only quantity that diagnoses
+graphs with `F > 0.25n` alongside `S'`. This is the only quantity that diagnoses
 the degeneracy, and its absence is why the problem survived several rounds of
 tuning undetected.
 
@@ -165,11 +187,11 @@ transposition each pair admits, and asserts the criterion admits it.
 
 Run on 2026-08-02 it **failed** on its first version and produced the `D = 0`
 exemption of §1. It now passes: all 6 exact automorphisms are admitted, and
-nothing else with `F > n/2` is.
+nothing else with `F > 0.25n` is.
 
 **Residual, stated as a limitation.** The check covers exact automorphisms
 reachable by a single transposition. A graph could in principle have a genuine
-*near*-automorphism with `F > n/2` and small but nonzero `D`, which the
+*near*-automorphism with `F > 0.25n` and small but nonzero `D`, which the
 criterion would reject. Nothing cheap distinguishes that case from the
 degeneracy -- both are "high F, small D" -- and on BA/ER/LRM graphs, which are
 asymmetric almost surely away from twin structure, it is unlikely enough to

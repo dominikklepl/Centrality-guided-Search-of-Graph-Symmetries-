@@ -30,6 +30,7 @@ from src.utils.experiment_utils import (  # noqa: E402
 )
 from src.tabu.tabu import robust_tabu  # noqa: E402
 from src.utils.cluster import available_cores  # noqa: E402
+from src.utils.objective import max_fixed_points  # noqa: E402
 
 ALGORITHM = "tabu"
 
@@ -66,11 +67,16 @@ def search(A, params, seed):
         # budget is comparable. Distinct from --restarts, the 5 recorded runs.
         runs=4,
         seed=seed,
-        # None keeps the default cap of n-2, which bars the identity and nothing
-        # else. --max-fixed-points tightens it, so the constrained comparison
-        # (does TS still beat BASIN when fixed points are banned outright?) uses
-        # the same search rather than a post-hoc filter over restarts.
-        fp=params.get("max_fixed_points"),
+        # Absent, the cap is the admissibility rule itself, 0.25n -- the same
+        # one the search was tuned under, so evaluation cannot return a solution
+        # tuning would have called collapsed. --max-fixed-points tightens it
+        # further, so the constrained comparison (does TS still beat BASIN when
+        # fixed points are banned outright?) uses the same search rather than a
+        # post-hoc filter over restarts.
+        # (`is None`, not a truth test: 0 is a legal cap and means "banned".)
+        fp=(max_fixed_points(A.shape[0])
+            if params.get("max_fixed_points") is None
+            else params["max_fixed_points"]),
         # Recorded by the tuner, so evaluation stops on exactly the rule the
         # search was scored under.
         patience=params.get("patience"),

@@ -75,18 +75,33 @@ qsub -v METHOD=basin,METRIC=sprime,TRIALS=500 pbs/hyperopt.pbs
 `scripts/hyperopt_common.py`, so every search enumerates the training graphs in the
 same order and handles the fixed-point collapse the same way.
 
-**Feasibility.** `F > n/2` is a **constraint on the sampler**, not a penalty on the
-score (`--feasibility constraint`, the default). Each graph contributes a hinge
-violation `max(0, (F - n/2) / n)`; the trial's constraint is the weighted mean of
-those, recorded after every batch so a pruned trial still reports whether it was
-collapsing, and handed to `TPESampler(constraints_func=...)`. The objective value
-stays the honest S' even for a collapsed solution. The older behaviour -- replacing
-the score with `REJECT_SCORE = 1000.0` -- is still reachable as
-`--feasibility reject`, but it puts a cliff in the response surface that TPE models
-badly: the tabu searches converged to configurations sitting just under it with the
-guidance effectively switched off. Either way this is **search-only**; evaluation
-applies no fixed-point rejection, because fixed points can be genuine and S' already
-normalises for them.
+**Feasibility.** A solution is degenerate when `F > COLLAPSE_FRACTION * n` and
+`D > 0`. `COLLAPSE_FRACTION` is **0.25** since 2026-08-04 (was `n/2`), chosen off
+the measured regime -- max `F/n` is 0.200 for SA/SGSA, 0.050 for QSA, 0.020 for
+SGQSA, while plain TS averages 0.151 and pins seven training graphs at exactly
+`n/2`. It is defined once, in `src/utils/objective`, and imported by
+`scripts/hyperopt_common`.
+
+It is enforced two ways. **In the search space** wherever the method has a cap on
+`tr(P)`: `annealing`, `robust_tabu` and the GA fitness are all given
+`max_fixed_points(n) = floor(0.25n)`, in tuning *and* at evaluation, so the
+optimiser never spends budget on an answer that would be discarded. **As a
+constraint on the sampler** for the rest (`--feasibility constraint`, the default):
+each graph contributes a hinge violation `max(0, (F - 0.25n) / n)`, the trial's
+constraint is the **maximum** over graphs (a mean cannot see one catastrophic
+collapse among sixty), recorded after every batch so a pruned trial still reports
+whether it was collapsing, and handed to `TPESampler(constraints_func=...)`. The
+objective value stays the honest S' even for a collapsed solution. The older
+behaviour -- replacing the score with `REJECT_SCORE = 1000.0` -- is still reachable
+as `--feasibility reject`, but it puts a cliff in the response surface that TPE
+models badly: the tabu searches converged to configurations sitting just under it
+with the guidance effectively switched off.
+
+What is **search-only** is the *rejection* -- no returned solution is thrown out
+at evaluation for its fixed-point count, because fixed points can be genuine and S'
+already normalises for them. The in-search cap is not a filter but part of what the
+method is, so it applies in both stages; this is a change against V1, which ran SA
+at `fp = n-2`, and the response letter has to say so.
 
 **Weighting.** `graph` is the macro-average, one vote per graph; `pairs` weights by
 `n(n-1)`, the micro-average of the reported metric. Both were run to completion for

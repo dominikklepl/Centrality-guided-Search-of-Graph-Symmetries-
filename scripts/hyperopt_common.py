@@ -36,6 +36,7 @@ import json
 import multiprocessing
 import os
 import pickle
+import sys
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Sequence
 
@@ -54,10 +55,17 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REJECT_SCORE = 1000.0
 
 #: Fixed points allowed before a solution counts as collapsed, as a fraction of
-#: n. The rejection and the constraint share it, so the two feasibility
-#: treatments differ only in *how* they act, never in what they consider
-#: feasible.
-COLLAPSE_FRACTION = 0.5
+#: n, and the same figure as a per-graph cap. The rejection, the constraint and
+#: the search-space cap all share them, so the feasibility treatments differ
+#: only in *how* they act, never in what they consider feasible. Defined in
+#: ``src.utils.objective`` because evaluation needs them too; see there for how
+#: 0.25 was chosen.
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+from src.utils.objective import (  # noqa: E402
+    COLLAPSE_FRACTION,
+    max_fixed_points,
+)
 
 # There is deliberately no collapse tolerance here any more. The V2 protocol
 # ran one until 2026-08-02 (SYM_COLLAPSE_TOL, default 0.02, applied to the

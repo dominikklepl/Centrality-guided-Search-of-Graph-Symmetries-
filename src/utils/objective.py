@@ -338,9 +338,41 @@ def mixture_weights(params: Dict) -> Optional[Dict[str, float]]:
 
 
 #: Fixed points allowed before a solution counts as degenerate, as a fraction of
-#: n. Shared with ``scripts/hyperopt_common.COLLAPSE_FRACTION``; the two must
-#: agree or a method would return a solution its own search calls infeasible.
-COLLAPSE_FRACTION = 0.5
+#: n. The single definition -- ``scripts/hyperopt_common`` imports it rather than
+#: restating it, since a method that returns a solution its own search calls
+#: infeasible is worse than either rule alone.
+#:
+#: Lowered from 0.5 to 0.25 on 2026-08-04, off the measured regime rather than
+#: off taste. Every arm was run on the 84 training graphs at its interim best
+#: configuration (job 45119): max F/n was 0.200 for SA, 0.200 for SGSA, 0.050
+#: for QSA and 0.020 for SGQSA, while plain TS averaged 0.151 with seven graphs
+#: pinned at exactly n/2. A cap of 0.25 therefore rejects nothing from the four
+#: honest arms and 18/84 (TS) and 10/84 (SGTS) from the tabu ones -- it
+#: separates the regimes instead of splitting any of them. The old n/2 was never
+#: a claim about the data: it let a permutation that moves half the nodes count
+#: as an approximate automorphism, which it is not.
+COLLAPSE_FRACTION = 0.25
+
+
+def max_fixed_points(n: int) -> int:
+    """Largest F a solution on ``n`` nodes may have and still be admissible.
+
+    The search-space form of ``COLLAPSE_FRACTION``. ``annealing`` and
+    ``robust_tabu`` both take an ``fp`` cap, so passing this makes admissibility
+    a property of the space the optimiser moves in rather than a verdict handed
+    down after the search has already spent its budget reaching a solution that
+    will be thrown away. Equal by construction to the largest F carrying zero
+    ``hyperopt_common.collapse_violation``, so the post-hoc constraint remains a
+    no-op backstop for the methods with no such knob -- QSA, BASIN, PSO, DE,
+    none of which come within 0.2n of the cap anyway.
+
+    One cost, deliberate: on the six training graphs whose twin nodes give an
+    exact automorphism at F = n-2, a capped search can no longer reach it. The
+    ``score == 0`` exemption in ``restart_key`` and ``collapse_violation`` still
+    admits such a solution if some other arm finds it; the capped arms simply
+    will not.
+    """
+    return int(COLLAPSE_FRACTION * n)
 
 
 def restart_key(score: float, fixed_points: int, n: int) -> Tuple[int, float]:

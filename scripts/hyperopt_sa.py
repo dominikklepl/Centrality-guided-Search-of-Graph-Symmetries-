@@ -73,6 +73,10 @@ def evaluate_graph(A, params, metric):
         steps=STEPS,
         patience=PATIENCE,
         runs=4,
+        # Admissibility as a search-space constraint, not a post-hoc verdict:
+        # the annealer never accepts a state above the cap, so the trial
+        # constraint below can only ever confirm what the search enforced.
+        fp=hc.max_fixed_points(A.shape[0]),
     )
 
     # `(value, collapse violation)`. The value is the honest metric even when
