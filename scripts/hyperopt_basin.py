@@ -47,18 +47,28 @@ get_all_files = hc.get_all_files
 # Number of trials to run
 N_TRIALS = 500
 SEED = 42
-# A cap high enough never to bind, so BASIN stops on its own
-# `early_stopping_patience` rather than on a budget granted by whoever wrote the
-# search space. The budget sweep of 2026-08-01 verified both halves: at 40000 the
-# cap never binds, and patience 50 is sufficient (n=20 and n=50 are flat from 25;
-# n=100 gains 2.2% going from 25 to 800, at 2.5x the time).
+# The descent budget, shared by tuning and evaluation. The value must be
+# identical in both -- the learning rate couples with the iteration count, so a
+# mismatch silently evaluates a configuration at a budget it was not selected
+# under. run_basin.py reads it from the pickle for that reason.
 #
-# It was 2000, which the sweep showed was still binding. The value must be
-# identical in tuning and evaluation -- the learning rate couples with the
-# iteration count, so a mismatch silently evaluates a configuration at a budget
-# it was not selected under. run_basin.py reads it from the pickle for that
-# reason.
-MAX_ITER = 40_000
+# History: 1000 in the V1 search against 2000 in V1 production (a real
+# mismatch); raised to 40000 for V2 so the cap never binds and BASIN stops on
+# its own `early_stopping_patience` (verified by the budget sweep of
+# 2026-08-01, which also showed patience 50 is enough -- n=20 and n=50 flat
+# from 25, n=100 gaining 2.2% from 25 to 800 at 2.5x the time).
+#
+# Lowered to 10000 on 2026-08-04, Dominik's call, to buy search throughput on
+# the re-tune against the connectivity-filtered training set. Known cost, since
+# it is a real cap and not a free one: the killed search's best trials sat in
+# the small-learning-rate regime (basin_centrality trial 70 at lr=1.2e-5 ran 57
+# min; lr<1e-4 averaged 23.8 min and S'=0.094 against 1.1 min and S'=0.126 for
+# lr>=1e-3), and those are exactly the trials 10000 truncates. TPE will
+# therefore be steered toward faster-converging configurations. The cap is
+# uniform across arms and travels into evaluation, so the comparison stays
+# internally consistent -- it is a smaller compute allowance for BASIN, not a
+# biased one.
+MAX_ITER = 10_000
 # Independent restarts inside one evaluation, best-of-``RUNS`` on S'. 4, matching
 # the annealing, tabu, population and QSA families: the inner restart count is
 # compute handed to a method, and BASIN's was 1 in both tuning and evaluation --
