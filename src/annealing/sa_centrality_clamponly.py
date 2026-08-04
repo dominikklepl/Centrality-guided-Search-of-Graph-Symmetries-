@@ -39,6 +39,7 @@ import numpy as np
 from typing_extensions import override
 import time
 import networkx as nx
+from ..utils.centrality import eigenvector_centrality_safe
 from .annealer import Annealer
 
 
@@ -204,13 +205,9 @@ class SymmetryAproximator(Annealer):
 
         # Calculate centrality based on selected method
         if self.centrality_type == "eigenvector":
-            try:
-                centrality = nx.eigenvector_centrality(
-                    G, max_iter=1000
-                )  # 100 iterations might not be sufficient
-            except nx.PowerIterationFailedConvergence:
-                # Fallback to numpy implementation if the standard one fails
-                centrality = nx.eigenvector_centrality_numpy(G)
+            # 100 iterations might not be sufficient; see src/utils/centrality.py
+            # for why the dense fallback runs per connected component.
+            centrality = eigenvector_centrality_safe(G)
         elif self.centrality_type == "betweenness":
             centrality = nx.betweenness_centrality(G)
         elif self.centrality_type == "degree":
@@ -222,10 +219,7 @@ class SymmetryAproximator(Annealer):
             print(
                 f"Warning: Invalid centrality type '{self.centrality_type}'. Using eigenvector centrality."
             )
-            try:
-                centrality = nx.eigenvector_centrality(G, max_iter=1000)
-            except nx.PowerIterationFailedConvergence:
-                centrality = nx.eigenvector_centrality_numpy(G)
+            centrality = eigenvector_centrality_safe(G)
 
         n = len(centrality)
         diff_matrix = np.zeros((n, n))

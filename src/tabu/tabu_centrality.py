@@ -29,6 +29,7 @@ import networkx as nx
 import numpy as np
 
 from .tabu import robust_tabu
+from ..utils.centrality import eigenvector_centrality_safe
 from ..utils.objective import blend_similarity, guidance_matrices, restart_key
 
 CENTRALITIES = ("eigenvector", "betweenness", "degree", "clustering")
@@ -46,10 +47,7 @@ def centrality_values(A, centrality_type):
     else:
         if centrality_type != "eigenvector":
             raise ValueError(f"unknown centrality type {centrality_type!r}")
-        try:
-            c = nx.eigenvector_centrality(G, max_iter=1000)
-        except nx.PowerIterationFailedConvergence:
-            c = nx.eigenvector_centrality_numpy(G)
+        c = eigenvector_centrality_safe(G)
     return np.array([c[i] for i in range(len(c))], dtype=float)
 
 

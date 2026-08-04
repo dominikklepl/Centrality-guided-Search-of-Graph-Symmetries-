@@ -23,6 +23,8 @@ from typing import Callable, Dict, Optional, Tuple
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
+from .centrality import eigenvector_centrality_safe
+
 # Value returned for an infeasible solution. Matches hyperopt_common.REJECT_SCORE:
 # large enough to dominate any real score, finite so that a mean over graphs stays
 # usable and a population method can still rank two infeasible candidates.
@@ -156,11 +158,10 @@ def centrality_similarity(
     G = nx.from_numpy_array(A)
     if centrality_type == "eigenvector":
         # The power-iteration form fails to converge on some of the sparser
-        # LRM graphs; the dense solver is the documented fallback.
-        try:
-            centrality = nx.eigenvector_centrality(G, max_iter=1000)
-        except nx.PowerIterationFailedConvergence:
-            centrality = nx.eigenvector_centrality_numpy(G)
+        # LRM graphs; the dense solver is the documented fallback, applied per
+        # connected component because 246 graphs in the dataset are legitimately
+        # disconnected. See src/utils/centrality.py.
+        centrality = eigenvector_centrality_safe(G)
     elif centrality_type == "betweenness":
         centrality = nx.betweenness_centrality(G)
     elif centrality_type == "degree":

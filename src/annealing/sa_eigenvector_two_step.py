@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[2]))
 
+from src.utils.centrality import eigenvector_centrality_safe  # noqa: E402
 from src.utils.objective import guidance_matrices  # noqa: E402
 
 
@@ -40,12 +41,10 @@ def similarity_matrix(A, centrality_type="eigenvector", division_constant=1.0):
     G = nx.from_numpy_array(A)
 
     if centrality_type == "eigenvector":
-        try:
-            # 100 iterations might not be sufficient
-            centrality = nx.eigenvector_centrality(G, max_iter=1000)
-        except nx.PowerIterationFailedConvergence:
-            # Fallback to numpy implementation if the standard one fails
-            centrality = nx.eigenvector_centrality_numpy(G)
+        # 100 iterations might not be sufficient; the dense fallback is applied
+        # per connected component (src/utils/centrality.py) because the plain
+        # numpy solver refuses the 246 legitimately disconnected graphs.
+        centrality = eigenvector_centrality_safe(G)
     elif centrality_type == "betweenness":
         centrality = nx.betweenness_centrality(G)
     elif centrality_type == "degree":
