@@ -175,6 +175,16 @@ def generate_lrm_er_rewired_graphs(num_samples, num_nodes_list, density_list, re
     return results
 
 def main():
+    raise SystemExit(
+        "scripts/generate_training_data.py is the V1 generator and is "
+        "superseded by scripts/generate_graphs.py.\n\n"
+        "It samples without the connectivity filter, without per-graph derived "
+        "seeds and without a manifest, so running it would silently reintroduce "
+        "the disconnected graphs V2 removes. Use:\n\n"
+        "    python scripts/generate_graphs.py --split training --samples 3\n"
+        "    python scripts/generate_graphs.py --split test --samples 100\n"
+    )
+
     # Parameters
     num_samples = 3
     num_nodes_list = [20, 50, 100] 

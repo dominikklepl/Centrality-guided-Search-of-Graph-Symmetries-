@@ -1,5 +1,34 @@
-import networkx as nx
+import math
 import random
+
+import networkx as nx
+
+
+def barabasi_albert_m(num_nodes, edge_density):
+    """The attachment parameter ``m`` whose graph is closest to ``edge_density``.
+
+    A Barabasi-Albert graph on ``n`` nodes with parameter ``m`` has exactly
+    ``m(n - m)`` edges, so the target edge count fixes ``m`` through
+    ``m^2 - nm + d*n(n-1)/2 = 0``. The earlier ``int(d * n(n-1)/2 / n)`` treated
+    the graph as having ``m*n`` edges and so undershot badly at small ``n`` --
+    at ``n = 20, d = 0.15`` it returned ``m = 1``, an achieved density of 0.100.
+
+    ``m`` is an integer, so the achievable densities are quantised: at ``n = 20``
+    only 0.100 and 0.1895 exist either side of a 0.15 target. This returns the
+    nearer of the two roots' neighbours rather than pretending the target is
+    reachable. Above the family's ceiling of ``n / (2(n-1))``, roughly 0.5, it
+    returns the densest graph the model can produce.
+    """
+    target_edges = edge_density * num_nodes * (num_nodes - 1) / 2
+    discriminant = num_nodes ** 2 - 4 * target_edges
+    if discriminant < 0:
+        return max(1, num_nodes // 2)
+
+    root = (num_nodes - math.sqrt(discriminant)) / 2
+    candidates = {max(1, min(num_nodes - 1, int(math.floor(root)))),
+                  max(1, min(num_nodes - 1, int(math.ceil(root))))}
+    return min(candidates,
+               key=lambda m: abs(m * (num_nodes - m) - target_edges))
 
 
 def sample_erdos_renyi(num_nodes, edge_density, seed=None):
@@ -30,7 +59,8 @@ def sample_barabasi_albert(num_nodes, edge_density, seed=None):
     num_nodes: int
         The number of nodes in the graph.
     edge_density: float
-        The approximate density of edges (used to calculate m, the number of edges to attach from a new node).
+        The target edge density of the whole graph. See ``barabasi_albert_m``
+        for how it maps to m and for the quantisation this is subject to.
     seed: int, optional
         Seed for random number generator to ensure replicability.
 
@@ -41,10 +71,7 @@ def sample_barabasi_albert(num_nodes, edge_density, seed=None):
     if seed is not None:
         random.seed(seed)
 
-    # Calculate m (edges to attach from a new node)
-    max_edges = num_nodes * (num_nodes - 1) / 2  # Maximum possible edges in a complete graph
-    m = max(1, int(edge_density * max_edges / num_nodes))  # Ensure at least 1 edge per new node
-
+    m = barabasi_albert_m(num_nodes, edge_density)
     G = nx.barabasi_albert_graph(num_nodes, m, seed=seed)
     return G
 
