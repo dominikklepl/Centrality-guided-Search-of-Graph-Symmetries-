@@ -192,6 +192,31 @@ edge r AUC 0.528 n.s., S'(pi_LR) AUC 0.434-0.466). Declared in advance:
   is that symmetry structure adds nothing to topology for sex, and it is reported
   with the same prominence as a positive result would have been.
 
+## Amendments
+
+**2026-08-07, before any symmetry block was scored** (blocks S and N did not yet
+exist -- the FC searches were still running):
+
+1. **Solver tolerance.** `LogisticRegression` runs at `tol = 1e-6`,
+   `max_iter = 20000`, not the sklearn defaults. At `tol = 1e-4` the block-E PCA
+   equivalence check failed spuriously -- max |difference| 0.46 on a decision
+   function of sd 6.6 -- because lbfgs stopped early in two different coordinate
+   systems; at `1e-6` the same comparison is `1e-4` (1.6e-5 of the score sd), so
+   the rotation is exact and the residual is arithmetic. `--check-pca` now
+   asserts a relative difference below `1e-3` and refuses to proceed otherwise.
+   This is an implementation detail of the declared estimator, not a change of it.
+2. **Disclosed diagnostic score.** That check is a single even/odd 50/50 split at
+   fixed `C = 1`, not the CV protocol, and it yielded **AUC 0.853** for block E.
+   It is reported here because it *is* an out-of-fold number: it is the
+   pre-declared sanity check that the feature table and label join are correct
+   (the falsification section asks for 0.85-0.95), and it touches no symmetry
+   block.
+3. **Stratification of the permutation null.** The composite stratification label
+   is built from the *outcome being split on*, so the null's folds are stratified
+   on the permuted labels. Pairing a permuted label with a stratum that already
+   encoded the true one put real sex back into the fold structure; it was caught
+   by strata of 4 subjects instead of ~58 and fixed before any null was recorded.
+
 ## Data handling
 
 HCP timeseries and `info.csv` are non-public human data. Everything stays on

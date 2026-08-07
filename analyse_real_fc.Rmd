@@ -1,0 +1,471 @@
+---
+title: "Approximate Symmetry in Real Functional Connectomes"
+output:
+  html_document:
+    theme: default
+    toc: true
+    toc_float: true
+---
+
+Companion to `analyse_real.Rmd` (88 AAL90 *structural* connectomes) and to
+`analyse.Rmd` (the synthetic benchmark). This file covers the 1046 HCP
+resting-state *functional* connectomes and reads a disjoint set of inputs
+(`results/hcp_fc*_*.csv` and `results/fc_sex_symmetry_*`), so the three render
+independently.
+
+Two questions, and they are independent: **(1)** does the search recover the
+left-right homotopic mapping pi_LR in functional connectivity, as it does in SC at
+mid density; **(2)** does the symmetry structure carry subject-level information
+about sex. Question 1 needs nothing but the search output. Question 2 is
+pre-registered in `docs/prereg_fc_sex.md` and is reported here exactly as that
+file specifies, including the case where the answer is null.
+
+```{r setup, include=FALSE}
+library(tidyverse)
+library(ggthemes)
+library(kableExtra)
+
+theme_set(theme_tufte(base_size = 16)+
+            theme(axis.line = element_line(),
+                  plot.title = element_text(hjust = 0.5),
+                  plot.background = element_rect(fill = "white", colour = "white"),
+                  strip.text = element_text(face = "bold"),
+                  axis.title = element_text(face = "bold"),
+                  axis.text = element_text(colour = "black"),
+                  legend.position = "top",
+                  legend.title = element_text(face = "bold"),
+                  panel.spacing = unit(1, "lines")))
+
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+
+# The cluster searches and the classification land at different times, so every
+# input is optional and a missing one becomes a visible note rather than an
+# error. A silently empty section would be worse than a loud absence.
+read_if <- function(path) {
+  if (file.exists(path)) read_csv(path, show_col_types = FALSE) else NULL
+}
+missing_note <- function(path) {
+  cat(sprintf("\n> `%s` is not present yet -- this section is empty.\n\n", path))
+}
+```
+
+# Data
+
+1046 HCP resting-state subjects (`data/real/hcp/`), AAL116 parcel timeseries of
+1200 TRs, **first 90 parcels only** -- cerebellum and vermis are dropped for poor
+HCP coverage, and pi_LR is defined on the interleaved AAL90 ordering. Graphs are
+plain Pearson correlations thresholded on **|r|**, MST-seeded to connectivity, at
+5/10/15/40% of the possible edges: the same ladder as the structural set, so the
+two modalities are read on one axis (`scripts/prepare_hcp_graphs.py`).
+
+Thresholding |r| means an edge is "strong coupling of either sign". The retained
+negative share rises with density -- 18.2% at 5%, 32.8% at 10%, 40.1% at 15%,
+50.8% at 40% -- so the 40% set is half anticorrelation and must not be read as a
+denser version of the 5% one.
+
+**Two fixed-point arms, never pooled.** S' = D / (n(n-1) - F(F-1)) rewards fixed
+points: a solution that freezes 22 of 90 nodes only has to explain the remaining
+68. The capped arm allows F <= 0.25n = 22; the **fp = 0** arm admits derangements
+only and so asks the hemispheric question directly -- among permutations that move
+every node, is pi_LR the best approximate symmetry of a functional connectome?
+Under fp = 0 the homologue-rate support differs structurally, which is why the two
+arms are a facet dimension here and never averaged.
+
+```{r fc-load}
+method_labels <- c(tabu = "TS", tabu_centrality = "SGTS", tabu_hybrid = "SGTS-A",
+                   random = "Random", hemispheric_LR = "Hemispheric (pi_LR)")
+density_levels <- c("5%", "10%", "15%", "40%")
+
+relabel <- function(df, arm) {
+  if (is.null(df)) return(NULL)
+  df %>%
+    mutate(method = recode(method, !!!method_labels),
+           density = paste0(as.integer(density), "%"),
+           density = factor(density, levels = density_levels),
+           arm = factor(arm, levels = c("F <= 22", "F = 0")))
+}
+
+fc_runs <- bind_rows(
+  relabel(read_if("results/hcp_fc_runs.csv"), "F <= 22"),
+  relabel(read_if("results/hcp_fc_fp0_runs.csv"), "F = 0"))
+fc_summary <- bind_rows(
+  relabel(read_if("results/hcp_fc_summary.csv"), "F <= 22"),
+  relabel(read_if("results/hcp_fc_fp0_summary.csv"), "F = 0"))
+fc_nodes <- bind_rows(
+  relabel(read_if("results/hcp_fc_node_agreement.csv"), "F <= 22"),
+  relabel(read_if("results/hcp_fc_fp0_node_agreement.csv"), "F = 0"))
+
+# The structural set, for the side-by-side that carries the modality contrast.
+sc_summary <- read_if("results/real_sc_v2_summary.csv")
+sc_fp0_summary <- read_if("results/real_sc_v2_fp0_summary.csv")
+```
+
+# Question 1: is pi_LR the best approximate symmetry of an FC graph?
+
+## S' by method, density and fixed-point arm
+
+Each subject contributes its S'-best restart, i.e. the solution a user of the
+method would keep. `Hemispheric (pi_LR)` is not a method but the known homotopic
+mapping, evaluated on the same graph.
+
+```{r fc-sprime, fig.width=10, fig.height=6}
+if (nrow(fc_runs) == 0) {
+  missing_note("results/hcp_fc_runs.csv")
+} else {
+  best_per_subject <- fc_runs %>%
+    group_by(arm, method, density, subject_index) %>%
+    slice_min(S_prime, n = 1, with_ties = FALSE) %>%
+    ungroup()
+
+  p_sprime <- ggplot(best_per_subject,
+                     aes(x = method, y = S_prime, fill = arm)) +
+    geom_boxplot(outlier.size = 0.3) +
+    facet_wrap(~density, scales = "free_y", nrow = 1) +
+    coord_flip() +
+    labs(x = NULL, y = "S'", fill = "Fixed points",
+         title = "Approximate symmetry of functional connectomes")
+  p_sprime
+  ggsave("figures/real_fc_sprime.png", p_sprime, width = 10, height = 6, dpi = 300)
+}
+```
+
+## Distance from the hemispheric mapping
+
+`homologue_rate` is exact agreement with pi_LR (chance 1/89 = 0.011);
+`cayley_distance_norm` is the metric answer and the one to quote, since exact
+agreement collapses to zero for a permutation that is one swap away (random
+permutations sit at ~0.96).
+
+The comparison that answers question 1 is the **gap** S'(method) - S'(pi_LR)
+against `homologue_rate`: a search that wins while disagreeing with pi_LR has
+found a *non-hemispheric* symmetry, and if that survives the fp = 0 arm it is not
+a normalisation artefact.
+
+```{r fc-alignment, fig.width=10, fig.height=6}
+if (nrow(fc_runs) == 0) {
+  missing_note("results/hcp_fc_runs.csv")
+} else {
+  alignment_long <- best_per_subject %>%
+    filter(method != "Hemispheric (pi_LR)") %>%
+    select(arm, method, density, subject_index, homologue_rate,
+           cross_hemisphere_rate, involution_rate, cayley_distance_norm) %>%
+    pivot_longer(c(ends_with("_rate"), cayley_distance_norm),
+                 names_to = "metric", values_to = "value") %>%
+    mutate(metric = recode(metric,
+                           homologue_rate = "Homologue",
+                           cross_hemisphere_rate = "Crosses midline",
+                           involution_rate = "Involution",
+                           cayley_distance_norm = "Cayley distance to pi_LR"))
+
+  p_align <- ggplot(alignment_long,
+                    aes(x = density, y = value, fill = arm)) +
+    geom_boxplot(outlier.size = 0.3) +
+    facet_grid(method ~ metric) +
+    coord_flip() +
+    labs(x = "Density", y = NULL, fill = "Fixed points",
+         title = "Agreement with the left-right homotopic mapping")
+  p_align
+  ggsave("figures/real_fc_alignment.png", p_align, width = 10, height = 6, dpi = 300)
+}
+```
+
+## The modality contrast
+
+The same axes for SC and FC. On SC the search *rediscovers* pi_LR at 10/15% (gap
+~0, homologue rate 0.79-0.84 at F = 0) and beats it only at 40%, where the win is
+bought with fixed points. Whether FC behaves the same way, or whether pi_LR is far
+from optimal at every density, is the single number this panel exists to show.
+
+```{r fc-vs-sc, fig.width=10, fig.height=5}
+if (nrow(fc_summary) == 0 || is.null(sc_summary)) {
+  missing_note("results/hcp_fc_summary.csv or results/real_sc_v2_summary.csv")
+} else {
+  sc_prop <- bind_rows(
+    sc_summary %>% mutate(arm = "F <= 22"),
+    if (!is.null(sc_fp0_summary)) sc_fp0_summary %>% mutate(arm = "F = 0")) %>%
+    filter(!grepl("^OMST", density)) %>%
+    mutate(modality = "SC (n = 88)",
+           density = factor(paste0(as.integer(density), "%"),
+                            levels = density_levels),
+           method = recode(method, !!!method_labels))
+
+  comparison <- bind_rows(
+    fc_summary %>% mutate(modality = "FC (n = 1046)"),
+    sc_prop) %>%
+    filter(method != "Hemispheric (pi_LR)") %>%
+    mutate(arm = factor(arm, levels = c("F <= 22", "F = 0")))
+
+  p_modality <- ggplot(comparison,
+                       aes(x = density, y = S_prime_gap_median,
+                           colour = modality, shape = arm, group = interaction(modality, arm, method))) +
+    geom_hline(yintercept = 0, linetype = "dashed") +
+    geom_point(size = 3) + geom_line(alpha = 0.4) +
+    facet_wrap(~method) +
+    labs(x = "Density", y = "median S'(method) - S'(pi_LR)",
+         colour = NULL, shape = "Fixed points",
+         title = "Below zero means the search beats the hemispheric mapping")
+  p_modality
+  ggsave("figures/real_fc_vs_sc_gap.png", p_modality, width = 10, height = 5, dpi = 300)
+}
+```
+
+## Which regions are matched homotopically
+
+Per-node rate at which the S'-best solution sends a region to its contralateral
+homologue, over 1046 subjects. Labels are the standard AAL90 ordering; the
+left-right *pairing* is verified from the parquet column names, the names
+themselves are not (`src/data/aal90_labels.py`).
+
+```{r fc-nodes, fig.width=10, fig.height=12}
+if (nrow(fc_nodes) == 0) {
+  missing_note("results/hcp_fc_node_agreement.csv")
+} else {
+  p_nodes <- fc_nodes %>%
+    filter(method != "Hemispheric (pi_LR)") %>%
+    mutate(region = str_remove(label, "_[LR]$")) %>%
+    group_by(arm, method, density, region) %>%
+    summarise(homologue_rate = mean(homologue_rate), .groups = "drop") %>%
+    ggplot(aes(x = density, y = fct_rev(region), fill = homologue_rate)) +
+    geom_tile() +
+    facet_grid(~ method + arm) +
+    scale_fill_viridis_c(limits = c(0, 1)) +
+    labs(x = "Density", y = NULL, fill = "Homologue rate",
+         title = "Regions recovered as homotopic pairs (FC)")
+  p_nodes
+  ggsave("figures/real_fc_node_agreement.png", p_nodes, width = 10, height = 12, dpi = 300)
+}
+```
+
+## Summary table
+
+```{r fc-table}
+if (nrow(fc_summary) == 0) {
+  missing_note("results/hcp_fc_summary.csv")
+} else {
+  fc_summary %>%
+    select(arm, method, density, n_subjects,
+           S_prime_median, S_prime_q25, S_prime_q75,
+           homologue_rate_median, cross_hemisphere_rate_median,
+           cayley_distance_norm_median, fixed_points_median,
+           S_prime_gap_median, p_vs_LR_S_prime) %>%
+    arrange(arm, density, S_prime_median) %>%
+    kable(digits = 4) %>%
+    kable_styling(full_width = FALSE)
+}
+```
+
+# Question 2: does the symmetry structure predict sex?
+
+Pre-registered in `docs/prereg_fc_sex.md`; produced by
+`scripts/fc_sex_prediction.py`. Read the blocks in this order: **C1** (confounds
+plus global-FC summaries) is the baseline, **T** adds ordinary graph topology, and
+only the *increment* of H/S/N over C1+T is a statement about symmetry. **E** (the
+4005 Fisher-z edges) is the literature's standard FC sex classifier and is the
+sanity check that the labels are joined correctly at all -- it should reach
+0.85-0.95.
+
+All 1046 subjects are included. `qc_pass` in `info.csv` is exactly
+`tsnr_median >= 30` and is sex-confounded (70.6% of F pass against 44.3% of M),
+so filtering on it would build a two-thirds-female sample; `tsnr_median` and
+`fd_mean` are carried as covariates instead, and the matched subsample below is
+the design-based arbiter.
+
+```{r sex-load}
+block_auc <- read_if("results/fc_sex_symmetry_block_auc.csv")
+increment <- read_if("results/fc_sex_symmetry_increment.csv")
+perm_null <- if (file.exists("results/fc_sex_symmetry_permutation_null.csv.gz"))
+  read_csv("results/fc_sex_symmetry_permutation_null.csv.gz", show_col_types = FALSE) else NULL
+region <- read_if("results/fc_sex_symmetry_region_effects.csv")
+confound <- read_if("results/fc_sex_symmetry_confound_check.csv")
+matching <- read_if("results/fc_sex_symmetry_matching.csv")
+leakage <- read_if("results/fc_sex_symmetry_leakage_curve.csv")
+metadata <- if (file.exists("results/fc_sex_symmetry_run_metadata.json"))
+  jsonlite::fromJSON("results/fc_sex_symmetry_run_metadata.json") else NULL
+```
+
+```{r sex-provenance}
+if (is.null(metadata)) {
+  missing_note("results/fc_sex_symmetry_run_metadata.json")
+} else {
+  cat(sprintf(paste("Run: prereg commit `%s`, %d subjects (%d F), %d x %d-fold",
+                    "nested CV, %d permutations.%s\n"),
+              substr(metadata$prereg_commit, 1, 8), metadata$n_subjects,
+              metadata$n_female, metadata$n_repeats, metadata$outer_splits,
+              metadata$permutations,
+              if (isTRUE(metadata$quick)) " **QUICK RUN -- not confirmatory.**" else ""))
+}
+```
+
+## Block AUCs
+
+The error bar is the spread across CV partitions, **not** a standard error: the
+10 repeats reuse the same 1046 subjects, so it measures partition instability
+only. The `[HGB guard]` rows are the baseline protection -- if a gradient-boosted
+tree on confounds alone reaches the AUC attributed to symmetry, the claim is dead.
+
+```{r sex-block-auc, fig.width=9, fig.height=5}
+if (is.null(block_auc)) {
+  missing_note("results/fc_sex_symmetry_block_auc.csv")
+} else {
+  p_auc <- block_auc %>%
+    mutate(block = fct_reorder(block, auc)) %>%
+    ggplot(aes(x = block, y = auc, colour = family)) +
+    geom_hline(yintercept = 0.5, linetype = "dashed") +
+    geom_pointrange(aes(ymin = auc - auc_sd_across_repeats,
+                        ymax = auc + auc_sd_across_repeats)) +
+    coord_flip() +
+    labs(x = NULL, y = "AUC (mean over repeats)", colour = NULL,
+         title = "Sex classification by feature block")
+  p_auc
+  ggsave("figures/fc_sex_block_auc.png", p_auc, width = 9, height = 5, dpi = 300)
+
+  block_auc %>%
+    select(block, n_features, auc, auc_sd_across_repeats, balanced_accuracy,
+           average_precision, median_C, family) %>%
+    arrange(desc(auc)) %>%
+    kable(digits = 4) %>% kable_styling(full_width = FALSE)
+}
+```
+
+## The pre-registered increments
+
+The primary hypothesis is one row: `C1+T+N` over `C1+T`. `p_increment_permutation`
+is the p-value to read -- the symmetry block's rows permuted within
+confound-matched strata, the whole nested CV refit. The bootstrap interval is the
+effect size, and the DeLong column is descriptive only (it ignores the
+cross-validation dependence and its interval is anti-conservative by an unknown
+amount).
+
+```{r sex-increment}
+if (is.null(increment)) {
+  missing_note("results/fc_sex_symmetry_increment.csv")
+} else {
+  increment %>%
+    mutate(primary = ifelse(primary, "PRIMARY", "")) %>%
+    select(block, reference, delta_auc_point, ci_lower, ci_upper,
+           p_increment_permutation, p_bh, p_delong_descriptive_only, primary) %>%
+    kable(digits = 4) %>% kable_styling(full_width = FALSE) %>%
+    add_footnote("BH at q = 0.05 over the confirmatory family.", notation = "none")
+}
+```
+
+## Against chance
+
+```{r sex-permutation, fig.width=9, fig.height=4}
+if (is.null(perm_null)) {
+  missing_note("results/fc_sex_symmetry_permutation_null.csv.gz")
+} else {
+  draws <- perm_null %>%
+    separate_longer_delim(draws, delim = ";") %>%
+    mutate(draw = as.numeric(draws))
+
+  p_perm <- ggplot(draws, aes(x = draw, fill = null)) +
+    geom_histogram(bins = 40, alpha = 0.6, position = "identity") +
+    geom_vline(data = perm_null, aes(xintercept = observed_auc)) +
+    facet_wrap(~block, scales = "free") +
+    labs(x = "AUC under permuted labels", y = NULL, fill = "Null",
+         title = "Label-permutation nulls (vertical line = observed)")
+  p_perm
+  ggsave("figures/fc_sex_permutation.png", p_perm, width = 9, height = 4, dpi = 300)
+
+  perm_null %>% select(block, null, n_permutations, observed_auc, null_mean,
+                       null_q95, p_value, p_bh) %>%
+    kable(digits = 4) %>% kable_styling(full_width = FALSE)
+}
+```
+
+## Confounds and proxy risk
+
+Three arms, none of them "the" answer: covariates as features (the primary, an
+upper bound on adjusted signal), train-fold residualisation (a lower bound, since
+tSNR is itself sex-associated so it over-corrects), and the matched subsample.
+The proxy-risk rows are the ones to read first -- a block that predicts
+`tsnr_median` as well as it predicts sex is a tSNR proxy, and no covariate
+adjustment rescues that interpretation.
+
+```{r sex-confound}
+if (is.null(confound)) {
+  missing_note("results/fc_sex_symmetry_confound_check.csv")
+} else {
+  confound %>% select(analysis, block, target, metric, score, note) %>%
+    arrange(analysis, block, target) %>%
+    kable(digits = 4) %>% kable_styling(full_width = FALSE)
+}
+```
+
+```{r sex-matching}
+if (is.null(matching)) {
+  missing_note("results/fc_sex_symmetry_matching.csv")
+} else {
+  matching %>%
+    group_by(scheme, block) %>%
+    summarise(n_matched = first(n_matched), replicates = n(),
+              auc_mean = mean(auc), auc_sd = sd(auc),
+              abs_tsnr_difference = mean(abs_tsnr_difference), .groups = "drop") %>%
+    kable(digits = 4) %>% kable_styling(full_width = FALSE) %>%
+    add_footnote(paste("SE(AUC) is larger here by construction (~0.027 at n = 418",
+                       "against ~0.017 at n = 1046), so a null in the matched",
+                       "sample is not evidence against a real effect; a preserved",
+                       "point estimate with a wider interval is."),
+                 notation = "none")
+}
+```
+
+## Sibling leakage: the interval, not a point
+
+HCP `Family_ID` is Restricted Data and absent here. MZ twins are same-sex, so a
+test subject whose co-twin is in training is handed its label -- systematic upward
+bias, not extra variance. Pseudo-families are connected components of the
+thresholded edge-vector similarity graph, swept so that far more subjects are
+grouped than any plausible sibling count. Over-grouping can only remove *more*
+train/test information than the truth requires, so the grouped AUC is a **lower
+bound** and the ungrouped one an **upper bound**.
+
+```{r sex-leakage, fig.width=8, fig.height=4}
+if (is.null(leakage)) {
+  missing_note("results/fc_sex_symmetry_leakage_curve.csv")
+} else {
+  p_leak <- ggplot(leakage, aes(x = n_grouped, y = auc, colour = block)) +
+    geom_line() + geom_point() +
+    labs(x = "Subjects placed in a pseudo-family", y = "AUC", colour = NULL,
+         title = "Leakage-sensitivity curve")
+  p_leak
+  ggsave("figures/fc_sex_leakage.png", p_leak, width = 8, height = 4, dpi = 300)
+
+  leakage %>% kable(digits = 4) %>% kable_styling(full_width = FALSE)
+}
+```
+
+## Where homotopy breaks: region-level effects
+
+Block N only, and **exploratory**: which regions drive the block, not whether the
+block works. Family-wise control across the 90 correlated regions is a
+max-statistic permutation on `max_i |z_i|`; BH is secondary. `sign_stability` is
+the fraction of outer fits agreeing on the coefficient's sign -- a descriptive
+reliability measure, not a p-value.
+
+```{r sex-region, fig.width=9, fig.height=11}
+if (is.null(region)) {
+  missing_note("results/fc_sex_symmetry_region_effects.csv")
+} else {
+  p_region <- region %>%
+    mutate(density = factor(paste0(density, "%"), levels = density_levels),
+           region_label = str_remove(label, "_[LR]$")) %>%
+    ggplot(aes(x = density, y = fct_rev(region_label), fill = rank_biserial)) +
+    geom_tile() +
+    geom_point(data = ~filter(.x, p_fwer_maxstat < 0.05), shape = 8, size = 1) +
+    scale_fill_gradient2(limits = c(-0.5, 0.5)) +
+    labs(x = "Density", y = NULL, fill = "Rank-biserial (F - M)",
+         title = "Homotopic agreement by region and sex",
+         subtitle = "Asterisk: survives max-statistic FWER at 0.05")
+  p_region
+  ggsave("figures/fc_sex_region_effects.png", p_region, width = 9, height = 11, dpi = 300)
+
+  region %>%
+    arrange(p_fwer_maxstat) %>%
+    select(density, label, rank_biserial, z, p_univariate, p_fwer_maxstat,
+           p_bh_secondary, coefficient_mean, sign_stability) %>%
+    head(25) %>%
+    kable(digits = 4) %>% kable_styling(full_width = FALSE)
+}
+```

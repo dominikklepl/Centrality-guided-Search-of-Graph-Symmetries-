@@ -45,6 +45,18 @@ ENV/
 /data/
 # solutions/
 
+# The HCP functional set is non-public human data. results/ is otherwise
+# tracked, so every subject-level FC artifact has to be named here: the feature
+# table and the edge index carry `sub_id`, sex, age, motion and tSNR per
+# subject, and the .npy is 1046 x 4005 Fisher-z edges, i.e. the connectomes
+# themselves. The aggregate FC outputs (hcp_fc_summary.csv, the node-agreement
+# averages, the block AUCs) contain no per-subject row and are tracked normally.
+results/fc_sex_symmetry_features_*
+results/fc_sex_symmetry_feature_manifest.csv
+results/fc_sex_symmetry_cv_scores.csv.gz
+results/hcp_fc*_runs.csv
+results/hcp_fc*_node_agreement_subject.csv
+
 # MLflow
 mlruns/
 mlflow.db

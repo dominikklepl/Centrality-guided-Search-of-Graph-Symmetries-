@@ -1,0 +1,94 @@
+#!/bin/bash
+#PBS -N fcsex
+#PBS -q qprodu
+#PBS -l select=1:ncpus=32:mem=120gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+
+# The pre-registered sex-classification analysis of the HCP functional set
+# (docs/prereg_fc_sex.md), driven by scripts/fc_sex_prediction.py.
+#
+# **The feature table is built on the workstation, not here** (SKIPFEAT=1 is the
+# default). scripts/fc_features.py needs data/real/hcp/*/aal116_01.parquet for
+# blocks C1 and E, and those 1046 subject timeseries are deliberately not copied
+# to the cluster: the derived table is 20 MB against ~1 GB of raw human data, and
+# the cluster only needs the derived form. So the order is
+#
+#   workstation:  python scripts/fc_features.py          (~20 s)
+#   workstation:  rsync results/fc_sex_symmetry_features_* umbriel-external:...
+#   cluster:      qsub pbs/run_fc_sex.pbs
+#
+# Blocks S and N appear in the table only once scripts/hemispheric_alignment.py
+# has written results/hcp_fc{,_fp0}_*.csv, so score the FC searches, bring those
+# CSVs back to the workstation, rebuild the table and re-upload it. The script
+# prints which blocks it is skipping and why, so a table built too early shows up
+# in the log rather than as a silently smaller analysis.
+#
+# Set SKIPFEAT=0 only on a machine that has the parquet timeseries.
+#
+# ncpus=32 matches the real usage: the script's only parallelism is joblib over
+# (repeat x fold) with n_jobs = available_cores(), and BLAS is pinned to one
+# thread per worker inside the script, so there is no outer x inner
+# multiplication to account for.
+#
+# Variables:
+#   STAGES    space-separated subset of the stages         (default all)
+#   BLOCKS    space-separated subset of the block keys     (default all)
+#   QUICK     1 to run the cheap end-to-end pass           (default 0)
+#   SHUFFLE   1 for the label-shuffled negative control    (default 0)
+#   SKIPFEAT  1 to reuse the existing feature table        (default 1)
+#   EXTRA     extra flags passed to the script             (default empty)
+#
+# The three runs the pre-registration asks for, in order:
+#   qsub -v QUICK=1                          pbs/run_fc_sex.pbs   # smoke
+#   qsub -v SHUFFLE=1,QUICK=1                pbs/run_fc_sex.pbs   # must give ~0.5
+#   qsub                                     pbs/run_fc_sex.pbs   # confirmatory
+#
+# The expensive stages can be split across jobs; `blocks` must run first, since
+# every other stage reads _cv_scores.csv.gz:
+#   qsub -v STAGES="blocks increment"                    pbs/run_fc_sex.pbs
+#   qsub -v STAGES="permutation",SKIPFEAT=1              pbs/run_fc_sex.pbs
+#   qsub -v STAGES="region confound matching leakage",SKIPFEAT=1 pbs/run_fc_sex.pbs
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+STAGES="${STAGES:-}"
+BLOCKS="${BLOCKS:-}"
+QUICK="${QUICK:-0}"
+SHUFFLE="${SHUFFLE:-0}"
+SKIPFEAT="${SKIPFEAT:-1}"
+EXTRA="${EXTRA:-}"
+
+TAG="fcsex"
+[[ -n "$STAGES" ]] && TAG="${TAG}_$(echo "$STAGES" | tr ' ' '-')"
+[[ "$QUICK" == "1" ]] && TAG="${TAG}_quick"
+[[ "$SHUFFLE" == "1" ]] && TAG="${TAG}_shuffled"
+exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
+
+# One BLAS thread per process: the parallelism is over folds, and an
+# oversubscribed BLAS inside 31 workers is how a 32-core job becomes slower than
+# a serial one.
+export OMP_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+
+echo "cores      : $CORES"
+echo "stages     : ${STAGES:-all}"
+echo "blocks     : ${BLOCKS:-all}"
+echo "quick      : $QUICK  shuffle: $SHUFFLE"
+echo "started    : $(date -Is)"
+
+if [[ "$SKIPFEAT" != "1" ]]; then
+    python scripts/fc_features.py
+fi
+
+ARGS=()
+[[ -n "$STAGES" ]] && ARGS+=(--stages $STAGES)
+[[ -n "$BLOCKS" ]] && ARGS+=(--blocks $BLOCKS)
+[[ "$QUICK" == "1" ]] && ARGS+=(--quick)
+[[ "$SHUFFLE" == "1" ]] && ARGS+=(--shuffle-labels --out-dir results/shuffled)
+
+# shellcheck disable=SC2086  # ARGS/EXTRA are deliberate word lists
+python scripts/fc_sex_prediction.py --check-pca "${ARGS[@]}" $EXTRA
+
+echo "finished   : $(date -Is)"
