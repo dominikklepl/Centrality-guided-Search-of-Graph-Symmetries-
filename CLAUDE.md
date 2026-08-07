@@ -261,8 +261,28 @@ per-(subject, node) homotopy and is what block N of the sex classification reads
 
 **Sex classification from symmetry structure** (FC only) is pre-registered in
 `docs/prereg_fc_sex.md`, committed before any out-of-fold score is computed;
-`scripts/fc_sex_prediction.py` records that commit in its run metadata. HCP
-timeseries and `info.csv` are non-public human data: local disk and umbriel only.
+`scripts/fc_sex_prediction.py` records that commit in its run metadata. Two
+steps, and they run on different machines:
+
+```bash
+python scripts/fc_features.py                          # workstation, ~20 s
+rsync results/fc_sex_symmetry_features_* umbriel-external:.../results/
+qsub -v QUICK=1           pbs/run_fc_sex.pbs           # smoke
+qsub -v SHUFFLE=1,QUICK=1 pbs/run_fc_sex.pbs           # must give ~0.5
+qsub                      pbs/run_fc_sex.pbs           # confirmatory
+```
+
+The feature table is built on the workstation because it needs the parquet
+timeseries, and those are deliberately not on the cluster -- the derived table is
+20 MB against ~1 GB of raw human data -- so `run_fc_sex.pbs` defaults to
+`SKIPFEAT=1`. Blocks S and N exist only after `hemispheric_alignment.py` has
+written `results/hcp_fc{,_fp0}_*.csv`, so the order is score -> rebuild the table
+-> re-upload; the script prints which blocks it is skipping and why.
+
+`blocks` must be the first stage of any run: every other stage reads
+`_cv_scores.csv.gz`. HCP timeseries and `info.csv` are non-public human data:
+local disk and umbriel only, and every subject-level FC artifact under
+`results/` is gitignored by name because `results/` is otherwise tracked.
 
 ## Result Aggregation and Analysis
 
