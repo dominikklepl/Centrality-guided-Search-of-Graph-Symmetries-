@@ -27,6 +27,26 @@ the same ablation SA/SGSA and GA/SGGA already carry:
 | PSO / SGPSO | `src/pso/` | `run_pso.py`, `run_pso_centrality.py` | compute-04 |
 | DE / SGDE | `src/de/` | `run_de.py`, `run_de_centrality.py` | compute-04 |
 | TS / SGTS | `src/tabu/` | `run_tabu.py`, `run_tabu_centrality.py` | compute-10 |
+| SGTS-A | `src/tabu/hybrid.py` | `run_tabu_hybrid.py` | compute-11 |
+
+**SGTS-A** is a third arm rather than a fourth baseline: a taboo search that
+picks its guidance per instance instead of per corpus. One pull of a multi-armed
+bandit is one restart -- fresh random init, so rewards are stationary and
+textbook UCB1 applies -- over four arms (`plain`, two bias strengths, one mask
+fraction), selected on the S' each restart returns. It exists because the optimal
+`bias_strength` has *opposite signs across families*, so a single tuned scalar
+measures the composition of `data/training/` rather than a property of the
+method; the adopted static SGTS config (mask 0.96, bias 0.011) has both channels
+switched off, which is the correct answer for a BA+ER+LRM training set.
+
+Everything about it is defended by **equal total budget**: `runs * iterations`,
+never equal restarts, asserted in `hybrid_tabu(budget=...)` and again in the
+runner, because racing over four configurations is otherwise best-of-four with
+extra steps. The measured result (`results/hybrid_equal_budget_probe.txt`,
+2026-08-05, 90000 iterations per graph for every method) is that it tracks the
+best guided arm on MMM and plain TS on BA/ER without being told the family, and
+*beats* the best static guided config on MMM d=0.40 (−0.065 vs −0.039 median S')
+because it selects the mask arm there, which no `bias_strength` can reach.
 
 PSO existed in V1 but was unreported and untuned; it is tuned and reported in V2.
 ACO also existed in V1 and is **dropped** from V2 — V1 did not report it and no
@@ -121,19 +141,62 @@ set.
 ## Data Generation
 
 ```bash
-python scripts/generate_graphs.py --split training --samples 3   --overwrite
+# The two adopted splits, verbatim. The training flags are not defaults --
+# the training grid is a deliberate subset (see the recomposition below).
+python scripts/generate_graphs.py --split training --samples 3 --overwrite \
+    --rewirings 1 3 --mmm-sizes 100 --perturbations 4 16
 python scripts/generate_graphs.py --split test     --samples 100 --overwrite
 python scripts/generate_graphs.py --split test     --verify       # hashes vs manifest
 ```
 
-Generates BA (Barabási–Albert), ER (Erdős–Rényi), and LRM (Lateral Random Model)
-graphs at sizes 20/50/100 nodes and 15%/40% densities → `data/training/` and
-`data/test/`, with a `manifest.json` recording every file's SHA-256. Seeds are
-derived per graph from `(split, family, n, density, rewiring, i)`, so the two
-splits cannot collide and `--samples` is extensible.
+Generates BA (Barabási–Albert), ER (Erdős–Rényi), LRM (Lateral Random Model) and
+MMM (Modular Mirror Model) graphs at sizes 20/50/100 nodes and 15%/40%
+densities → `data/training/` and `data/test/`, with a `manifest.json` recording
+every file's SHA-256. Seeds are derived per graph from
+`(split, family, n, density, rewiring, i)`, so the two splits cannot collide and
+`--samples` is extensible. Anything under the split's directory that the
+manifest does not list is **deleted** under `--overwrite`, because
+`hyperopt_common.load_graphs()` walks the directory rather than reading the
+manifest, and a stale cell would silently rejoin the tuning corpus.
+
+**The MMM is the fourth family** (generator v6, 2026-08-05), added because the
+guided/unguided ablation had no instance on which guidance could be shown to work
+at all. Plain TS already solves LRM `rew0` exactly, so there is no headroom there;
+BA and ER have no planted orbit, so every guided arm loses. The MMM has both — a
+modular base on `n/2` nodes, mirrored, joined by lateral edges, then perturbed by
+`pert` degree-preserving double-edge swaps, with the planted `σ(i) = i + n/2`.
+`src/data/modular_mirror.py`; `MMM_MODULES = 4` and `MMM_LATERAL_DENSITY = 0.85`
+are constants, not axes. `pert` is the difficulty axis and occupies the same
+slot as LRM's `rew` (one column in `collect_results.py`, never pooled -- every
+table stratifies by family first). Verified on the adopted split: `pert0` gives
+`S'(half-swap) = 0.00000` on all 400 test graphs at both sizes, the axis is
+monotone (n=100: 0 / 0.0061 / 0.0122 / 0.0226), and every cell is connected.
+
+**The training set was recomposed** at the same time. LRM keeps only `rew1` and
+`rew3` -- `rew0` is solved exactly by TS, QSA and BASIN so it contributes no
+gradient to anything but SA, and `rew2` is redundant beside `rew1`/`rew3` -- and
+MMM enters at n=100, `pert` 4 and 16. `pert0` is test-only for the same reason
+`rew0` is. Net size is 72 graphs in 24 cells, roughly unchanged, so the
+500-trial searches cost what they did. n=50 is deliberately kept in the LRM
+grid: guidance strength scales with n, so dropping the small size would bias
+every guided arm's tuning upward. **This invalidates all twelve V2 hyperparameter
+searches** -- they are tuned against a corpus that no longer exists -- and it is
+a change against V1 that the response letter must disclose. The test set only
+gains MMM; its BA, ER and LRM cells are byte-identical.
 
 `scripts/generate_training_data.py` is the V1 generator and now **refuses to
 run** — it has no connectivity filter, no derived seeds and no manifest.
+
+**`rew` is an edge count** (generator v5, 2026-08-05). V1 read it as a
+percentage of the nodes, `k = int(rew/100 * n)`, which floors to **0** for
+`rew1` at n=50 and gives `rew2` and `rew3` the same `k=1` — so half the V2
+rewiring grid was degenerate and the axis was not monotone at n=50. V1 never
+saw this because it only generated `rew0` and `rew3`. Under v5 the half-swap's
+cost is exactly `D = 8k`, i.e. `0/8/16/24`, verified as the median at both
+sizes. Only the **six LRM n=50 rew1/2/3 files per split** change; n=100 LRM, BA
+and ER are byte-identical (`int(3/100 * 100) == 3`). Against V1 this moves only
+n=50 `rew3` (k 1→3), which the response letter must disclose. Everything tuned
+or evaluated before this date used the old graphs.
 
 **Every graph is connected** (generator v4). An approximate automorphism of a
 disconnected graph is not the quantity the paper measures: isolated nodes are
@@ -148,6 +211,58 @@ change against the published results and the response letter must say so. It
 costs the LRM nothing: the half-swap `σ(i) = i + n/2` is an automorphism of
 every LRM regardless of lateral edges, verified as S' = 0 on all 200 rew0 test
 graphs.
+
+## Real Connectomes (task card compute-02, reviewers R2.4 / R3 / R4.1)
+
+Two datasets, one parcellation (AAL90, hemispheres interleaved, so
+`π_LR = [1,0,3,2,…]` and `hemisphere(i) = i % 2`):
+
+| Set | n subjects | Source | Prepared by | Graph sets |
+|---|---|---|---|---|
+| SC | 88 | released structural connectomes | `scripts/prepare_real_graphs.py` | 5/10/15/40% + OMSTk2/4/7/15 |
+| FC | 1046 | HCP resting-state AAL116 timeseries, `data/real/hcp/` | `scripts/prepare_hcp_graphs.py` | 5/10/15/40% |
+
+Both ladders are **MST-seeded** at an exact edge count, so every graph is
+connected -- isolated nodes are interchangeable at zero structural cost, i.e.
+free symmetry. FC is plain Pearson on the raw parcel series, thresholded on
+**|r|**, so an edge means "strong coupling of either sign"; the negative share of
+retained edges is 18/33/40/51% at 5/10/15/40% and is a standing diagnostic.
+`--signed` writes the sensitivity set. All 1046 subjects are kept: `qc_pass` is
+exactly `tsnr_median >= 30` and is sex-confounded (70.6% F vs 44.3% M), so
+filtering on it would build a two-thirds-female sample; tSNR and `fd_mean` are
+covariates instead (`subject_covariates.csv`).
+
+**Two fixed-point arms, four solution trees.** `S' = D/(n(n-1) - F(F-1))` rewards
+fixed points, so a solution that freezes 22 of 90 nodes only has to explain the
+other 68 -- and on FC that route wins at every density, which hides the
+hemispheric question. The `fp = 0` arm (`--max-fixed-points 0`, derangements only)
+asks it directly. The trees must stay separate because `is_already_processed()`
+keys on the output filename: `solutions_real_v2{,_fp0}` for SC and
+`solutions_real_fc{,_fp0}` for FC. The two arms are never pooled in one
+narrative.
+
+```bash
+bash pbs/submit_real_ts.sh --go     # SC, capped arm
+bash pbs/submit_real_fc.sh --go     # FC both arms + SC fp=0 (6 jobs)
+
+python scripts/hemispheric_alignment.py --graph-type FC \
+    --graphs-dir data/real/graphs/FC --solutions-dir solutions_real_fc \
+    --prefix hcp_fc
+```
+
+`pbs/run_real_sc.pbs` takes `GRAPHTYPE`, `OUTDIR`, `DENSITY`, `EXTRA`. It
+deliberately does **not** pass `--all`: the runners do `if args.all:
+args.graph_type = None`, so `--all --graph-type FC` sweeps every type under
+`SYM_TEST_DIR` and an FC job re-runs the SC set into the FC tree.
+
+`hemispheric_alignment.py` writes `{prefix}_{runs,summary,node_agreement,
+node_agreement_subject}.csv`. The per-subject node file is the only source of
+per-(subject, node) homotopy and is what block N of the sex classification reads.
+
+**Sex classification from symmetry structure** (FC only) is pre-registered in
+`docs/prereg_fc_sex.md`, committed before any out-of-fold score is computed;
+`scripts/fc_sex_prediction.py` records that commit in its run metadata. HCP
+timeseries and `info.csv` are non-public human data: local disk and umbriel only.
 
 ## Result Aggregation and Analysis
 
@@ -165,7 +280,8 @@ Rscript -e "rmarkdown::render('analyse.Rmd')"  # statistical analysis + figures
 - **`src/pso/`** — PSO. Continuous relaxation + greedy argmax to get a discrete permutation; `pso_centrality.py` adds a velocity term pulling toward centrality-similar assignments.
 - **`src/aco/`** — ACO. Not part of the reported set in V2 (see above); left in the tree unused.
 - **`src/de/`** — Differential evolution over the same continuous relaxation as PSO; `de_centrality.py` is the guided arm. Added for R4.2.
-- **`src/tabu/`** — Robust taboo search (Taillard 1991) over SA's swap neighbourhood. `delta.py` holds the O(1) delta evaluation, `tabu.py` the plain arm, `tabu_centrality.py` the guided arm (SGTS), which restricts the candidate list to the most centrality-similar swaps. Moves are ranked on S', not the raw QAP cost, and `F <= n-2` is enforced throughout — with `B = A` the identity is a global optimum of the raw cost, which is also why off-the-shelf graph matchers are unusable here (R2.5).
+- **`src/tabu/`** — Robust taboo search (Taillard 1991) over SA's swap neighbourhood. `delta.py` holds the O(1) delta evaluation, `tabu.py` the plain arm, `tabu_centrality.py` the guided arm (SGTS), which restricts the candidate list to the most centrality-similar swaps. Moves are ranked on S', not the raw QAP cost, and `F <= n-2` is enforced throughout — with `B = A` the identity is a global optimum of the raw cost, which is also why off-the-shelf graph matchers are unusable here (R2.5). `hybrid.py` is SGTS-A: it replaces the *allocation schedule* over restarts, not the search, so `guidance` and `bias` stay per-call arguments of `robust_tabu` and the three arms cannot drift apart. Two policies, one hyperparameter each — `racing` (explore `r0_frac` of the restarts, then all to the leader by best observed S') and `ucb1`. `centrality_type="all"` is refused there: a matrix that changes per pull is a second per-pull axis the bandit cannot separate from the arm.
+- **`src/data/modular_mirror.py`** — the MMM generator. `sample_modular_mirror(n, num_modules, mean_density, lateral_density, perturbations, seed)` returns `(A, sigma)`; the split stores only `A`, since `sigma` is regenerable from the seed and a stored planted answer would be a leak.
 - **`src/qsa/opt.py`** — Frank-Wolfe algorithm on doubly stochastic matrix relaxation; rounds to permutation via Hungarian algorithm.
 - **`src/basin/opt.py`** — BASIN. Bilinear low-rank factorisation of the relaxed permutation (embedding dim `m`), optimised by gradient descent with fixed-point, L2-embedding (`lambda_l2`) and orthogonality (`lambda_ortho`) penalties; rounded to a permutation by taking the best of three roundings under S' -- Hungarian, greedy argmax, and Hungarian with the diagonal forbidden (see compute-09).
 - **`src/utils/experiment_utils.py`** — Shared utilities: `get_all_test_files()`, `is_already_processed()`, `save_permutation_result()`, `collect_results_for_file()`.

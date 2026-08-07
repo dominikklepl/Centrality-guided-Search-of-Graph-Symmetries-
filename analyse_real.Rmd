@@ -36,9 +36,24 @@ knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
 
 # Data
 
-88 healthy-control AAL90
-structural connectomes, binarised at 5/15/40% density by
-`scripts/prepare_real_graphs.py` and scored by `scripts/hemispheric_alignment.py`.
+88 healthy-control AAL90 structural connectomes, binarised by
+`scripts/prepare_real_graphs.py` and scored by `scripts/hemispheric_alignment.py`,
+in eight sets: proportional thresholds at 5/10/15/40% of the possible edges, and
+orthogonal-minimum-spanning-tree unions at k = 2/4/7/15 (4.4/8.9/15.6/33.3% mean
+density).
+
+Both ladders are constrained to connected graphs. The proportional sets are
+MST-seeded -- the maximum spanning tree first, then the strongest remaining edges
+up to the exact edge count -- because 19 of the 88 subjects were disconnected at
+5% under a plain top-m threshold, and isolated nodes are interchangeable at zero
+structural cost, i.e. free symmetry the search would collect without finding any.
+The OMST sets are connected by construction.
+
+The cost-efficiency-selected OMST (the GCE-optimal k per subject) and OMSTk1 were
+both dropped: k = 1 is a bare spanning tree, and GCE picks k = 1 for 12 of the 88
+subjects and k = 2 for the other 76, so the data-driven set is OMSTk2 with a
+twelfth of tree artefacts mixed in. Every non-hemispheric symmetry those two sets
+appeared to reveal came from the tree subjects.
 
 `hemispheric_LR` is not a method: it is the known left-right homotopic mapping,
 included as a reference point. Real connectomes have no known full automorphism,
@@ -46,21 +61,30 @@ so a solution that beats `hemispheric_LR` on S' while disagreeing with it is not
 an error -- it is a non-hemispheric approximate symmetry.
 
 ```{r real-sc-load}
-real_runs <- read_csv("results/real_sc_runs.csv", show_col_types = FALSE)
-real_summary <- read_csv("results/real_sc_summary.csv", show_col_types = FALSE)
-real_nodes <- read_csv("results/real_sc_node_agreement.csv", show_col_types = FALSE)
+real_runs <- read_csv("results/real_sc_v2_runs.csv", show_col_types = FALSE)
+real_summary <- read_csv("results/real_sc_v2_summary.csv", show_col_types = FALSE)
+real_nodes <- read_csv("results/real_sc_v2_node_agreement.csv", show_col_types = FALSE)
 
 method_labels <- c(
   annealing = "SA", annealing_centrality = "SGSA",
   GA = "GA", ga_cg = "SGGA", qsa = "QSA", basin = "BASIN",
+  tabu = "TS", tabu_centrality = "SGTS", tabu_hybrid = "SGTS-A",
   random = "Random", hemispheric_LR = "Hemispheric (pi_LR)"
 )
+
+# `density` carries two ladders in one column: percentages ("5") and OMST tokens
+# ("OMSTk2"). Label them apart, and order proportional-then-OMST so a facet strip
+# reads as increasing edge count within each ladder.
+density_levels <- c("5%", "10%", "15%", "40%",
+                    "OMST k=2", "OMST k=4", "OMST k=7", "OMST k=15")
 
 relabel <- function(df) {
   df %>%
     mutate(method = recode(method, !!!method_labels),
-           density = factor(paste0(density, "%"),
-                            levels = c("5%", "15%", "40%")))
+           density = ifelse(grepl("^OMSTk", density),
+                            sub("^OMSTk", "OMST k=", density),
+                            paste0(density, "%")),
+           density = factor(density, levels = density_levels))
 }
 
 real_runs <- relabel(real_runs)
@@ -81,7 +105,7 @@ best_per_subject <- real_runs %>%
 
 p_sprime <- ggplot(best_per_subject, aes(x = reorder(method, S_prime), y = S_prime)) +
   geom_boxplot(outlier.size = 0.6) +
-  facet_wrap(~density, scales = "free_y") +
+  facet_wrap(~density, scales = "free_y", nrow = 2) +
   coord_flip() +
   labs(x = NULL, y = "S'", title = "Approximate symmetry of real connectomes")
 

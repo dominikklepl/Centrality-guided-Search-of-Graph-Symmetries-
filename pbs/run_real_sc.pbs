@@ -14,8 +14,17 @@
 #     scripts/prepare_real_graphs.py, instead of the synthetic data/test tree.
 #   * SOLUTIONS_DIR=solutions_real  -> a separate tree, so neither solutions/
 #     (V1, published) nor solutions_v2/ (the synthetic V2 rerun) is touched.
-#   * --graph-type SC              -> belt and braces; the real tree holds only
-#     SC anyway, but an explicit type means a stray pickle cannot be swept in.
+#   * --graph-type $GRAPHTYPE      -> which modality. SC is the 88 structural
+#     connectomes; FC is the 1046 HCP functional ones prepared by
+#     scripts/prepare_hcp_graphs.py. An explicit type also means a stray pickle
+#     cannot be swept in.
+#
+# The fixed-point-free arm is EXTRA plus its own tree, never a flag here:
+#   qsub -v RUNNER=run_tabu.py,GRAPHTYPE=FC,OUTDIR=solutions_real_fc_fp0,\
+#EXTRA="--max-fixed-points 0" pbs/run_real_sc.pbs
+# A separate tree is not optional: is_already_processed() keys on the output
+# filename, so an fp=0 result written beside a capped one makes the runner skip
+# the graph.
 #
 # The runners skip graphs that already have results in $SOLUTIONS_DIR, so a
 # resubmission after a walltime kill resumes rather than restarts.
@@ -43,6 +52,7 @@
 #   SUFFIX      hyperparameter set to load, "" for the adopted V2 set  (default "")
 #   OUTDIR      solutions tree to write                  (default solutions_real)
 #   TESTDIR     graph tree to enumerate                  (default data/real/graphs)
+#   GRAPHTYPE   SC (structural) or FC (HCP functional)   (default SC)
 #   DENSITY     restrict to one density, e.g. 5 or OMSTk7 (default all)
 #   RESTARTS    restarts per graph                       (default 5)
 #   EXTRA       extra flags passed through to the runner (default empty)
@@ -50,7 +60,9 @@
 #   TASK_INDEX  which shard this job runs, 0-based       (default 0)
 #
 # DENSITY also accepts the OMST tokens, since they are just filename suffixes:
-# OMST (the cost-efficiency-selected k) and OMSTk1/k2/k4/k7/k15.
+# OMSTk2/k4/k7/k15. The data-driven `OMST` set and `OMSTk1` were dropped on
+# 2026-08-06 -- k=1 is a bare spanning tree and the GCE criterion picks it for 12
+# of the 88 subjects -- so those tokens no longer resolve to a pickle.
 #
 # The 20-restart sweep writes to its own tree, because is_already_processed()
 # keys on the output filename and would otherwise skip every graph that already
@@ -64,13 +76,17 @@ RUNNER="${RUNNER:?set RUNNER=run_annealing.py|run_genetic_centrality.py|...}"
 SUFFIX="${SUFFIX:-}"
 OUTDIR="${OUTDIR:-solutions_real}"
 TESTDIR="${TESTDIR:-data/real/graphs}"
+GRAPHTYPE="${GRAPHTYPE:-SC}"
 DENSITY="${DENSITY:-}"
 RESTARTS="${RESTARTS:-5}"
 EXTRA="${EXTRA:-}"
 NUM_TASKS="${NUM_TASKS:-1}"
 TASK_INDEX="${TASK_INDEX:-0}"
 
-TAG="real_$(basename "$RUNNER" .py)${SUFFIX}_r${RESTARTS}"
+# OUTDIR is in the tag because the two fixed-point arms differ only by their
+# solutions tree (and an --max-fixed-points 0 in EXTRA); without it the fp=0 job
+# would overwrite the capped job's log.
+TAG="real_${GRAPHTYPE}_$(basename "$RUNNER" .py)${SUFFIX}_$(basename "$OUTDIR")_r${RESTARTS}"
 if [[ -n "$DENSITY" ]]; then
     TAG="${TAG}_d${DENSITY}"
 fi
@@ -84,7 +100,7 @@ export SOLUTIONS_DIR="$OUTDIR"
 export SYM_TEST_DIR="$TESTDIR"
 
 echo "runner     : $RUNNER"
-echo "graphs     : $TESTDIR (type SC${DENSITY:+, density $DENSITY only})"
+echo "graphs     : $TESTDIR (type ${GRAPHTYPE}${DENSITY:+, density $DENSITY only})"
 echo "params     : hyperparameters/*_hyperopt${SUFFIX}"
 echo "solutions  : $OUTDIR"
 echo "cores      : $CORES"
@@ -96,9 +112,15 @@ echo "started    : $(date -Is)"
 # --graph-type selects the directory; --file narrows to one density pickle
 # within it. Only the GA runners accept --num-tasks, so the shard flags are
 # added only when sharding was actually asked for.
-SELECT_ARGS=(--graph-type SC)
+#
+# --all is deliberately NOT passed: `run()` does `if args.all: args.graph_type =
+# None`, i.e. --all *overrides* --graph-type and sweeps every type under
+# SYM_TEST_DIR. That was invisible while data/real/graphs held only SC; with FC
+# beside it, an FC job silently re-ran all 88 SC graphs into the FC solutions
+# tree (caught 2026-08-07, jobs 45307-45312 killed and their trees deleted).
+SELECT_ARGS=(--graph-type "$GRAPHTYPE")
 if [[ -n "$DENSITY" ]]; then
-    SELECT_ARGS+=(--file "$TESTDIR/SC/SC_nNodes90_density${DENSITY}.p")
+    SELECT_ARGS+=(--file "$TESTDIR/$GRAPHTYPE/${GRAPHTYPE}_nNodes90_density${DENSITY}.p")
 fi
 
 SHARD_ARGS=()
@@ -107,6 +129,6 @@ if [[ "$NUM_TASKS" -gt 1 ]]; then
 fi
 
 # shellcheck disable=SC2086  # EXTRA is a deliberate word list
-python "$RUNNER" --all "${SELECT_ARGS[@]}" "${SHARD_ARGS[@]}" --restarts "$RESTARTS" $EXTRA
+python "$RUNNER" "${SELECT_ARGS[@]}" "${SHARD_ARGS[@]}" --restarts "$RESTARTS" $EXTRA
 
 echo "finished   : $(date -Is)"

@@ -34,6 +34,11 @@ Usage
     python scripts/hemispheric_alignment.py
     python scripts/hemispheric_alignment.py --solutions-dir solutions_real \\
         --graphs-dir data/real/graphs/SC --out-dir results
+
+    # the HCP functional connectomes, same metrics, different modality
+    python scripts/hemispheric_alignment.py --graph-type FC \\
+        --graphs-dir data/real/graphs/FC --solutions-dir solutions_real_fc \\
+        --prefix hcp_fc
 """
 
 import argparse
@@ -53,7 +58,10 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import hyperopt_common as hc  # noqa: E402
 from src.data.aal90_labels import AAL90_LABELS, hemisphere, homotopic_permutation  # noqa: E402
 
-GRAPH_TYPE = "SC"
+#: Default graph type, i.e. the sub-directory of the solutions tree. SC is the
+#: structural set; FC is the HCP functional set, which carries the identical
+#: parcellation and so the identical pi_LR and every metric here unchanged.
+DEFAULT_GRAPH_TYPE = "SC"
 
 
 def density_key(token):
@@ -197,12 +205,12 @@ def load_subject_index(graphs_dir):
                 for row in csv.DictReader(handle)}
 
 
-def iter_permutation_files(solutions_dir):
+def iter_permutation_files(solutions_dir, graph_type=DEFAULT_GRAPH_TYPE):
     """(method, density, subject index, path) for every per-restart CSV."""
     if not os.path.isdir(solutions_dir):
         raise SystemExit(f"no solutions tree at {solutions_dir}")
     for method in sorted(os.listdir(solutions_dir)):
-        perm_dir = os.path.join(solutions_dir, method, GRAPH_TYPE, "Permutations")
+        perm_dir = os.path.join(solutions_dir, method, graph_type, "Permutations")
         if not os.path.isdir(perm_dir):
             continue
         for name in sorted(os.listdir(perm_dir)):
@@ -277,6 +285,10 @@ def main():
     parser.add_argument("--graphs-dir", default="data/real/graphs/SC")
     parser.add_argument("--out-dir", default="results")
     parser.add_argument("--prefix", default="real_sc")
+    parser.add_argument("--graph-type", default=DEFAULT_GRAPH_TYPE,
+                        help="the graph-type sub-directory inside the solutions "
+                             "tree, and the one the pickles were written under: "
+                             "SC (structural) or FC (HCP functional)")
     args = parser.parse_args()
 
     graphs_dir = os.path.join(PROJECT_ROOT, args.graphs_dir)
@@ -311,7 +323,8 @@ def main():
             rows.append(record)
 
     missing = set()
-    for method, density, index, path in iter_permutation_files(solutions_dir):
+    for method, density, index, path in iter_permutation_files(solutions_dir,
+                                                               args.graph_type):
         if density not in graphs or index not in graphs[density]:
             missing.add((density, index))
             continue
@@ -418,6 +431,33 @@ def main():
                 writer.writerow([method, density, node, label, hemisphere(node),
                                  float(rate[node]), len(perms)])
     print(f"wrote {os.path.relpath(node_path, PROJECT_ROOT)}")
+
+    # ---- per-node agreement, per subject -----------------------------------
+    # The file above is averaged over subjects, which is what the figure wants
+    # and is useless as a feature: block N of scripts/fc_sex_prediction.py needs
+    # one row per (subject, node). `agree_fraction` is the fraction of that
+    # subject's *restarts* in which node i mapped to its homologue, so it carries
+    # the within-subject consistency of the homotopic match rather than a single
+    # restart's coin flip. Both files are emitted; the averaged one is unchanged.
+    subject_path = os.path.join(out_dir,
+                                f"{args.prefix}_node_agreement_subject.csv")
+    per_subject_perms = defaultdict(list)
+    for row in rows:
+        per_subject_perms[(row["method"], row["density"], row["subject_index"])] \
+            .append(np.asarray(row["perm"], dtype=int))
+
+    with open(subject_path, "w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["method", "density", "subject_index", "node",
+                         "agree_fraction", "n_restarts"])
+        for (method, density, index), perms in sorted(per_subject_perms.items()):
+            stacked = np.vstack(perms)
+            rate = (stacked == lr_array).mean(axis=0)
+            for node in range(n):
+                writer.writerow([method, density, index, node,
+                                 float(rate[node]), len(perms)])
+    print(f"wrote {os.path.relpath(subject_path, PROJECT_ROOT)} "
+          f"({len(per_subject_perms) * n} rows)")
 
 
 if __name__ == "__main__":
