@@ -46,13 +46,21 @@ from src.data.graph_sampling import (  # noqa: E402
     sample_lateral_random_model,
     sample_rewired_lateral_random_model,
 )
+from src.data.modular_mirror import sample_modular_mirror  # noqa: E402
 
 # The generator's own version. Bump it when a change would alter the graphs a
 # given command produces, so a manifest can never silently describe graphs that
 # the current code would not reproduce.
 #
 # v4 conditions every family on connectivity; see ``sample_connected``.
-GENERATOR_VERSION = 4
+# v5 reads `rewiring` as an edge count rather than a percentage of the nodes;
+# see ``sample_one``. Only the LRM n=50 cells change.
+# v6 adds the `MMM_swapped` family. It is purely additive -- no BA, ER or LRM
+# cell changes a byte -- so a v5 manifest's hashes remain valid for the cells it
+# describes.
+# v7 reads `rewiring` as a percentage of the LRM's edges rather than a count of
+# them; see ``sample_one``. Every LRM cell changes, BA/ER/MMM none.
+GENERATOR_VERSION = 7
 
 # How many reseeds a single graph gets before the cell is declared infeasible.
 # The tightest cell is ER n=20 d=0.15, which accepts roughly 35% of draws, so
@@ -98,12 +106,44 @@ def sample_one(family, num_nodes, density, rewiring, seed):
             return sample_lateral_random_model(
                 num_nodes, density, SYMMETRY_DENSITY, base_type="ER", seed=seed
             )
-        # `rewiring` is a percentage of the nodes, not a count -- the convention
-        # the V1 filenames use (`rew1` = 1% of n edges rewired).
-        k = int(rewiring / 100 * num_nodes)
+        # `rewiring` is a percentage of the unrewired LRM's *edges*, so the
+        # label means the same amount of damage at every (n, density).
+        #
+        # v5 read it as a count of edges, which made the family useless: k=1..3
+        # leaves the planted half-swap at D = 8k, i.e. S' = 0.0008/0.0016/0.0024
+        # at n=100, and six of the nine reported methods hit that value exactly.
+        # An axis every method solves optimally ranks nothing. Measured against
+        # V1's stored test graphs (2026-08-09, plain TS at the adopted V2
+        # parameters), V1's rew1/2/3 sit at roughly 10/20/30 percent of the
+        # edges -- 23x to 75x harder in S' than v5's rew1/2/3 -- which is where
+        # this grid comes from and what makes the LRM cells comparable to the
+        # published V1 numbers again.
+        #
+        # `m` comes from the unrewired LRM at the same seed. The sampler reseeds
+        # the global RNG on entry, so drawing it twice is deterministic and the
+        # rewired draw is unchanged by the extra call.
+        base = sample_lateral_random_model(
+            num_nodes, density, SYMMETRY_DENSITY, base_type="ER", seed=seed
+        )
+        k = max(1, round(rewiring / 100 * base.number_of_edges()))
         return sample_rewired_lateral_random_model(
             num_nodes, density, SYMMETRY_DENSITY, k, base_type="ER", seed=seed
         )
+    if family == "MMM_swapped":
+        # The `rewiring` slot carries this family's own perturbation axis: a
+        # count of degree-preserving double-edge swaps. It is not the LRM's
+        # rewiring and the two are not comparable at equal k -- a swap breaks a
+        # mirrored pair without changing any degree, which is the whole point of
+        # the family (see `src/data/modular_mirror`).
+        A, _sigma = sample_modular_mirror(
+            num_nodes, num_modules=MMM_MODULES, mean_density=density,
+            lateral_density=MMM_LATERAL_DENSITY,
+            perturbations=int(rewiring), seed=seed,
+        )
+        # The planted half-swap is a pure function of `num_nodes`
+        # (`np.roll(arange(n), n//2)`), so nothing is lost by discarding it here
+        # -- the analysis reconstructs it rather than the split carrying it.
+        return nx.from_numpy_array(A)
     raise ValueError(f"unknown family: {family}")
 
 
@@ -170,6 +210,25 @@ def sample_connected(split, family, num_nodes, density, rewiring, index):
 # away.
 SYMMETRY_DENSITY = 0.15
 
+# The MMM's own two structural constants. `mean_density` follows the same
+# base-graph convention as the LRM's, so the two families are comparable at the
+# same nominal density, but the lateral density does *not*: at 0.15 the two
+# halves are joined by ~n/13 edges and the modular base's own sparsity pushes a
+# large fraction of draws to disconnected, where the LRM's ER base is dense
+# enough to survive it. 0.85 is the value every probe in this line of work used
+# (`scripts/probe_guidance_sweep.py`), so keeping it is also what makes the
+# adopted split comparable to the evidence that motivated it. Lateral edges map
+# onto themselves under the half-swap, so their number is free with respect to
+# the planted symmetry either way.
+MMM_LATERAL_DENSITY = 0.85
+
+# Four modules is what the mechanism probe used, and it is the setting the
+# family is designed around: guidance narrows the candidate set from n to about
+# n/c, so c controls how much work is left for the search after the centralities
+# have spoken. It is a constant rather than a swept axis because the perturbation
+# count is already the difficulty axis and two of them would multiply the grid.
+MMM_MODULES = 4
+
 
 def cells(cfg):
     """Every (family, n, density, rewiring, filename) the split contains."""
@@ -187,6 +246,15 @@ def cells(cfg):
                 pct = int(round(d * 100))
                 yield ("LRM_ER_rewired", n, d, rew,
                        f"LRM_ER_nNodes{n}_density{pct}_rew{rew}.p")
+    for n in cfg.mmm_sizes:
+        if n % 2 != 0:
+            print(f"  skipping MMM n={n}: the mirror needs an even node count")
+            continue
+        for d in cfg.densities:
+            for k in cfg.perturbations:
+                pct = int(round(d * 100))
+                yield ("MMM_swapped", n, d, k,
+                       f"MMM_nNodes{n}_density{pct}_pert{k}.p")
 
 
 def build(cfg):
@@ -199,6 +267,10 @@ def build(cfg):
         "lrm_sizes": cfg.lrm_sizes,
         "densities": cfg.densities,
         "rewirings": cfg.rewirings,
+        "mmm_sizes": cfg.mmm_sizes,
+        "perturbations": cfg.perturbations,
+        "mmm_modules": MMM_MODULES,
+        "mmm_lateral_density": MMM_LATERAL_DENSITY,
         "symmetry_density": SYMMETRY_DENSITY,
         "connected_only": True,
         "files": {},
@@ -230,12 +302,39 @@ def build(cfg):
         rel = os.path.relpath(path, PROJECT_ROOT)
         manifest["files"][rel] = {
             "sha256": hashlib.sha256(blob).hexdigest(),
+            # `rewiring` is the family's own difficulty axis: rewired edges for
+            # the LRM, double-edge swaps for the MMM, absent for BA and ER.
             "n": n, "density": d, "rewiring": rew, "samples": len(graphs),
             "redrawn_for_connectivity": cell_redrawn,
         }
         total += len(graphs)
         note = f", {cell_redrawn} redrawn" if cell_redrawn else ""
         print(f"  {rel}  ({len(graphs)} graphs{note})")
+
+    # Files the split no longer contains. The V2 recomposition drops LRM rew0
+    # and rew2 from training, and leaving them on disk would not be inert:
+    # `hyperopt_common.load_graphs()` walks `data/training/` rather than reading
+    # the manifest, so a stale cell silently rejoins the tuning corpus and the
+    # searches would be tuned against a grid nobody chose. The manifest is the
+    # definition of the split, so anything under `out_root` that it does not
+    # list is removed -- but only under --overwrite, which is already the flag
+    # that says "replacing these graphs is what I mean".
+    stale = []
+    for root, _dirs, files in os.walk(out_root):
+        for name in files:
+            if not name.endswith(".p"):
+                continue
+            rel = os.path.relpath(os.path.join(root, name), PROJECT_ROOT)
+            if rel not in manifest["files"]:
+                stale.append(rel)
+    if stale and not cfg.overwrite:
+        print(f"\n{len(stale)} files are not in this split and were left in "
+              f"place (pass --overwrite to remove them):")
+        for rel in sorted(stale):
+            print(f"  stale: {rel}")
+    for rel in sorted(stale) if cfg.overwrite else []:
+        os.remove(os.path.join(PROJECT_ROOT, rel))
+        print(f"  removed (not in this split): {rel}")
 
     mpath = os.path.join(out_root, "manifest.json")
     with open(mpath, "w") as f:
@@ -264,6 +363,11 @@ def verify(cfg):
     saved = dict(cfg.__dict__)
     for k in ("samples", "sizes", "lrm_sizes", "densities", "rewirings", "split"):
         setattr(cfg, k, manifest[k])
+    # A v5 manifest predates the MMM and records no such cells. Default them
+    # empty rather than failing, so `--verify` still checks what the manifest
+    # does describe instead of refusing to run against it.
+    for k in ("mmm_sizes", "perturbations"):
+        setattr(cfg, k, manifest.get(k, []))
 
     bad = 0
     for family, n, d, rew, fname in cells(cfg):
@@ -297,8 +401,14 @@ def main():
     ap.add_argument("--sizes", type=int, nargs="+", default=[20, 50, 100])
     ap.add_argument("--lrm-sizes", type=int, nargs="+", default=[50, 100])
     ap.add_argument("--densities", type=float, nargs="+", default=[0.15, 0.4])
-    ap.add_argument("--rewirings", type=int, nargs="+", default=[0, 1, 2, 3],
-                    help="percent of nodes rewired; 0 is the unrewired LRM")
+    ap.add_argument("--rewirings", type=int, nargs="+", default=[0, 10, 20, 30],
+                    help="LRM: percentage of the LRM's edges to rewire; "
+                         "0 is the unrewired LRM")
+    ap.add_argument("--mmm-sizes", type=int, nargs="+", default=[50, 100],
+                    help="MMM sizes; pass none to leave the family out")
+    ap.add_argument("--perturbations", type=int, nargs="+", default=[0, 4, 8, 16],
+                    help="MMM: number of degree-preserving double-edge swaps; "
+                         "0 is the exactly symmetric mirror")
     ap.add_argument("--out-dir", default=None,
                     help="default: data/{split}")
     ap.add_argument("--overwrite", action="store_true")

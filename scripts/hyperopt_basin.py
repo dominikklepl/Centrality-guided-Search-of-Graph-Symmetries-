@@ -11,6 +11,8 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from src.basin.opt import BASIN, multi_restart  # noqa: E402
+from src.basin.hybrid import POLICIES, hybrid_basin  # noqa: E402
+from src.tabu.tabu_centrality import CENTRALITIES  # noqa: E402
 from src.utils.objective import guidance_matrices  # noqa: E402
 
 import hyperopt_common as hc  # noqa: E402
@@ -28,11 +30,15 @@ from hyperopt_population import guidance_space  # noqa: E402
 # spending trials at the same time. `scripts/basin_guidance_ab.py` answers a
 # narrower question -- does guidance move BASIN at a fixed configuration -- and
 # is not a substitute for a search.
+#
+# SYM_BASIN_VARIANT=hybrid           SGBASIN-A   -> hyperparameters/basin_hybrid_hyperopt/
 VARIANT = os.environ.get("SYM_BASIN_VARIANT", "basin").lower()
-if VARIANT not in ("basin", "sgbasin"):
+if VARIANT not in ("basin", "sgbasin", "hybrid"):
     raise SystemExit(
-        f"SYM_BASIN_VARIANT must be 'basin' or 'sgbasin', got {VARIANT!r}")
-METHOD = "basin" if VARIANT == "basin" else "basin_centrality"
+        f"SYM_BASIN_VARIANT must be 'basin', 'sgbasin' or 'hybrid', got "
+        f"{VARIANT!r}")
+METHOD = {"basin": "basin", "sgbasin": "basin_centrality",
+          "hybrid": "basin_hybrid"}[VARIANT]
 
 # Set from the CLI in __main__; module level so objective() can read them.
 # The default is the adopted V2 objective S'; --metric s is the V1 variant.
@@ -68,13 +74,57 @@ SEED = 42
 # uniform across arms and travels into evaluation, so the comparison stays
 # internally consistent -- it is a smaller compute allowance for BASIN, not a
 # biased one.
-MAX_ITER = 10_000
+#
+# Lowered again to 4000 on 2026-08-09, for the generator-v7 restart: the whole
+# tuning corpus is being re-searched from scratch and BASIN is the long pole.
+# It remains twice V1's *deployed* 2000 and, unlike V1, is the same number in
+# the search and at evaluation, so the V1 mismatch does not come back. The
+# steering cost noted above applies a fortiori and is the accepted price.
+MAX_ITER = int(os.environ.get("SYM_BASIN_MAX_ITER", 4000))
 # Independent restarts inside one evaluation, best-of-``RUNS`` on S'. 4, matching
 # the annealing, tabu, population and QSA families: the inner restart count is
 # compute handed to a method, and BASIN's was 1 in both tuning and evaluation --
 # self-consistent, but a quarter of what SA was given. Persisted into the pickle
 # and read by run_basin.py.
 RUNS = 4
+
+#: Gradient steps one plain-BASIN restart actually spends. Measured 2026-08-06
+#: on four training graphs, two restarts each, at the adopted (V1) configuration
+#: with the cap at 40000: 1286, 1456, 1431, 1657, 1582, 1659, 1840 steps, plus
+#: one restart that ran to the cap. Roughly **flat in n** -- 27-31 steps/node at
+#: n=50 against 16 at n=100 -- so this is a per-restart constant, not a per-node
+#: one; a per-node ceiling would hand the hybrid more compute at n=100 than the
+#: plain arm spends there.
+#:
+#: Its purpose is the one `SPEND_PER_NODE` serves in
+#: `scripts/hyperopt_sa_centrality.py`: BASIN stops on
+#: `early_stopping_patience`, well short of `MAX_ITER`, so `runs * max_iter`
+#: bounds nothing and a bandit given more restarts would simply be given more
+#: descent. The ceiling is `RUNS * STEPS_PER_RESTART` steps actually spent,
+#: enforced inside `hybrid_basin` via `iter_budget`.
+#:
+#: 2000 is just above the measured band. The restart that hit the cap is *not*
+#: funded by it, which is deliberate and conservative: on a graph where plain
+#: BASIN descends for 40000 steps the hybrid gets 8000, so the arm is
+#: underfunded rather than over.
+STEPS_PER_RESTART = int(os.environ.get("SYM_BASIN_STEPS_PER_RESTART", 2000))
+
+
+def iter_budget(n):
+    """The hybrid's hard ceiling on gradient steps.
+
+    `n` is accepted and ignored -- the measured spend is flat in it -- so this
+    reads like the annealing call site and the difference is documented rather
+    than silent.
+    """
+    return RUNS * STEPS_PER_RESTART
+
+
+#: How the ceiling may be split. Four arms make `runs=4` one pull each and no
+#: pull left to exploit with, so 8 is the floor, as in `hyperopt_tabu.py`; every
+#: value divides `iter_budget()` exactly.
+HYBRID_RUNS = (8, 10, 16, 20, 25, 32, 40, 50)
+
 # umbriel has no GPU nodes (pbsnodes reports ngpus 0/0), so this is opt-in via
 # the environment rather than hard-coded on.
 USE_GPU = os.environ.get("BASIN_USE_GPU", "0") == "1"
@@ -98,6 +148,14 @@ def evaluate_graph(A, params, metric, max_iter, seed, use_gpu):
     ``forkserver``, and calling it in-process is a valid reference for the
     parallel path.
     """
+    hybrid = "policy" in params
+    if hybrid:
+        # The split is the hybrid's question, the total is not its to choose, so
+        # the per-restart cap is derived from the ceiling. Unlike the plain arm's
+        # MAX_ITER this cap does bind -- it is what stops the first pull from
+        # spending the whole budget.
+        max_iter = iter_budget(A.shape[0]) // int(params["runs"])
+
     optimiser = BASIN(
         A=A,
         m=params["m"],
@@ -119,6 +177,28 @@ def evaluate_graph(A, params, metric, max_iter, seed, use_gpu):
         use_GPU=use_gpu,
         seed=seed,
     )
+
+    if hybrid:
+        n = A.shape[0]
+        b = iter_budget(n)
+        runs = int(params["runs"])
+        P, _, _ = hybrid_basin(
+            optimiser,
+            A=A,
+            runs=runs,
+            centrality_type=params["centrality_type"],
+            division_constant=params["centrality_division_constant"],
+            weights=params["weights"],
+            arms=params["arms"],
+            policy=params["policy"],
+            r0_frac=params.get("r0_frac", 0.5),
+            ucb_c=params.get("ucb_c", 1.0),
+            budget=runs * max_iter,
+            # The binding one: steps *spent*. See STEPS_PER_RESTART.
+            iter_budget=b,
+            seed=seed,
+        )
+        return hc.score_and_violation(A, P, metric=metric)
 
     restarts = int(params.get("n_runs", 1))
     # The plain arm passes no matrix at all, so it stays byte-identical to the
@@ -152,6 +232,70 @@ def evaluate_graph(A, params, metric, max_iter, seed, use_gpu):
     # value is the honest metric even for a collapsed solution; keeping the
     # collapse out of the search is the constraint's job.
     return hc.score_and_violation(A, P, metric=metric)
+
+
+def _hybrid_params(trial):
+    """The hybrid's own space: how to split the spend, and what to choose among.
+
+    Added *on top of* BASIN's base configuration rather than replacing it: the
+    embedding dimension, learning rate and penalties are not guidance, and racing
+    over them would be per-instance hyperparameter search at evaluation time --
+    a much stronger claim than this paper makes, and one no equal-budget
+    comparison against a tuned static arm would support. Every arm here holds the
+    trial's configuration fixed and differs only in the guidance.
+
+    Three groups, as in `scripts/hyperopt_tabu.py`: the split (`runs`), the arm
+    definitions along BASIN's two guidance axes -- `centrality_loss_weight` for
+    strength and `centrality_division_constant` for the peakedness of the
+    similarity matrix -- and one policy hyperparameter. The total spend is absent
+    by construction; it is the dimension along which this arm could otherwise buy
+    compute.
+
+    `centrality_type` is pinned to `"mixture"` because `hybrid_basin` refuses
+    `"all"`, which would vary the matrix per pull and give the selector a second
+    axis it cannot separate from the arm. A mixture at a simplex vertex is
+    single-centrality guidance, so nothing is lost.
+    """
+    runs = trial.suggest_categorical("runs", list(HYBRID_RUNS))
+    b = iter_budget(0)
+    if b % runs:
+        raise SystemExit(
+            f"step ceiling {b} is not divisible by runs={runs}; adjust "
+            "HYBRID_RUNS or STEPS_PER_RESTART rather than letting a trial run "
+            "short")
+
+    # Ordered by construction, so TPE never spends trials on the half of the
+    # space where the two guided arms are swapped and therefore identical.
+    w_lo = trial.suggest_float("w_lo", 0.01, 0.5, log=True)
+    w_hi = w_lo * trial.suggest_float("w_ratio", 2.0, 100.0, log=True)
+    peak_scale = trial.suggest_float("peak_scale", 0.02, 0.5, log=True)
+
+    policy = trial.suggest_categorical("policy", ["racing", "ucb1"])
+    params = {
+        "runs": runs,
+        "n_runs": runs,
+        "max_iter": b // runs,
+        "policy": policy,
+        "arms": (
+            ("plain", 0.0, 1.0),
+            ("guide_lo", w_lo, 1.0),
+            ("guide_hi", w_hi, 1.0),
+            ("peaked", w_hi, peak_scale),
+        ),
+        "centrality_division_constant": trial.suggest_float(
+            "centrality_division_constant", 1e-3, 1.0, log=True),
+        "centrality_type": "mixture",
+        "weights": {c: trial.suggest_float(f"w_{c}", 0.0, 1.0)
+                    for c in CENTRALITIES},
+        # Recorded so best_params.pkl is self-describing; the runner reads them.
+        "steps_per_restart": STEPS_PER_RESTART,
+        "plain_runs": RUNS,
+    }
+    if policy == "racing":
+        params["r0_frac"] = trial.suggest_float("r0_frac", 0.2, 0.8)
+    else:
+        params["ucb_c"] = trial.suggest_float("ucb_c", 0.1, 2.0, log=True)
+    return params
 
 
 def objective(trial):
@@ -287,6 +431,8 @@ def objective(trial):
 
     params["max_iter"] = MAX_ITER
     params["n_runs"] = RUNS
+    if VARIANT == "hybrid":
+        params.update(_hybrid_params(trial))
     trial.set_user_attr("resolved_params", params)
 
     # One stratified batch at a time, each batch evaluated across GRAPH_WORKERS
@@ -328,6 +474,13 @@ if __name__ == "__main__":
     SEED = cfg.seed
 
     print(f"==== {cfg.method} hyperparameter search ====")
+    print(f"  variant   : {VARIANT}")
+    if VARIANT == "hybrid":
+        # The spend, not the per-restart cap, is what is held fixed here.
+        print(f"  spend     : {iter_budget(0)} steps = {RUNS} x "
+              f"{STEPS_PER_RESTART}, split over runs in {list(HYBRID_RUNS)}")
+        print(f"  arms      : plain, guide_lo, guide_hi, peaked; "
+              f"policies {list(POLICIES)}")
     print(f"  objective : {cfg.metric}")
     print(f"  weighting : {cfg.weighting}")
     print(f"  trials    : {cfg.trials}")
