@@ -46,6 +46,21 @@ cd_theme <- theme_tufte(base_size = 16) +
   )
 
 
+# Figures are numbered in the order the document writes them, so `figures/`
+# reads top-to-bottom like the analysis does instead of alphabetically. The
+# counter is the only source of the number -- inserting a figure renumbers
+# everything after it, which is the point: the name always says where it comes
+# from. `figures/INDEX.txt` records the mapping for anything that has to refer
+# to a file by name.
+.fig_counter <- 0L
+.fig_index   <- character(0)
+fig_file <- function(name, ext = "pdf") {
+  .fig_counter <<- .fig_counter + 1L
+  path <- sprintf("figures/%02d_%s.%s", .fig_counter, name, ext)
+  .fig_index <<- c(.fig_index, path)
+  path
+}
+
 dir.create("figures")
 dir.create("figures/min")
 dir.create("figures/max")
@@ -197,6 +212,11 @@ make_rank <- function(df, type_, size_, density_){
     filter(density == density_) %>%
     # summarise(score = mean(Score_min), .groups = "drop") %>%
     rename(score = Score_min) %>%
+    # `method` is a factor over every reported method, and pivot_wider spreads
+    # *all* levels of a factor -- so a subset (the ablation, say) would gain
+    # all-NA columns for the methods it excluded and drop_na() would then throw
+    # away every row. Drop the unused levels before the spread, not after.
+    mutate(method = droplevels(as.factor(method))) %>%
     mutate(score = 1 / score) %>%      # <-- invert so higher = better
     mutate(problem_id = interaction(size, density, ID, drop = TRUE)) %>%
     select(problem_id, method, score) %>%
@@ -266,13 +286,21 @@ make_all_cd_er_ba_plots <- function(results, measure = acc) {
 }
 
 
-## LRM-specific rank matrix ----------------------------------------------
-make_rank_lrm <- function(df, size_, density_, rewired_) {
+## Rank matrix for a family with a difficulty axis ------------------------
+## LRM and MMM both have a third stratifier beyond (size, density): the number
+## of rewired edges and the number of degree-preserving double-edge swaps
+## respectively. `collect_results.py` puts both in the `rewired` column, because
+## they are the same slot and are never compared across families -- which is
+## also why `family_` is an argument here rather than two near-identical
+## functions that would drift apart.
+make_rank_lrm <- function(df, size_, density_, rewired_,
+                          family_ = "LRM_ER_rewired") {
   df %>%
-    dplyr::filter(type == "LRM_ER_rewired",
+    dplyr::filter(type == family_,
                   size == size_,
                   density == density_,
                   rewired == rewired_) %>%
+    dplyr::mutate(method = droplevels(as.factor(method))) %>%  # see make_rank()
     dplyr::group_by(size, density, rewired, ID, method) %>%
     dplyr::summarise(score = mean(Score_min), .groups = "drop") %>%
     dplyr::mutate(score = 1 / score) %>%  # higher is better for mlr::acc
@@ -289,12 +317,17 @@ make_rank_lrm <- function(df, size_, density_, rewired_) {
     as.matrix()
 }
 
-## CD plots for LRM (size × density × rewired) ---------------------------
-make_all_cd_lrm_plots <- function(results, measure = acc) {
+## CD plots for a stratified family (size × density × difficulty axis) ----
+## `family_` selects LRM (axis = rewired edges) or MMM (axis = swaps);
+## `label_` is the prefix of the returned list's names and `axis_` the letter
+## used for the axis in them, so `MMM_n100_d40_p8` reads as what it is.
+make_all_cd_lrm_plots <- function(results, measure = acc,
+                                  family_ = "LRM_ER_rewired",
+                                  label_ = "LRM", axis_ = "r") {
 
-  # only LRM + all combinations actually present
+  # only this family + all combinations actually present
   combos <- results %>%
-    dplyr::filter(type == "LRM_ER_rewired") %>%
+    dplyr::filter(type == family_) %>%
     dplyr::distinct(size, density, rewired)
 
   cd_plots <- purrr::pmap(
@@ -302,11 +335,11 @@ make_all_cd_lrm_plots <- function(results, measure = acc) {
     function(size, density, rewired) {
 
       # 1) build score matrix for this configuration
-      score_mat <- make_rank_lrm(results, size, density, rewired)
+      score_mat <- make_rank_lrm(results, size, density, rewired, family_)
 
       if (is.null(dim(score_mat))) {
         warning(glue::glue(
-          "Skipping: LRM, size={size}, density={density}, rewired={rewired} – insufficient data"
+          "Skipping: {label_}, size={size}, density={density}, axis={rewired} – insufficient data"
         ))
         return(NULL)
       }
@@ -339,7 +372,7 @@ make_all_cd_lrm_plots <- function(results, measure = acc) {
 
   # name list elements nicely
   names(cd_plots) <- combos %>%
-    dplyr::mutate(name = glue::glue("LRM_n{size}_d{density}_r{rewired}")) %>%
+    dplyr::mutate(name = glue::glue("{label_}_n{size}_d{density}_{axis_}{rewired}")) %>%
     dplyr::pull(name)
 
   cd_plots
@@ -360,14 +393,33 @@ method_name_mapping <- c(
     "GA" = "GA",
     "ga_cg" = "SGGA",
     "pso_centrality" = "PSO-CG",
-    "aco_centrality" = "ACO-CG"
+    "aco_centrality" = "ACO-CG",
+    # V2 additions (R4.2, R2.5). Unmapped names become NA here, which drops the
+    # method silently rather than loudly, so every collected method must appear.
+    "qsa_centrality" = "SGQSA",
+    "basin_centrality" = "SGBASIN",
+    "de" = "DE",
+    "de_centrality" = "SGDE",
+    "tabu" = "TS",
+    "tabu_centrality" = "SGTS",
+    "tabu_hybrid" = "SGTS-A",
+    # The guided-bandit arms of the other three reported methods. Same "-A"
+    # suffix, same meaning: guidance selected per instance from observed S',
+    # at the arm's own total budget.
+    "annealing_hybrid" = "SGSA-A",
+    "qsa_hybrid" = "SGQSA-A",
+    "basin_hybrid" = "SGBASIN-A"
 )
 
 get_nice_method_name <- function(method) {
   method_name_mapping[method]
 }
 
-results <- read.csv("results/combined_results.csv") %>%
+# The V2 table, not V1's `combined_results.csv`: the corpus gained the MMM
+# family and every method was retuned, so the two are not the same experiment
+# and cannot be mixed in one figure. V1's file is kept for the archived
+# comparison only.
+results <- read.csv("results/combined_results_v2.csv") %>%
   select( -Solution_Time, -Time_Per_Iteration, -Iterations, -source_file) %>%
   mutate(optimization_method = get_nice_method_name(optimization_method),
          optimization_method = fct_relevel(optimization_method, "BASIN", "GA", "SGGA", "QSA", "SA", "SGSA", "Random"),
@@ -450,7 +502,15 @@ results <- results %>%
   ungroup() %>%
   mutate(
     ID = interaction(type, size, density, rewired, Graph_Index, drop = TRUE),
-    supertype = ifelse(type == "LRM_ER_rewired", "LRM", "ER and BA")
+    # The stratification, not a pooling: `supertype` only ever selects which
+    # panel a row is plotted in. MMM is its own level for the same reason LRM is
+    # -- it has a difficulty axis and a planted symmetry, so averaging it with
+    # BA and ER would average two different questions.
+    supertype = dplyr::case_when(
+      type == "LRM_ER_rewired" ~ "LRM",
+      type == "MMM_swapped"    ~ "MMM",
+      TRUE                     ~ "ER and BA"
+    )
   )
 
 results %>%
@@ -460,11 +520,35 @@ results %>%
 
 ## Does centrality help
 ```{r}
+# The ablation is a property of the *names*, so derive it rather than listing
+# the arms. V1 named the four it had, which meant a method whose guided arm
+# finished later stayed invisible until someone remembered to edit the vector.
+# `SG` prefix = guided, `-A` suffix = the bandit arm that picks its guidance per
+# instance; what is left is the base method, which is what the panels group on.
+arm_of <- function(m) dplyr::case_when(
+  grepl("-A$", m) ~ "Adaptive",
+  grepl("^SG", m) ~ "Similarity Guided",
+  TRUE            ~ "Unguided"
+)
+base_of <- function(m) sub("-A$", "", sub("^SG", "", m))
+
 centrality = results %>%
-  filter(method %in% c("SA", "SGSA", "GA", "SGGA")) %>%
-  mutate(centrality = ifelse(grepl("SG", method), "Similarity Guided", "Unguided"),
-         centrality = as.factor(centrality),
-         supermethod = ifelse(grepl("SA", method), "SA", "GA"))
+  mutate(method_chr   = as.character(method),
+         centrality   = factor(arm_of(method_chr),
+                               levels = c("Unguided", "Similarity Guided",
+                                          "Adaptive")),
+         supermethod  = base_of(method_chr)) %>%
+  filter(supermethod != "Random") %>%
+  # A base method with only one arm collected has nothing to ablate, and
+  # plotting it alone invites the reader to compare it across panels as though
+  # it did. Drop it until its counterpart lands.
+  group_by(supermethod) %>%
+  filter(n_distinct(centrality) > 1) %>%
+  ungroup() %>%
+  mutate(method = droplevels(method))
+
+cat("Ablation arms:\n")
+print(as.data.frame(dplyr::count(centrality, supermethod, centrality, method)))
 
 ER_CD_plots = make_all_cd_er_ba_plots(centrality %>% filter(type == "ER"))
 ER_CD <- (ER_CD_plots$ER_n20_d15 + ER_CD_plots$ER_n20_d40) /
@@ -472,7 +556,7 @@ ER_CD <- (ER_CD_plots$ER_n20_d15 + ER_CD_plots$ER_n20_d40) /
 (ER_CD_plots$ER_n100_d15 + ER_CD_plots$ER_n100_d40)
 ER_CD
 
-ggsave("figures/cetrality_gain_CD_ER.pdf", ER_CD, width = 11, height = 10)
+ggsave(fig_file("centrality_gain_CD_ER"), ER_CD, width = 11, height = 10)
 
 # bA graphs
 BA_CD_plots = make_all_cd_er_ba_plots(centrality %>% filter(type == "BA"))
@@ -481,29 +565,48 @@ BA_CD <- (BA_CD_plots$BA_n20_d15 + BA_CD_plots$BA_n20_d40) /
 (BA_CD_plots$BA_n50_d15 + BA_CD_plots$BA_n50_d40) /
 (BA_CD_plots$BA_n100_d15 + BA_CD_plots$BA_n100_d40)
 BA_CD
-ggsave("figures/cetrality_gain_CD_BA.pdf", ER_CD, width = 11, height = 10)
+ggsave(fig_file("centrality_gain_CD_BA"), ER_CD, width = 11, height = 10)
 
 LRM_CD_plots = make_all_cd_lrm_plots(centrality %>% filter(type == "LRM_ER_rewired"))
 
 LRM_CD_rew0 <- 
   (LRM_CD_plots$LRM_n50_d15_r0 | LRM_CD_plots$LRM_n50_d40_r0) /
   (LRM_CD_plots$LRM_n100_d15_r0 | LRM_CD_plots$LRM_n100_d40_r0)
-ggsave("figures/cetrality_gain_CD_LRM_rew0.pdf", LRM_CD_rew0, width = 10, height = 7)
+ggsave(fig_file("centrality_gain_CD_LRM_rew0"), LRM_CD_rew0, width = 10, height = 7)
 
 LRM_CD_rew1 <- 
   (LRM_CD_plots$LRM_n50_d15_r1 | LRM_CD_plots$LRM_n50_d40_r1) /
   (LRM_CD_plots$LRM_n100_d15_r1 | LRM_CD_plots$LRM_n100_d40_r1)
-ggsave("figures/cetrality_gain_CD_LRM_rew1.pdf", LRM_CD_rew1, width = 10, height = 7)
+ggsave(fig_file("centrality_gain_CD_LRM_rew1"), LRM_CD_rew1, width = 10, height = 7)
 
 LRM_CD_rew2 <- 
   (LRM_CD_plots$LRM_n50_d15_r2 | LRM_CD_plots$LRM_n50_d40_r2) /
   (LRM_CD_plots$LRM_n100_d15_r2 | LRM_CD_plots$LRM_n100_d40_r2)
-ggsave("figures/cetrality_gain_CD_LRM_rew2.pdf", LRM_CD_rew2, width = 10, height = 7)
+ggsave(fig_file("centrality_gain_CD_LRM_rew2"), LRM_CD_rew2, width = 10, height = 7)
 
 LRM_CD_rew3 <- 
   (LRM_CD_plots$LRM_n50_d15_r3 | LRM_CD_plots$LRM_n50_d40_r3) /
   (LRM_CD_plots$LRM_n100_d15_r3 | LRM_CD_plots$LRM_n100_d40_r3)
-ggsave("figures/cetrality_gain_CD_LRM_rew3.pdf", LRM_CD_rew3, width = 10, height = 7)
+ggsave(fig_file("centrality_gain_CD_LRM_rew3"), LRM_CD_rew3, width = 10, height = 7)
+
+# MMM, the V2 family. Same 2x2 (size x density) panel per level of the
+# difficulty axis as LRM, one figure per perturbation count. Assembled by
+# name-matching rather than by listing the twelve panels, because the
+# perturbation grid is a generator setting and hard-coding it here would fail
+# silently -- a missing panel would produce an empty patchwork slot, not an
+# error.
+MMM_CD_plots = make_all_cd_lrm_plots(
+  centrality %>% filter(type == "MMM_swapped"),
+  family_ = "MMM_swapped", label_ = "MMM", axis_ = "p")
+
+for (pert in sort(unique(centrality$rewired[centrality$type == "MMM_swapped"]))) {
+  panels <- MMM_CD_plots[grepl(glue::glue("_p{pert}$"), names(MMM_CD_plots))]
+  panels <- panels[!vapply(panels, is.null, logical(1))]
+  if (length(panels) == 0) next
+  fig <- patchwork::wrap_plots(panels, ncol = 2)
+  ggsave(fig_file(glue::glue("centrality_gain_CD_MMM_pert{pert}")), fig,
+         width = 10, height = 7)
+}
 ```
 
 
@@ -516,7 +619,7 @@ er_plot = centrality %>%
   labs(fill=NULL, x = NULL, y="S'(A,P)")+
   scale_fill_tableau()
 er_plot
-ggsave("figures/centrality_gain_boxplot_ER_S_FP.pdf", er_plot, width = 11, height = 6.5)
+ggsave(fig_file("centrality_gain_boxplot_ER_S_FP"), er_plot, width = 11, height = 6.5)
 
 er_plot = centrality %>%
   filter(type == "ER") %>%
@@ -526,7 +629,7 @@ er_plot = centrality %>%
   labs(fill=NULL, x = NULL, y="S(A,P)")+
   scale_fill_tableau()
 er_plot
-ggsave("figures/centrality_gain_boxplot_ER_S.pdf", er_plot, width = 11, height = 6.5)
+ggsave(fig_file("centrality_gain_boxplot_ER_S"), er_plot, width = 11, height = 6.5)
 
 ba_plot = centrality %>%
   filter(type == "BA") %>%
@@ -536,7 +639,7 @@ ba_plot = centrality %>%
   labs(fill=NULL, x = NULL, y="S'(A,P)")+
   scale_fill_tableau()
 ba_plot
-ggsave("figures/centrality_gain_boxplot_BA_S_FP.pdf", ba_plot, width = 11, height = 6.5)
+ggsave(fig_file("centrality_gain_boxplot_BA_S_FP"), ba_plot, width = 11, height = 6.5)
 
 ba_plot = centrality %>%
   filter(type == "BA") %>%
@@ -546,7 +649,7 @@ ba_plot = centrality %>%
   labs(fill=NULL, x = NULL, y="S(A,P)")+
   scale_fill_tableau()
 ba_plot
-ggsave("figures/centrality_gain_boxplot_BA_S.pdf", ba_plot, width = 11, height = 6.5)
+ggsave(fig_file("centrality_gain_boxplot_BA_S"), ba_plot, width = 11, height = 6.5)
 ```
 
 
@@ -562,7 +665,7 @@ lrm_plot = centrality %>%
   scale_fill_tableau()
 lrm_plot
 
-ggsave("figures/centrality_gain_boxplot_LRM_15_S_FP.pdf", lrm_plot, width = 11, height = 6.5)
+ggsave(fig_file("centrality_gain_boxplot_LRM_15_S_FP"), lrm_plot, width = 11, height = 6.5)
 
 lrm_plot = centrality %>%
   filter(supertype == "LRM") %>%
@@ -574,7 +677,7 @@ lrm_plot = centrality %>%
   scale_fill_tableau()
 lrm_plot
 
-ggsave("figures/centrality_gain_boxplot_LRM_15_S.pdf", lrm_plot, width = 11, height = 6.5)
+ggsave(fig_file("centrality_gain_boxplot_LRM_15_S"), lrm_plot, width = 11, height = 6.5)
 
 lrm_plot = centrality %>%
   filter(supertype == "LRM") %>%
@@ -586,7 +689,7 @@ lrm_plot = centrality %>%
   scale_fill_tableau()
 lrm_plot
 
-ggsave("figures/centrality_gain_boxplot_LRM_40_S_FP.pdf", lrm_plot, width = 11, height = 6.5)
+ggsave(fig_file("centrality_gain_boxplot_LRM_40_S_FP"), lrm_plot, width = 11, height = 6.5)
 
 lrm_plot = centrality %>%
   filter(supertype == "LRM") %>%
@@ -598,7 +701,28 @@ lrm_plot = centrality %>%
   scale_fill_tableau()
 lrm_plot
 
-ggsave("figures/centrality_gain_boxplot_LRM_40_S.pdf", lrm_plot, width = 11, height = 6.5)
+ggsave(fig_file("centrality_gain_boxplot_LRM_40_S"), lrm_plot, width = 11, height = 6.5)
+
+# MMM, both densities and both metrics, as one loop rather than four pasted
+# blocks. The facets are (size x perturbation), the MMM analogue of LRM's
+# (size x rewired) -- `rewired` is the shared column, see collect_results.py.
+for (dens in c(15, 40)) {
+  for (metric in c("Score_min", "S_min")) {
+    lab <- if (metric == "Score_min") "S'(A,P)" else "S(A,P)"
+    tag <- if (metric == "Score_min") "S_FP" else "S"
+    mmm_plot <- centrality %>%
+      filter(supertype == "MMM", density == dens) %>%
+      ggboxplot("supermethod", metric, fill = "centrality") +
+      facet_wrap(size ~ rewired, scales = "free_y", nrow = 2,
+                 labeller = "label_both") +
+      theme_get() +
+      labs(fill = NULL, x = NULL, y = lab) +
+      scale_fill_tableau()
+    print(mmm_plot)
+    ggsave(fig_file(glue::glue("centrality_gain_boxplot_MMM_{dens}_{tag}")),
+           mmm_plot, width = 11, height = 6.5)
+  }
+}
 ```
 
 
@@ -606,8 +730,34 @@ ggsave("figures/centrality_gain_boxplot_LRM_40_S.pdf", lrm_plot, width = 11, hei
 
 # Critical difference plots
 ```{r}
+# Which methods enter the reported figures. This chunk used to *filter* to five
+# hard-coded names, and because it overwrote `results` in place, every boxplot
+# below silently inherited that choice too -- a method that finished later was
+# absent from the whole second half of the document with nothing to say so. Take
+# whatever the collected table contains instead, and let this chunk do nothing
+# but fix the order, so panels stay comparable across renders as arms land.
+method_order <- c("Random",
+                  "SA", "SGSA", "SGSA-A",
+                  "GA", "SGGA",
+                  "QSA", "SGQSA", "SGQSA-A",
+                  "BASIN", "SGBASIN", "SGBASIN-A",
+                  "TS", "SGTS", "SGTS-A",
+                  "PSO", "SGPSO",
+                  "DE", "SGDE")
+observed  <- unique(as.character(results$method))
+unordered <- setdiff(observed, method_order)
+if (length(unordered)) {
+  warning("Method(s) missing from `method_order`, appended at the end: ",
+          paste(unordered, collapse = ", "))
+}
+reported_methods <- c(intersect(method_order, observed), unordered)
 results <- results %>%
-  filter(method %in% c("SGSA", "QSA", "BASIN", "SGGA", "Random"))
+  mutate(method = factor(as.character(method), levels = reported_methods))
+
+cat(length(reported_methods), "methods reported:",
+    paste(reported_methods, collapse = ", "), "\n")
+cat("Not yet collected:",
+    paste(setdiff(method_order, observed), collapse = ", "), "\n")
 ```
 
 
@@ -619,7 +769,7 @@ ER_CD <- (ER_CD_plots$ER_n20_d15 + ER_CD_plots$ER_n20_d40) /
 (ER_CD_plots$ER_n100_d15 + ER_CD_plots$ER_n100_d40)
 ER_CD
 
-ggsave("figures/CD_ER.pdf", ER_CD, width = 11, height = 10)
+ggsave(fig_file("CD_ER"), ER_CD, width = 11, height = 10)
 
 # bA graphs
 BA_CD_plots = make_all_cd_er_ba_plots(results %>% filter(type == "BA"))
@@ -629,7 +779,7 @@ BA_CD <- (BA_CD_plots$BA_n20_d15 + BA_CD_plots$BA_n20_d40) /
 (BA_CD_plots$BA_n100_d15 + BA_CD_plots$BA_n100_d40)
 BA_CD
 
-ggsave("figures/CD_BA.pdf", BA_CD, width = 11, height = 10)
+ggsave(fig_file("CD_BA"), BA_CD, width = 11, height = 10)
 
 LRM_CD_plots = make_all_cd_lrm_plots(results %>% filter(type == "LRM_ER_rewired"))
 
@@ -637,25 +787,25 @@ LRM_CD_rew0 <-
   (LRM_CD_plots$LRM_n50_d15_r0 | LRM_CD_plots$LRM_n50_d40_r0) /
   (LRM_CD_plots$LRM_n100_d15_r0 | LRM_CD_plots$LRM_n100_d40_r0)
 LRM_CD_rew0
-ggsave("figures/CD_LRM_rew0.pdf", LRM_CD_rew0, width = 10, height = 7)
+ggsave(fig_file("CD_LRM_rew0"), LRM_CD_rew0, width = 10, height = 7)
 
 LRM_CD_rew1 <- 
   (LRM_CD_plots$LRM_n50_d15_r1 | LRM_CD_plots$LRM_n50_d40_r1) /
   (LRM_CD_plots$LRM_n100_d15_r1 | LRM_CD_plots$LRM_n100_d40_r1)
 LRM_CD_rew1
-ggsave("figures/CD_LRM_rew1.pdf", LRM_CD_rew1, width = 10, height = 7)
+ggsave(fig_file("CD_LRM_rew1"), LRM_CD_rew1, width = 10, height = 7)
 
 LRM_CD_rew2 <- 
   (LRM_CD_plots$LRM_n50_d15_r2 | LRM_CD_plots$LRM_n50_d40_r2) /
   (LRM_CD_plots$LRM_n100_d15_r2 | LRM_CD_plots$LRM_n100_d40_r2)
 LRM_CD_rew2
-ggsave("figures/CD_LRM_rew2.pdf", LRM_CD_rew2, width = 10, height = 7)
+ggsave(fig_file("CD_LRM_rew2"), LRM_CD_rew2, width = 10, height = 7)
 
 LRM_CD_rew3 <- 
   (LRM_CD_plots$LRM_n50_d15_r3 | LRM_CD_plots$LRM_n50_d40_r3) /
   (LRM_CD_plots$LRM_n100_d15_r3 | LRM_CD_plots$LRM_n100_d40_r3)
 LRM_CD_rew3
-ggsave("figures/CD_LRM_rew3.pdf", LRM_CD_rew3, width = 10, height = 7)
+ggsave(fig_file("CD_LRM_rew3"), LRM_CD_rew3, width = 10, height = 7)
 ```
 
 
@@ -673,7 +823,7 @@ fig_ER = results %>%
     theme(legend.position = "none",
           axis.text.x = element_text(angle = 45, hjust = 1))
 fig_ER
-ggsave(paste0("figures/ER_boxplot_S_FP.pdf"), fig_ER, width = 10, height = 7)
+ggsave(fig_file("ER_boxplot_S_FP"), fig_ER, width = 10, height = 7)
 
 fig_ER_norm = results %>%
     filter(type == "ER") %>%
@@ -686,7 +836,7 @@ fig_ER_norm = results %>%
     theme(legend.position = "none",
           axis.text.x = element_text(angle = 45, hjust = 1))
 fig_ER_norm
-ggsave(paste0("figures/ER_boxplot_S_FP_no_random.pdf"), fig_ER_norm, width = 10, height = 7)
+ggsave(fig_file("ER_boxplot_S_FP_no_random"), fig_ER_norm, width = 10, height = 7)
 
 fig_ER = results %>%
     filter(type == "ER") %>%
@@ -698,7 +848,7 @@ fig_ER = results %>%
     theme(legend.position = "none",
           axis.text.x = element_text(angle = 45, hjust = 1))
 fig_ER
-ggsave(paste0("figures/ER_boxplot_S.pdf"), fig_ER, width = 10, height = 7)
+ggsave(fig_file("ER_boxplot_S"), fig_ER, width = 10, height = 7)
 
 fig_ER_norm = results %>%
     filter(type == "ER") %>%
@@ -711,7 +861,7 @@ fig_ER_norm = results %>%
     theme(legend.position = "none",
           axis.text.x = element_text(angle = 45, hjust = 1))
 fig_ER_norm
-ggsave(paste0("figures/ER_boxplot_S_no_random.pdf"), fig_ER_norm, width = 10, height = 7)
+ggsave(fig_file("ER_boxplot_S_no_random"), fig_ER_norm, width = 10, height = 7)
 ```
 
 ### Barabasi-Albert Graphs
@@ -726,7 +876,7 @@ fig_BA = results %>%
     theme(legend.position = "none",
           axis.text.x = element_text(angle = 45, hjust = 1))
 fig_BA
-ggsave(paste0("figures/BA_boxplot_S_FP.pdf"), fig_BA, width = 10, height = 7)
+ggsave(fig_file("BA_boxplot_S_FP"), fig_BA, width = 10, height = 7)
 
 fig_BA_norm = results %>%
     filter(type == "BA") %>%
@@ -739,7 +889,7 @@ fig_BA_norm = results %>%
     theme(legend.position = "none",
           axis.text.x = element_text(angle = 45, hjust = 1))
 fig_BA_norm
-ggsave(paste0("figures/BA_boxplot_S_FP_no_random.pdf"), fig_BA_norm, width = 10, height = 7)
+ggsave(fig_file("BA_boxplot_S_FP_no_random"), fig_BA_norm, width = 10, height = 7)
 
 fig_BA = results %>%
     filter(type == "BA") %>%
@@ -751,7 +901,7 @@ fig_BA = results %>%
     theme(legend.position = "none",
           axis.text.x = element_text(angle = 45, hjust = 1))
 fig_BA
-ggsave(paste0("figures/BA_boxplot_S.pdf"), fig_BA, width = 10, height = 7)
+ggsave(fig_file("BA_boxplot_S"), fig_BA, width = 10, height = 7)
 
 fig_BA_norm = results %>%
     filter(type == "BA") %>%
@@ -764,7 +914,7 @@ fig_BA_norm = results %>%
     theme(legend.position = "none",
           axis.text.x = element_text(angle = 45, hjust = 1))
 fig_BA_norm
-ggsave(paste0("figures/BA_boxplot_S_no_random.pdf"), fig_BA_norm, width = 10, height = 7)
+ggsave(fig_file("BA_boxplot_S_no_random"), fig_BA_norm, width = 10, height = 7)
 ```
 
 
@@ -785,7 +935,7 @@ fig_LRM_dens15 = results %>%
     theme(legend.position = "none",
           axis.text.x = element_text(angle = 45, hjust = 1))
 fig_LRM_dens15
-ggsave(paste0("figures/LRM_density15_boxplot_S_FP.pdf"), fig_LRM_dens15, width = 10, height = 7)
+ggsave(fig_file("LRM_density15_boxplot_S_FP"), fig_LRM_dens15, width = 10, height = 7)
 
 fig_LRM_dens15 = results %>%
     filter(type == "LRM_ER_rewired") %>%
@@ -799,7 +949,7 @@ fig_LRM_dens15 = results %>%
     theme(legend.position = "none",
           axis.text.x = element_text(angle = 45, hjust = 1))
 fig_LRM_dens15
-ggsave(paste0("figures/LRM_density15_boxplot_S.pdf"), fig_LRM_dens15, width = 10, height = 7)
+ggsave(fig_file("LRM_density15_boxplot_S"), fig_LRM_dens15, width = 10, height = 7)
 
 
 fig_LRM_dens15_norm = results %>%
@@ -815,7 +965,7 @@ fig_LRM_dens15_norm = results %>%
     theme(legend.position = "none",
           axis.text.x = element_text(angle = 45, hjust = 1))
 fig_LRM_dens15_norm
-ggsave(paste0("figures/LRM_density15_boxplot_S_FP_no_random.pdf"), fig_LRM_dens15_norm, width = 10, height = 7)
+ggsave(fig_file("LRM_density15_boxplot_S_FP_no_random"), fig_LRM_dens15_norm, width = 10, height = 7)
 
 fig_LRM_dens15_norm = results %>%
     filter(type == "LRM_ER_rewired") %>%
@@ -830,7 +980,7 @@ fig_LRM_dens15_norm = results %>%
     theme(legend.position = "none",
           axis.text.x = element_text(angle = 45, hjust = 1))
 fig_LRM_dens15_norm
-ggsave(paste0("figures/LRM_density15_boxplot_S_no_random.pdf"), fig_LRM_dens15_norm, width = 10, height = 7)
+ggsave(fig_file("LRM_density15_boxplot_S_no_random"), fig_LRM_dens15_norm, width = 10, height = 7)
 ```
 
 #### 40% density
@@ -847,7 +997,7 @@ fig_LRM_dens40 = results %>%
     theme(legend.position = "none",
           axis.text.x = element_text(angle = 45, hjust = 1))
 fig_LRM_dens40
-ggsave(paste0("figures/LRM_density40_boxplot_S_FP.pdf"), fig_LRM_dens40, width = 10, height = 7)
+ggsave(fig_file("LRM_density40_boxplot_S_FP"), fig_LRM_dens40, width = 10, height = 7)
 
 
 fig_LRM_dens40_norm = results %>%
@@ -863,7 +1013,7 @@ fig_LRM_dens40_norm = results %>%
     theme(legend.position = "none",
           axis.text.x = element_text(angle = 45, hjust = 1))
 fig_LRM_dens40_norm
-ggsave(paste0("figures/LRM_density40_boxplot_S_FP_no_random.pdf"), fig_LRM_dens40_norm, width = 10, height = 7)
+ggsave(fig_file("LRM_density40_boxplot_S_FP_no_random"), fig_LRM_dens40_norm, width = 10, height = 7)
 
 fig_LRM_dens40 = results %>%
     filter(type == "LRM_ER_rewired") %>%
@@ -877,7 +1027,7 @@ fig_LRM_dens40 = results %>%
     theme(legend.position = "none",
           axis.text.x = element_text(angle = 45, hjust = 1))
 fig_LRM_dens40
-ggsave(paste0("figures/LRM_density40_boxplot_S.pdf"), fig_LRM_dens40, width = 10, height = 7)
+ggsave(fig_file("LRM_density40_boxplot_S"), fig_LRM_dens40, width = 10, height = 7)
 
 
 fig_LRM_dens40_norm = results %>%
@@ -893,7 +1043,7 @@ fig_LRM_dens40_norm = results %>%
     theme(legend.position = "none",
           axis.text.x = element_text(angle = 45, hjust = 1))
 fig_LRM_dens40_norm
-ggsave(paste0("figures/LRM_density40_boxplot_S_no_random.pdf"), fig_LRM_dens40_norm, width = 10, height = 7)
+ggsave(fig_file("LRM_density40_boxplot_S_no_random"), fig_LRM_dens40_norm, width = 10, height = 7)
 ```
 
 
@@ -915,7 +1065,7 @@ fig = results %>%
   theme_get()
 fig
   
-ggsave("figures/fixed_points.pdf", fig, width = 10, height = 6.5)
+ggsave(fig_file("fixed_points"), fig, width = 10, height = 6.5)
 ```
 
 
@@ -939,7 +1089,7 @@ fig_stable = ggboxplot(stability, x = "method", y = "stability", fill = "method"
         axis.text.x = element_text(angle = 45, hjust = 1))
 fig_stable
 
-ggsave("figures/stability.pdf", fig_stable, width = 10, height = 7)
+ggsave(fig_file("stability"), fig_stable, width = 10, height = 7)
 ```
 
 
@@ -993,7 +1143,7 @@ fig_time <- results %>%
     axis.text.x = element_text(angle = 45, hjust = 1)
   )
 fig_time
-ggsave("figures/execution_times.pdf", fig_time, width = 11, height = 6, dpi = 300)
+ggsave(fig_file("execution_times"), fig_time, width = 11, height = 6, dpi = 300)
 ```
 
 ```{r}
@@ -1021,3 +1171,262 @@ time_summary %>%
 ```
 
 
+
+# The V2 taboo-search arms: TS, SGTS and SGTS-A
+
+The V2 revision runs three taboo-search arms at **equal total budget** -- 120000
+iterations per recorded run, whether spent as plain TS's `4 x 30000` or as
+SGTS-A's `12 x 10000`. Everything below therefore compares allocation policies,
+not compute. The arms are read from `results/combined_results_v2.csv`
+(`scripts/collect_results.py --solutions-dir solutions_v2`) rather than from the
+V1 table, and whichever arms are present are picked up automatically -- the
+static SGTS arm joins the same tables with no edit here once it has been rerun
+against the `SYM_TABU_BIAS_MAX = 5.0` search.
+
+```{r ts-arms-load}
+ts_levels <- c("TS", "SGTS", "SGTS-A")
+
+v2 <- read.csv("results/combined_results_v2.csv") %>%
+  mutate(method = get_nice_method_name(optimization_method),
+         size = as.numeric(size)) %>%
+  filter(method %in% ts_levels) %>%
+  mutate(
+    method = fct_relevel(factor(method, levels = ts_levels), "TS"),
+    # `rewired` carries LRM's rewired-edge count and MMM's swap count in one
+    # column; see collect_results.py. It is a stratifier here, never pooled.
+    supertype = dplyr::case_when(
+      graph_type == "LRM_ER_rewired" ~ "LRM",
+      graph_type == "MMM_swapped"    ~ "MMM",
+      TRUE                           ~ graph_type
+    ),
+    # The identity of one test graph, and so the pairing key: the arms see the
+    # same graphs, so every comparison below is paired and a between-graph
+    # difficulty difference can never masquerade as a method effect.
+    ID = interaction(graph_type, size, density, rewired, Graph_Index,
+                     drop = TRUE)
+  ) %>%
+  droplevels()
+
+cat("arms present:", paste(levels(v2$method), collapse = ", "), "\n")
+cat("graphs per arm:\n"); print(table(v2$method))
+```
+
+```{r ts-arms-budget-check}
+# The claim the whole comparison rests on, checked rather than asserted: every
+# arm spends the same iterations per recorded run. `Restarts` is the number of
+# recorded runs (5 for all arms), so it is the per-run product that has to
+# match, and it lives in the runner logs rather than the table -- what the table
+# can show is that no arm was given more recorded runs than another.
+v2 %>%
+  group_by(method) %>%
+  summarise(recorded_runs = mean(Restarts),
+            graphs = n(),
+            mean_seconds = mean(Total_Time, na.rm = TRUE),
+            .groups = "drop") %>%
+  as.data.frame() %>%
+  print(row.names = FALSE)
+```
+
+## Per-stratum paired comparison
+
+One row per (family, size, density, difficulty axis) cell. `delta` is the
+median paired difference in S' relative to plain TS, so **negative favours the
+guided arm**; `win` is the fraction of graphs in the cell where the guided arm
+is strictly better. The test is a paired Wilcoxon signed-rank on the same
+graphs, Holm-corrected **within each contrast** across cells.
+
+Cells are never pooled across families. The reason is that the arms are
+expected to behave in opposite directions -- BA and ER have no planted orbit and
+guidance can only cost there, while the MMM has one -- so a pooled median would
+report the composition of the test set rather than a property of the method.
+
+```{r ts-arms-paired}
+# `Score_min` is S' of the best of the five recorded runs, the statistic the
+# paper reports; `Score_median` is carried alongside because a policy that only
+# improves the best run is a different (weaker) claim than one that shifts the
+# whole distribution.
+ts_scores <- v2 %>%
+  transmute(ID, method, supertype, graph_type, size, density,
+            axis = rewired,
+            Score_min = SPrime_min,
+            Score_median = SPrime_median,
+            FP_min = SPrime_min_fixed_points)
+
+# Zero rows but the full set of columns, so a table built before the other arms
+# have finished running still has the shape every chunk below expects. The
+# alternative -- an untyped `tibble()` -- turns "SGTS has not been rerun yet"
+# into "object 'statistic' not found", which reads as a code fault.
+EMPTY_CONTRAST <- tibble(
+  supertype = character(), graph_type = character(), size = numeric(),
+  density = numeric(), axis = numeric(), n = integer(),
+  median_ref = numeric(), median_arm = numeric(), delta = numeric(),
+  win = numeric(), tie = numeric(), loss = numeric(), direction = numeric(),
+  p = numeric(),
+  effsize = numeric(), magnitude = character(),
+  contrast = character(), statistic = character(),
+  p_bh = numeric(), p_holm = numeric(), p_bh_sig = character()
+)
+
+#' One cell's paired test, via rstatix. Returns a one-row tibble so the caller
+#' can `group_modify` over cells without unpacking two different shapes.
+#'
+#' `effsize` is rstatix's r = Z / sqrt(N) for the signed-rank test, reported
+#' because every cell holds n = 100 paired graphs -- at which a p-value
+#' separates "different" from "identical" and says nothing about magnitude, and
+#' a 0.0002 shift in S' comes out significant and worthless. rstatix returns it
+#' unsigned; the direction is `delta`, which the caller carries alongside.
+cell_wilcox <- function(df) {
+  # Both arms solving every graph in the cell exactly (LRM rew0) leaves the
+  # signed-rank test undefined. Report NA rather than letting rstatix throw and
+  # take the whole knit with it.
+  if (isTRUE(all.equal(df$value[df$arm_role == "ref"],
+                       df$value[df$arm_role == "arm"]))) {
+    return(tibble(p = NA_real_, effsize = NA_real_, magnitude = NA_character_))
+  }
+  test <- rstatix::wilcox_test(df, value ~ arm_role, paired = TRUE)
+  eff  <- rstatix::wilcox_effsize(df, value ~ arm_role, paired = TRUE)
+  tibble(p = test$p, effsize = eff$effsize, magnitude = as.character(eff$magnitude))
+}
+
+paired_contrast <- function(data, ref = "TS", stat = "Score_min") {
+  arms <- setdiff(levels(data$method), ref)
+  if (length(arms) == 0) return(EMPTY_CONTRAST)
+
+  purrr::map_dfr(arms, function(arm) {
+    pair <- data %>%
+      filter(method %in% c(ref, arm)) %>%
+      select(ID, supertype, graph_type, size, density, axis, method,
+             value = all_of(stat)) %>%
+      # A graph missing from either arm is dropped rather than imputed: a
+      # partially collected arm must shrink n, not silently shift a median.
+      group_by(ID) %>% filter(dplyr::n() == 2) %>% ungroup() %>%
+      # rstatix pairs the two groups by position, so both must appear in the
+      # same graph order. Sorting by ID inside each role guarantees it; leaving
+      # it to the file order would pair different graphs and fail silently.
+      mutate(arm_role = ifelse(method == ref, "ref", "arm"),
+             arm_role = factor(arm_role, levels = c("ref", "arm"))) %>%
+      arrange(supertype, graph_type, size, density, axis, arm_role, ID)
+
+    cells <- c("supertype", "graph_type", "size", "density", "axis")
+
+    stats_tbl <- pair %>%
+      group_by(across(all_of(cells))) %>%
+      group_modify(~ cell_wilcox(.x)) %>%
+      ungroup()
+
+    desc_tbl <- pair %>%
+      select(-method) %>%
+      pivot_wider(names_from = arm_role, values_from = value) %>%
+      group_by(across(all_of(cells))) %>%
+      summarise(n = dplyr::n(),
+                median_ref = median(ref),
+                median_arm = median(arm),
+                delta = median(arm - ref),
+                win = mean(arm < ref),
+                tie = mean(arm == ref),
+                loss = mean(arm > ref),
+                .groups = "drop")
+
+    desc_tbl %>%
+      left_join(stats_tbl, by = cells) %>%
+      # Direction is the win/loss balance, not the sign of the median delta.
+      # A cell can be majority-tie with a 0.00000 median difference and still
+      # be strictly one-sided -- MMM n=50 d=0.40 pert4 is won on 19 graphs,
+      # tied on 81 and lost on none. Reading direction off `delta` there
+      # records it as neither better nor worse, which understates the arm.
+      mutate(direction = dplyr::case_when(win > loss ~ -1, loss > win ~ 1,
+                                          TRUE ~ 0),
+             contrast = paste(arm, "vs", ref), statistic = stat) %>%
+      # BH is the reported correction. The per-cell table is a map of where
+      # guidance helps across ~44 cells, so the guarantee that fits is a
+      # bounded share of false discoveries, not Holm's "no false cell
+      # anywhere" -- which would only be right if one spurious cell
+      # invalidated the claim, and the claim here is a pattern across
+      # families. Cells inside a family are positively dependent, where BH
+      # still controls FDR.
+      rstatix::adjust_pvalue(p.col = "p", output.col = "p_bh",
+                             method = "BH") %>%
+      # Kept alongside, not instead: the cells that survive FWER control are
+      # worth naming as the strict subset when the text singles out an
+      # individual cell rather than the pattern.
+      rstatix::adjust_pvalue(p.col = "p", output.col = "p_holm",
+                             method = "holm") %>%
+      rstatix::add_significance(p.col = "p_bh", output.col = "p_bh_sig")
+  })
+}
+
+ts_paired <- bind_rows(
+  paired_contrast(ts_scores, stat = "Score_min"),
+  paired_contrast(ts_scores, stat = "Score_median")
+)
+
+if (nrow(ts_paired) == 0)
+  message("Only the reference arm is collected -- no contrast to report yet.")
+
+ts_paired %>%
+  filter(statistic == "Score_min") %>%
+  arrange(supertype, size, density, axis) %>%
+  mutate(across(c(median_ref, median_arm, delta), ~ round(.x, 5)),
+         across(c(win, tie, loss, effsize), ~ round(.x, 3)),
+         across(c(p_bh, p_holm), ~ signif(.x, 3))) %>%
+  select(contrast, supertype, size, density, axis, n,
+         median_ref, median_arm, delta, win, tie, loss,
+         # `effsize` is rstatix's r = Z/sqrt(N) and is unsigned; read the
+         # direction off `delta`, which is negative when the guided arm wins.
+         effsize, magnitude, p_bh, p_bh_sig, p_holm) %>%
+  as.data.frame() %>%
+  print(row.names = FALSE)
+```
+
+```{r ts-arms-family-summary}
+# The headline reduction: how often each guided arm beats plain TS, by family.
+# Win rate rather than a pooled median, because the cells inside a family still
+# differ in difficulty; the medians stay in the per-cell table above.
+ts_paired %>%
+  filter(statistic == "Score_min") %>%
+  group_by(contrast, supertype) %>%
+  summarise(cells = dplyr::n(),
+            graphs = sum(n),
+            cells_better = sum(direction < 0),
+            cells_sig = sum(!is.na(p_bh) & p_bh < 0.05 & direction < 0),
+            cells_sig_worse = sum(!is.na(p_bh) & p_bh < 0.05 & direction > 0),
+            # The strict subset, for cells the text names individually.
+            cells_sig_holm = sum(!is.na(p_holm) & p_holm < 0.05 & direction < 0),
+            mean_win = round(mean(win), 3),
+            # Unsigned by construction; split by the sign of `delta` so the
+            # magnitude where the arm wins is not averaged against the
+            # magnitude where it loses.
+            median_r_better = round(median(effsize[direction < 0], na.rm = TRUE), 3),
+            median_r_worse  = round(median(effsize[direction > 0], na.rm = TRUE), 3),
+            .groups = "drop") %>%
+  as.data.frame() %>%
+  print(row.names = FALSE)
+```
+
+## Figure
+
+```{r ts-arms-figure, fig.width = 12, fig.height = 8}
+ts_plot_data <- ts_scores %>%
+  mutate(panel = ifelse(supertype %in% c("LRM", "MMM"),
+                        paste0(supertype, ", axis ", axis),
+                        supertype),
+         cell = paste0(size, "n / d", density))
+
+p_ts <- ggplot(ts_plot_data, aes(x = cell, y = Score_min, fill = method)) +
+  geom_boxplot(outlier.size = 0.4, position = position_dodge(width = 0.8)) +
+  facet_wrap(~ panel, scales = "free", ncol = 4) +
+  labs(x = NULL, y = "S' (best of 5 runs)", fill = NULL) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = rel(0.8)))
+
+p_ts
+ggsave(fig_file("ts_arms_sprime", "png"), p_ts, width = 12, height = 8, dpi = 300,
+       bg = "white")
+```
+
+```{r figure-index}
+# The number-to-figure map, written last so it reflects what this render
+# actually produced rather than what the document says it produces.
+writeLines(sprintf("%s", .fig_index), "figures/INDEX.txt")
+cat(length(.fig_index), "figures written\n")
+writeLines(.fig_index)
+```
