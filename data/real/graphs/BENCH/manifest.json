@@ -1,0 +1,42 @@
+{
+  "JAZZ": {
+    "aut_order": "128",
+    "density": 0.14059375480695277,
+    "domain": "social",
+    "log10_aut_order": 2.1072099696478683,
+    "m": 2742,
+    "n": 198,
+    "source_sha256": "e86ff5761d6119d52bde55e4ba5134f15875c04d5a54b0cba4027ffbda0bbab1",
+    "source_url": "https://networks.skewed.de/net/jazz_collab/files/jazz_collab.csv.zip"
+  },
+  "NETSCIENCE": {
+    "aut_order": "596703285737200437793416556573284378869760",
+    "density": 0.012759838617358406,
+    "domain": "collaboration",
+    "log10_aut_order": 41.77575842928638,
+    "m": 914,
+    "n": 379,
+    "source_sha256": "8115934d8e189b2cd7538a58ec5902b0225bbc81a66bca6bf3116cd989d45854",
+    "source_url": "https://networks.skewed.de/net/netscience/files/netscience.csv.zip"
+  },
+  "PDZ": {
+    "aut_order": "70693307457533858060886343680000000",
+    "density": 0.016226708074534163,
+    "domain": "biological (protein interaction)",
+    "log10_aut_order": 34.849378301041035,
+    "m": 209,
+    "n": 161,
+    "source_sha256": "0d1fa775e9abea502ba18990024195976ad1719f0db331695a3fb5da1935c302",
+    "source_url": "https://networks.skewed.de/net/interactome_pdz/files/interactome_pdz.csv.zip"
+  },
+  "POWER": {
+    "aut_order": "518507275399716518882720677991145338598547170895742161635683866804245426021596327805441273301264028021892430704157824847817202809584995298757836800000000",
+    "density": 0.0005403026973346214,
+    "domain": "infrastructure",
+    "log10_aut_order": 152.7147548545414,
+    "m": 6594,
+    "n": 4941,
+    "source_sha256": "66c051841053af1ebe488973fb579ff4f723566dc2ee28d2bb3dd42e938fa825",
+    "source_url": "https://networks.skewed.de/net/power/files/power.csv.zip"
+  }
+}

@@ -25,11 +25,23 @@ from src.utils.experiment_utils import (  # noqa: E402
 
 
 from src.annealing.sa_eigenvector_two_step import annealing  # noqa: E402
+from src.annealing.hybrid import DEFAULT_ARMS as SA_DEFAULT_ARMS  # noqa: E402
+from src.annealing.hybrid import hybrid_annealing  # noqa: E402
 from src.utils.cluster import available_cores
 from src.utils.objective import mixture_weights, max_fixed_points  # noqa: E402
 
+# Which arm this run evaluates, mirroring the switch run_qsa.py and run_basin.py
+# already carry. `run_annealing_hybrid.py` sets it and re-enters here, so the
+# guided and guided-bandit arms share the restart loop, the S recomputation and
+# the skip logic and differ only in the search call and the pickle.
+VARIANT = os.environ.get("SYM_SA_VARIANT", "sgsa").lower()
+if VARIANT not in ("sgsa", "hybrid"):
+    raise SystemExit(f"SYM_SA_VARIANT must be 'sgsa' or 'hybrid', got {VARIANT!r}")
+ALGORITHM = "annealing_centrality" if VARIANT == "sgsa" else "annealing_hybrid"
+
 # Load optimized hyperparameters
-HYPERPARAMS_PATH = hyperparams_path("sa_centrality")
+HYPERPARAMS_PATH = hyperparams_path(
+    "sa_centrality" if VARIANT == "sgsa" else "sa_hybrid")
 with open(HYPERPARAMS_PATH, 'rb') as f:
     BEST_PARAMS = pickle.load(f)
     
@@ -67,29 +79,79 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42,
         all_values = []
         all_fixed_points = []
         all_run_times = []
-        
+        # What one recorded restart is allowed to spend, in annealing steps. For
+        # the plain arm that is `steps` straight from the tuned pickle; the
+        # hybrid arm has no `steps` key at all (it budgets in steps *spent*, see
+        # below) and stores None there, so this is filled in inside the loop.
+        iters_per_restart = steps
+
         for i in range(num_restarts):
             run_seed = seed + i  # Use different seed for each run
             np.random.seed(run_seed)
             
             run_start_time = time.time()
-            permutation, optimizer_value = annealing(
-                A, 
-                steps=steps,
-                patience=patience,
-                temp=BEST_PARAMS['temp'],
-                # Inner restarts, distinct from --restarts (the 5 recorded runs)
-                # and matching plain SA. Read from the pickle so the runner
-                # cannot spend a budget the search did not select under.
-                runs=BEST_PARAMS.get('runs', 4),
-                division_constant=BEST_PARAMS['division_constant'],
-                probability_constant=BEST_PARAMS["probability_constant"],
-                # The searched guidance blend: "all", "mixture", or one measure.
-                centrality_type=BEST_PARAMS.get('centrality_type', 'all'),
-                weights=mixture_weights(BEST_PARAMS),
-                # See run_annealing.py: the 0.25n admissibility cap.
-                fp=max_fixed_points(A.shape[0]),
-            )
+            inner_runs = BEST_PARAMS.get('runs', 4)
+            if VARIANT == "hybrid":
+                # Annealing stops on stagnation, so `runs * steps` bounds
+                # nothing: the arm's real ceiling is steps *spent*, set to what
+                # the plain annealer spends on a graph this size (see
+                # SPEND_PER_NODE in scripts/hyperopt_sa_centrality.py) and
+                # enforced inside `hybrid_annealing`. Both numbers come from the
+                # tuned pickle so the runner cannot spend a budget the search did
+                # not select under.
+                spend = (BEST_PARAMS.get('plain_runs', 4)
+                         * BEST_PARAMS.get('spend_per_node', 2000)
+                         * A.shape[0])
+                per_run = spend // inner_runs
+                # The budget the restart actually ran under, so the timing table
+                # can divide by it. `steps` is None for this arm.
+                iters_per_restart = spend
+                stats = {}
+                permutation, _ = hybrid_annealing(
+                    A,
+                    steps=per_run,
+                    patience=patience,
+                    temp=BEST_PARAMS['temp'],
+                    runs=inner_runs,
+                    division_constant=BEST_PARAMS['division_constant'],
+                    # `probability_constant` is per arm, not global -- it is the
+                    # guidance strength the bandit selects over.
+                    centrality_type=BEST_PARAMS.get('centrality_type',
+                                                    'eigenvector'),
+                    weights=mixture_weights(BEST_PARAMS),
+                    arms=BEST_PARAMS.get('arms', SA_DEFAULT_ARMS),
+                    policy=BEST_PARAMS.get('policy', 'racing'),
+                    r0_frac=BEST_PARAMS.get('r0_frac', 0.5),
+                    ucb_c=BEST_PARAMS.get('ucb_c', 1.0),
+                    budget=inner_runs * per_run,
+                    step_budget=spend,
+                    seed=run_seed,
+                    stats=stats,
+                    fp=max_fixed_points(A.shape[0]),
+                )
+                # Which arm won is the evidence for the instance-dependence
+                # claim, so it is printed per run and not only aggregated.
+                print(f"    Run {i+1}: arm={stats.get('selected_arm')} "
+                      f"pulls={stats.get('arm_pulls')}")
+            else:
+                permutation, optimizer_value = annealing(
+                    A,
+                    steps=steps,
+                    patience=patience,
+                    temp=BEST_PARAMS['temp'],
+                    # Inner restarts, distinct from --restarts (the 5 recorded
+                    # runs) and matching plain SA. Read from the pickle so the
+                    # runner cannot spend a budget the search did not select
+                    # under.
+                    runs=inner_runs,
+                    division_constant=BEST_PARAMS['division_constant'],
+                    probability_constant=BEST_PARAMS["probability_constant"],
+                    # The searched blend: "all", "mixture", or one measure.
+                    centrality_type=BEST_PARAMS.get('centrality_type', 'all'),
+                    weights=mixture_weights(BEST_PARAMS),
+                    # See run_annealing.py: the 0.25n admissibility cap.
+                    fp=max_fixed_points(A.shape[0]),
+                )
             run_time = time.time() - run_start_time
             
             # Recompute the symmetry value using Frobenius norm
@@ -137,7 +199,7 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42,
         print(f"    Total time: {total_time:.2f}s")
         
         # Get output paths and save all permutations from multiple runs to a single file
-        _, _, _, pickle_base_name = get_permutation_output_paths(graph_file, graph_idx, graph_type, "annealing_centrality")
+        _, _, _, pickle_base_name = get_permutation_output_paths(graph_file, graph_idx, graph_type, ALGORITHM)
         
         # Save all permutations to the same CSV file with run information
         csv_file = save_permutation_result(
@@ -145,7 +207,7 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42,
             graph_file, 
             graph_idx, 
             graph_type, 
-            "annealing_centrality",
+            ALGORITHM,
             all_permutations=all_permutations,
             all_values=all_values,
             all_fixed_points=all_fixed_points
@@ -173,7 +235,7 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42,
             'value': best_value,              # Best value
             'graph_type': graph_type,
             'base_name': pickle_base_name,
-            'n_iter': steps,
+            'n_iter': iters_per_restart,
             'fixed_points': best_fixed_points,
             'all_permutations': all_perms,    # Store all permutations and their metrics
             'median_value': median_value,
@@ -268,7 +330,7 @@ def main():
                 for graph_idx in range(num_graphs):
                     if args.index is not None and graph_idx != args.index:
                         continue
-                    if is_already_processed(file, graph_idx, graph_type, algorithm="annealing_centrality"):
+                    if is_already_processed(file, graph_idx, graph_type, algorithm=ALGORITHM):
                         print(f"  Skipping already processed graph {graph_idx} in {file}")
                         continue
                     all_tasks.append((file, graph_idx))
@@ -322,7 +384,7 @@ def main():
     for file, file_result_list in file_results.items():
         if file_result_list:
             try:
-                collect_results_for_file(file_result_list, algorithm="annealing_centrality")
+                collect_results_for_file(file_result_list, algorithm=ALGORITHM)
                 successful_files += 1
                 total_graphs += len(file_result_list)
                 total_fixed_points += sum(r['fixed_points'] for r in file_result_list)

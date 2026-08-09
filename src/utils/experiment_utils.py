@@ -94,6 +94,11 @@ def is_already_processed(graph_file, graph_idx, graph_type, algorithm="random"):
         # Remove .p extension from rew_part if present
         rew_part = rew_part.rstrip('.p')
         base_name = f"{algorithm}_permutations_LRM_ER_{nodes_part}_{density_part}_{rew_part}_sim{graph_idx}"
+    elif graph_type == 'MMM_swapped':
+        # Must match `get_output_paths` exactly, or every graph looks unprocessed
+        # and the runners redo the whole family on every invocation.
+        pert_part = next(p for p in parts if p.startswith('pert')).rstrip('.p')
+        base_name = f"{algorithm}_permutations_MMM_{nodes_part}_{density_part}_{pert_part}_sim{graph_idx}"
     else:
         # For non-LRM graphs
         density_part = density_part.rstrip('.p')  # Remove .p extension if present
@@ -101,6 +106,25 @@ def is_already_processed(graph_file, graph_idx, graph_type, algorithm="random"):
     
     csv_file = os.path.join(SOLUTIONS_DIR, algorithm, graph_type, 'Permutations', f"{base_name}.csv")
     return os.path.exists(csv_file)
+
+def _time_per_iteration(result):
+    """Seconds per iteration, or "" when the runner did not report a budget.
+
+    This division is the last step of a run that has already cost hours, and it
+    used to be written inline. A runner that reports `n_iter=None` -- which the
+    hybrid arms do whenever their budget is expressed as steps *spent* rather
+    than a step cap -- then raised TypeError here, after every permutation had
+    been computed and written but before the timing CSV and the combined pickle
+    were. That is the worst possible place to fail: `is_already_processed()`
+    keys on the permutation CSV, so the rerun skips every graph, collects an
+    empty list and never rebuilds what was lost. One derived column is not worth
+    that, so a missing budget blanks the column instead of killing the file.
+    """
+    n_iter = result.get('n_iter')
+    if not n_iter:
+        return ""
+    return result['time'] / n_iter
+
 
 def collect_results_for_file(file_results, algorithm="random"):
     """Collect results for all indices of the same file.
@@ -153,7 +177,7 @@ def collect_results_for_file(file_results, algorithm="random"):
                     result['index'],
                     result['total_time'],
                     result['time'],
-                    result['time'] / result['n_iter'],
+                    _time_per_iteration(result),
                     result['value'],
                     result.get('median_value', 0),
                     result.get('max_value', 0),
@@ -168,7 +192,7 @@ def collect_results_for_file(file_results, algorithm="random"):
                     result['index'],
                     result['total_time'],
                     result['time'],
-                    result['time'] / result['n_iter'],
+                    _time_per_iteration(result),
                     result['value'],
                     result['n_iter'],
                     result.get('fixed_points', 0)  # Use get() to handle older results without fixed_points
@@ -231,6 +255,14 @@ def get_permutation_output_paths(graph_file, graph_idx, graph_type, algorithm="r
         rew_part = rew_part.rstrip('.p')
         base_name = f"{algorithm}_permutations_LRM_ER_{nodes_part}_{density_part}_{rew_part}_sim{graph_idx}"
         pickle_base_name = f"{algorithm}_LRM_ER_{nodes_part}_{density_part}_{rew_part}"
+    elif graph_type == 'MMM_swapped':
+        # The MMM's difficulty axis is a swap count, so it has to reach the
+        # solution filename the way the LRM's `rew` does -- without it, every
+        # perturbation level of one (n, density) cell would write to the same
+        # file and silently overwrite the others.
+        pert_part = next(p for p in parts if p.startswith('pert')).rstrip('.p')
+        base_name = f"{algorithm}_permutations_MMM_{nodes_part}_{density_part}_{pert_part}_sim{graph_idx}"
+        pickle_base_name = f"{algorithm}_MMM_{nodes_part}_{density_part}_{pert_part}"
     else:
         # For non-LRM graphs
         density_part = density_part.rstrip('.p')  # Remove .p extension if present

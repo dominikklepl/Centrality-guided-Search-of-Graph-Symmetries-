@@ -520,10 +520,18 @@ if __name__ == "__main__":
 
     study = hc.build_study(cfg)
     enqueue_baseline(study)
+
+    # cfg.trials is a total, not an increment: this search may be a
+    # continuation resubmission into an existing journal. See
+    # hyperopt_common.remaining_trials. The GA arms read it the same way the
+    # other five searches do -- without this, every resubmission adds a full
+    # budget and the adopted configuration comes from a search nobody
+    # specified.
+    todo = hc.remaining_trials(cfg, study)
+    print(f"  trials    : {todo} remaining of {cfg.trials} target")
+
     try:
-        study.optimize(
-            objective, n_trials=cfg.trials, n_jobs=1, show_progress_bar=False
-        )
+        study.optimize(objective, n_trials=todo, n_jobs=1, show_progress_bar=False)
     finally:
         if DIST is not None:
             # Generous: a sentinel nobody takes is discarded with the queue, but
