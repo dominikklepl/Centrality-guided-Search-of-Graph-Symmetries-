@@ -55,13 +55,28 @@ the tree but are not tuned, run or collected.
 
 ## Setup
 
+**uv is the environment** since 2026-08-08. `pyproject.toml` declares the bounds and
+`uv.lock` pins the exact resolution — that lock file is the reproducibility artifact and
+is what the response letter can point at.
+
 ```bash
-pip install -r requirements.txt
+uv sync --extra dev        # creates/updates .venv from uv.lock
+uv run python run_tabu.py --all
 ```
 
-Key dependencies: NumPy, NetworkX, SciPy, Optuna, PyTorch, PyTorch Geometric, Click,
-Pandas. (MLflow was removed in the V2 revision; Optuna writes to journal files under
-`runs/optuna/`.)
+On the cluster use `uv sync --frozen` so a stale lock fails loudly instead of
+re-resolving. The PBS scripts still `source .venv/bin/activate`, which works unchanged —
+uv puts the venv in the project directory.
+
+`requirements.txt` is now a **generated export**, not the source of truth. Regenerate it
+with `uv export --no-hashes --no-dev -o requirements.txt` after any dependency change;
+never hand-edit it.
+
+Key dependencies: NumPy, NetworkX, SciPy, scikit-learn, Optuna, PyTorch (BASIN only),
+python-igraph (BLISS), nilearn (AAL centroids and Yeo network labels), pyarrow (HCP
+parquet), Click, Pandas. **PyTorch Geometric was dropped** in the migration — nothing
+imported it. (MLflow was removed earlier in the V2 revision; Optuna writes to journal
+files under `runs/optuna/`.)
 
 ## Running Algorithms
 
@@ -144,7 +159,7 @@ set.
 # The two adopted splits, verbatim. The training flags are not defaults --
 # the training grid is a deliberate subset (see the recomposition below).
 python scripts/generate_graphs.py --split training --samples 3 --overwrite \
-    --rewirings 1 3 --mmm-sizes 100 --perturbations 4 16
+    --rewirings 10 30 --mmm-sizes 100 --perturbations 4 16
 python scripts/generate_graphs.py --split test     --samples 100 --overwrite
 python scripts/generate_graphs.py --split test     --verify       # hashes vs manifest
 ```
@@ -172,8 +187,8 @@ table stratifies by family first). Verified on the adopted split: `pert0` gives
 `S'(half-swap) = 0.00000` on all 400 test graphs at both sizes, the axis is
 monotone (n=100: 0 / 0.0061 / 0.0122 / 0.0226), and every cell is connected.
 
-**The training set was recomposed** at the same time. LRM keeps only `rew1` and
-`rew3` -- `rew0` is solved exactly by TS, QSA and BASIN so it contributes no
+**The training set was recomposed** at the same time. LRM keeps only `rew10` and
+`rew30` (`rew1`/`rew3` under the v5 labelling) -- `rew0` is solved exactly by TS, QSA and BASIN so it contributes no
 gradient to anything but SA, and `rew2` is redundant beside `rew1`/`rew3` -- and
 MMM enters at n=100, `pert` 4 and 16. `pert0` is test-only for the same reason
 `rew0` is. Net size is 72 graphs in 24 cells, roughly unchanged, so the
@@ -187,16 +202,46 @@ gains MMM; its BA, ER and LRM cells are byte-identical.
 `scripts/generate_training_data.py` is the V1 generator and now **refuses to
 run** — it has no connectivity filter, no derived seeds and no manifest.
 
-**`rew` is an edge count** (generator v5, 2026-08-05). V1 read it as a
-percentage of the nodes, `k = int(rew/100 * n)`, which floors to **0** for
-`rew1` at n=50 and gives `rew2` and `rew3` the same `k=1` — so half the V2
-rewiring grid was degenerate and the axis was not monotone at n=50. V1 never
-saw this because it only generated `rew0` and `rew3`. Under v5 the half-swap's
-cost is exactly `D = 8k`, i.e. `0/8/16/24`, verified as the median at both
-sizes. Only the **six LRM n=50 rew1/2/3 files per split** change; n=100 LRM, BA
-and ER are byte-identical (`int(3/100 * 100) == 3`). Against V1 this moves only
-n=50 `rew3` (k 1→3), which the response letter must disclose. Everything tuned
-or evaluated before this date used the old graphs.
+**`rew` is a percentage of the LRM's edges** (generator v7, 2026-08-09), grid
+`0 / 10 / 20 / 30`, `k = max(1, round(rew/100 * m))` with `m` from the unrewired
+LRM at the same seed. A percentage is scale-free where a count is not: n=50 and
+n=100 now give the same S' at the same label (0.0261 vs 0.0269 at rew10,
+d=0.15), which a fixed `k` cannot do.
+
+v5 read the label as a **count** of edges, and that made the family useless
+rather than merely easy: at k=1..3 the planted half-swap costs exactly `D = 8k`,
+i.e. S' = 0.0008/0.0016/0.0024 at n=100, and **six of the nine reported methods
+returned that value on every LRM graph**. An axis every method solves optimally
+ranks nothing — which is what made BASIN look destroyed in the V2 tables: it was
+not outperformed on LRM, LRM had stopped being a test.
+
+The grid comes from measurement, not taste. V1's stored test graphs, scored with
+plain TS at the adopted V2 parameters (2026-08-09), put V1's `rew1/2/3` at
+roughly **10/20/30 percent of the edges** — 23x to 75x harder in S' than v5's
+`rew1/2/3` — so v7 makes the LRM cells comparable to the published V1 numbers
+again. The *operator* was never the difference: both vintages call
+`sample_rewired_lateral_random_model` (remove a random edge, add a random
+non-edge), exactly the published Pidnebesna model.
+
+New axis, median S' of the planted half-swap (rew0 is exactly 0 everywhere):
+n=50 d0.15 `0 / 0.0261 / 0.0506 / 0.0661`, n=50 d0.40 `0 / 0.0694 / 0.1208 /
+0.1633`, n=100 d0.15 `0 / 0.0269 / 0.0471 / 0.0693`, n=100 d0.40 `0 / 0.0727 /
+0.1261 / 0.1703`. **Every LRM cell of both splits changes**; BA, ER and MMM are
+byte-identical. Filenames carry the percentage (`..._rew10.p`), so the two
+vintages cannot be confused on disk. This **invalidates every tuning search and
+every synthetic result produced before 2026-08-09** — all of them were deleted
+rather than superseded, and the searches restarted from scratch; the V1
+hyperparameters remain archived under `hyperparameters/superseded/`, the V2
+gen5/gen6 ones under `hyperparameters/superseded_gen6/` and
+`runs/optuna/superseded_gen6/`. The response letter must disclose the
+reinterpretation.
+
+The MMM stays in **both** splits through this change. The v7 LRM does give
+guidance headroom, but modestly and only at rew10 (bias cuts TS's median S' by
+22%); the MMM remains the only family where guidance is decisive, driving S' to
+exactly 0 where plain TS does not (0.0136 -> 0.0000 at pert4). Dropping it from
+training would tune the guided arms on a corpus where guidance barely matters,
+which is the hole it was added to fill.
 
 **Every graph is connected** (generator v4). An approximate automorphism of a
 disconnected graph is not the quantity the paper measures: isolated nodes are
@@ -303,7 +348,10 @@ Rscript -e "rmarkdown::render('analyse.Rmd')"  # statistical analysis + figures
 - **`src/tabu/`** — Robust taboo search (Taillard 1991) over SA's swap neighbourhood. `delta.py` holds the O(1) delta evaluation, `tabu.py` the plain arm, `tabu_centrality.py` the guided arm (SGTS), which restricts the candidate list to the most centrality-similar swaps. Moves are ranked on S', not the raw QAP cost, and `F <= n-2` is enforced throughout — with `B = A` the identity is a global optimum of the raw cost, which is also why off-the-shelf graph matchers are unusable here (R2.5). `hybrid.py` is SGTS-A: it replaces the *allocation schedule* over restarts, not the search, so `guidance` and `bias` stay per-call arguments of `robust_tabu` and the three arms cannot drift apart. Two policies, one hyperparameter each — `racing` (explore `r0_frac` of the restarts, then all to the leader by best observed S') and `ucb1`. `centrality_type="all"` is refused there: a matrix that changes per pull is a second per-pull axis the bandit cannot separate from the arm.
 - **`src/data/modular_mirror.py`** — the MMM generator. `sample_modular_mirror(n, num_modules, mean_density, lateral_density, perturbations, seed)` returns `(A, sigma)`; the split stores only `A`, since `sigma` is regenerable from the seed and a stored planted answer would be a leak.
 - **`src/qsa/opt.py`** — Frank-Wolfe algorithm on doubly stochastic matrix relaxation; rounds to permutation via Hungarian algorithm.
-- **`src/basin/opt.py`** — BASIN. Bilinear low-rank factorisation of the relaxed permutation (embedding dim `m`), optimised by gradient descent with fixed-point, L2-embedding (`lambda_l2`) and orthogonality (`lambda_ortho`) penalties; rounded to a permutation by taking the best of three roundings under S' -- Hungarian, greedy argmax, and Hungarian with the diagonal forbidden (see compute-09).
+- **`src/basin/opt.py`** — BASIN. Bilinear low-rank factorisation of the relaxed permutation (embedding dim `m`), optimised by gradient descent with fixed-point, L2-embedding (`lambda_l2`) and orthogonality (`lambda_ortho`) penalties; rounded to a permutation by taking the best of three roundings under S' -- Hungarian, greedy argmax, and Hungarian with the diagonal forbidden (see compute-09). Its tuning budget is
+  `SYM_BASIN_MAX_ITER`, **4000 since 2026-08-09** (was 10000): BASIN is the long
+  pole of the v7 restart, and 4000 is still twice V1's *deployed* 2000 and —
+  unlike V1 — is the same number in the search and at evaluation.
 - **`src/utils/experiment_utils.py`** — Shared utilities: `get_all_test_files()`, `is_already_processed()`, `save_permutation_result()`, `collect_results_for_file()`.
 
 ### Results Storage (`solutions/`)
