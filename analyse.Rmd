@@ -46,22 +46,54 @@ cd_theme <- theme_tufte(base_size = 16) +
   )
 
 
-# Figures are numbered in the order the document writes them, so `figures/`
-# reads top-to-bottom like the analysis does instead of alphabetically. The
-# counter is the only source of the number -- inserting a figure renumbers
-# everything after it, which is the point: the name always says where it comes
-# from. `figures/INDEX.txt` records the mapping for anything that has to refer
-# to a file by name.
+# Figures are written **unnumbered** into `figures/raw/`. The number a figure
+# carries in the paper is a function of its tier, not of where it happens to sit
+# in this document -- main body 1..8, everything else S1..SN -- and no single Rmd
+# can know that numbering, because the eight main figures come from three
+# documents. So `scripts/figure_placement.py` assigns it after the render and
+# `figures/` top level holds only that numbered set. `figures/raw/INDEX.txt`
+# records document order, which is the tie-break the numbering uses within a tier.
 .fig_counter <- 0L
 .fig_index   <- character(0)
 fig_file <- function(name, ext = "pdf") {
   .fig_counter <<- .fig_counter + 1L
-  path <- sprintf("figures/%02d_%s.%s", .fig_counter, name, ext)
+  path <- sprintf("figures/raw/%s.%s", name, ext)
   .fig_index <<- c(.fig_index, path)
   path
 }
 
+# V2 reports up to 15 methods against V1's 7, and a rotated x axis stops being
+# readable somewhere around ten: 8 facets x 15 labels at 45 degrees is a wall of
+# text. Every method-on-an-axis boxplot therefore reads horizontally instead --
+# method on y, the score on x. The order stays `method_order` (reversed, so it
+# reads top-down) rather than a per-panel median rank, because a method that sits
+# at the same height in every panel can be compared across panels by eye and one
+# that moves cannot.
+flip_methods <- function(p) {
+  p +
+    coord_flip() +
+    scale_x_discrete(limits = rev) +
+    theme(axis.text.x = element_text(angle = 0, hjust = 0.5),
+          axis.text.y = element_text(size = rel(0.85)))
+}
+
+# A patchwork of CD panels cannot be faceted, so each panel carries `labs(title)`
+# as its strip. That is a panel label, not a figure title -- the figure itself
+# never has one (see the no-figure-titles rule); this helper exists so the
+# distinction is greppable rather than a matter of trust.
+# `plotCD` writes each method's name at the end of its bracket, in data space, so the
+# rightmost label runs off the panel once several panels are packed side by side.
+# `clip = "off"` plus a right margin lets it spill into the margin instead of being
+# cut -- the alternative, expanding the x scale, would replace plotCD's own breaks.
+cd_panel_label <- function(p, text) {
+  p +
+    labs(title = text) +
+    coord_cartesian(clip = "off") +
+    theme(plot.margin = margin(5.5, 26, 5.5, 5.5))
+}
+
 dir.create("figures")
+dir.create("figures/raw")
 dir.create("figures/min")
 dir.create("figures/max")
 dir.create("figures/median")
@@ -420,6 +452,16 @@ get_nice_method_name <- function(method) {
 # and cannot be mixed in one figure. V1's file is kept for the archived
 # comparison only.
 results <- read.csv("results/combined_results_v2.csv") %>%
+  # SGTS-A writes one arm-log row per restart beside its result row, and
+  # collect_results.py sweeps the whole solutions tree, so the hybrid arrives at
+  # 6x the rows of every other method. Those rows carry Selected_Arm and no
+  # score, and the arm analysis reads them separately (see the arm chunk near the
+  # end, which re-reads the same file). Left in, they make `method` non-unique per
+  # graph: pivot_wider then returns list-columns instead of numbers, and the CD
+  # helper fails inside mlr with `column not found: acc.test.mean` -- a symptom
+  # three call levels away from the cause. One score row per (method, graph) is
+  # the invariant every figure below assumes, so assert it rather than trusting it.
+  filter(!is.na(Min_Value)) %>%
   select( -Solution_Time, -Time_Per_Iteration, -Iterations, -source_file) %>%
   mutate(optimization_method = get_nice_method_name(optimization_method),
          optimization_method = fct_relevel(optimization_method, "BASIN", "GA", "SGGA", "QSA", "SA", "SGSA", "Random"),
@@ -432,6 +474,15 @@ results <- read.csv("results/combined_results_v2.csv") %>%
          FP_median = Median_Fixed_Points,
          FP_max = Max_Fixed_Points,
          type = graph_type)
+
+dupes <- results %>%
+  count(method, type, size, density, rewired, Graph_Index) %>%
+  filter(n > 1)
+if (nrow(dupes)) {
+  print(as.data.frame(head(dupes, 10)))
+  stop(nrow(dupes), " (method, graph) pairs have more than one score row -- ",
+       "the collected tree holds duplicate results, not just the hybrid's arm log.")
+}
 
 #remove PSO and PSO-CG
 # results <- results %>%
@@ -525,6 +576,14 @@ results %>%
 # finished later stayed invisible until someone remembered to edit the vector.
 # `SG` prefix = guided, `-A` suffix = the bandit arm that picks its guidance per
 # instance; what is left is the base method, which is what the panels group on.
+# Strip label for the difficulty axis, which is stored in one column (`rewired`)
+# for two families that mean different things by it: LRM's value is a percentage
+# of the graph's edges, the MMM's is a count of degree-preserving swaps.
+axis_labeller <- function(family) {
+  prefix <- if (grepl("MMM", family)) "pert: " else "rewired: "
+  function(x) paste0(prefix, x)
+}
+
 arm_of <- function(m) dplyr::case_when(
   grepl("-A$", m) ~ "Adaptive",
   grepl("^SG", m) ~ "Similarity Guided",
@@ -565,29 +624,23 @@ BA_CD <- (BA_CD_plots$BA_n20_d15 + BA_CD_plots$BA_n20_d40) /
 (BA_CD_plots$BA_n50_d15 + BA_CD_plots$BA_n50_d40) /
 (BA_CD_plots$BA_n100_d15 + BA_CD_plots$BA_n100_d40)
 BA_CD
-ggsave(fig_file("centrality_gain_CD_BA"), ER_CD, width = 11, height = 10)
+ggsave(fig_file("centrality_gain_CD_BA"), BA_CD, width = 11, height = 10)
 
 LRM_CD_plots = make_all_cd_lrm_plots(centrality %>% filter(type == "LRM_ER_rewired"))
 
-LRM_CD_rew0 <- 
-  (LRM_CD_plots$LRM_n50_d15_r0 | LRM_CD_plots$LRM_n50_d40_r0) /
-  (LRM_CD_plots$LRM_n100_d15_r0 | LRM_CD_plots$LRM_n100_d40_r0)
-ggsave(fig_file("centrality_gain_CD_LRM_rew0"), LRM_CD_rew0, width = 10, height = 7)
-
-LRM_CD_rew1 <- 
-  (LRM_CD_plots$LRM_n50_d15_r1 | LRM_CD_plots$LRM_n50_d40_r1) /
-  (LRM_CD_plots$LRM_n100_d15_r1 | LRM_CD_plots$LRM_n100_d40_r1)
-ggsave(fig_file("centrality_gain_CD_LRM_rew1"), LRM_CD_rew1, width = 10, height = 7)
-
-LRM_CD_rew2 <- 
-  (LRM_CD_plots$LRM_n50_d15_r2 | LRM_CD_plots$LRM_n50_d40_r2) /
-  (LRM_CD_plots$LRM_n100_d15_r2 | LRM_CD_plots$LRM_n100_d40_r2)
-ggsave(fig_file("centrality_gain_CD_LRM_rew2"), LRM_CD_rew2, width = 10, height = 7)
-
-LRM_CD_rew3 <- 
-  (LRM_CD_plots$LRM_n50_d15_r3 | LRM_CD_plots$LRM_n50_d40_r3) /
-  (LRM_CD_plots$LRM_n100_d15_r3 | LRM_CD_plots$LRM_n100_d40_r3)
-ggsave(fig_file("centrality_gain_CD_LRM_rew3"), LRM_CD_rew3, width = 10, height = 7)
+# Assembled by name-matching over the observed axis levels, not by hard-coded
+# panel names. The hard-coded version read `LRM_n50_d15_r1`, which existed only
+# while `rew` was a *count* labelled 0/1/2/3; generator v7 relabelled it as a
+# percentage (0/10/20/30), so those three figures had been assembling NULL panels
+# since 2026-08-09. Same loop shape as the MMM block below, for the same reason.
+for (rew in sort(unique(centrality$rewired[centrality$type == "LRM_ER_rewired"]))) {
+  panels <- LRM_CD_plots[grepl(glue::glue("_r{rew}$"), names(LRM_CD_plots))]
+  panels <- panels[!vapply(panels, is.null, logical(1))]
+  if (length(panels) == 0) next
+  fig <- patchwork::wrap_plots(panels, ncol = 2)
+  ggsave(fig_file(glue::glue("centrality_gain_CD_LRM_rew{rew}")), fig,
+         width = 10, height = 7)
+}
 
 # MMM, the V2 family. Same 2x2 (size x density) panel per level of the
 # difficulty axis as LRM, one figure per perturbation count. Assembled by
@@ -714,7 +767,8 @@ for (dens in c(15, 40)) {
       filter(supertype == "MMM", density == dens) %>%
       ggboxplot("supermethod", metric, fill = "centrality") +
       facet_wrap(size ~ rewired, scales = "free_y", nrow = 2,
-                 labeller = "label_both") +
+                 labeller = labeller(size = label_both,
+                                     rewired = axis_labeller("MMM"))) +
       theme_get() +
       labs(fill = NULL, x = NULL, y = lab) +
       scale_fill_tableau()
@@ -722,6 +776,87 @@ for (dens in c(15, 40)) {
     ggsave(fig_file(glue::glue("centrality_gain_boxplot_MMM_{dens}_{tag}")),
            mmm_plot, width = 11, height = 6.5)
   }
+}
+```
+
+## The ablation as a paired difference
+
+The dodged boxplots above cannot show the ablation when a guided arm is
+*degenerate*: an arm that returns exactly 0 on most graphs collapses to a hairline
+on the axis, which reads as a missing box rather than as a perfect score. That is
+how `15_centrality_gain_boxplot_LRM_15_S_FP` (rendered 2026-08-09, on the
+superseded v5 LRM) came to look as though guidance did nothing for SA while
+`39_..._no_random`, plotted from the same rows with one x position per method,
+showed the opposite.
+
+The difference is also the quantity the paired Wilcoxon tests actually use, so
+plotting it puts the figure and the test on the same axis. Per graph,
+
+    delta = S'(guided arm) - S'(unguided arm)
+
+so **negative is guidance winning**, the zero line is "no effect", and the share of
+graphs at exactly zero -- ties, which on a planted family means both arms found the
+planted orbit -- is annotated rather than hidden. Pairing is on `ID`, the
+(type, size, density, axis, Graph_Index) key, so every point is one graph solved by
+both arms.
+
+```{r}
+# Wide by arm, per base method and graph. Only the two comparisons that exist:
+# guided-vs-unguided, and adaptive-vs-unguided where a bandit arm was collected.
+paired_gain <- centrality %>%
+  select(supermethod, centrality, supertype, type, size, density, rewired,
+         Graph_Index, ID, Score_min) %>%
+  tidyr::pivot_wider(names_from = centrality, values_from = Score_min) %>%
+  tidyr::pivot_longer(any_of(c("Similarity Guided", "Adaptive")),
+                      names_to = "arm", values_to = "guided") %>%
+  filter(!is.na(guided), !is.na(Unguided)) %>%
+  mutate(delta = guided - Unguided,
+         arm = factor(arm, levels = c("Similarity Guided", "Adaptive")))
+
+# Tie share per panel, printed into the caption-free strip via a label layer:
+# a tie is both arms landing on the same S', which is the informative case on a
+# planted family and is invisible in a boxplot of the difference.
+tie_share <- function(d, ...) {
+  d %>% group_by(...) %>%
+    summarise(ties = mean(abs(delta) <= 1e-12),
+              wins = mean(delta < -1e-12), .groups = "drop")
+}
+
+cat("\nPaired guidance gain, share of graphs (win = guided strictly lower S'):\n")
+print(as.data.frame(tie_share(paired_gain, supertype, supermethod, arm)))
+
+gain_plot <- function(d, facets, xlab = NULL) {
+  ggplot(d, aes(x = supermethod, y = delta, fill = arm)) +
+    geom_hline(yintercept = 0, linewidth = 0.4, colour = "grey40") +
+    geom_boxplot(outlier.size = 0.5, position = position_dodge(width = 0.8)) +
+    facets +
+    theme_get() +
+    labs(fill = NULL, x = xlab,
+         y = expression(S*minute*"(guided)" - S*minute*"(unguided)")) +
+    scale_fill_tableau()
+}
+
+for (fam in c("ER and BA", "LRM", "MMM")) {
+  d <- paired_gain %>% filter(supertype == fam)
+  if (nrow(d) == 0) next
+  # BA and ER have no difficulty axis, so they facet on (density x size) like the
+  # boxplots do; LRM and MMM facet on (size x axis), their own grid.
+  facets <- if (fam == "ER and BA") {
+    facet_wrap(type + density ~ size, scales = "free_y", nrow = 2,
+               labeller = "label_both")
+  } else {
+    # LRM and MMM share the `rewired` column (see collect_results.py) but not the
+    # axis it holds: rewired is a percentage of the LRM's edges, pert is a count
+    # of degree-preserving swaps. Labelling both "rewired" invites the reader to
+    # read one axis across two families that have never been pooled.
+    facet_wrap(size ~ rewired, scales = "free_y", nrow = 2,
+               labeller = labeller(size = label_both, rewired = axis_labeller(fam)))
+  }
+  fig <- gain_plot(d, facets)
+  print(fig)
+  slug <- switch(fam, "ER and BA" = "ER_BA", fam)
+  ggsave(fig_file(glue::glue("centrality_gain_paired_{slug}_S_FP")), fig,
+         width = 11, height = 6.5)
 }
 ```
 
@@ -783,267 +918,164 @@ ggsave(fig_file("CD_BA"), BA_CD, width = 11, height = 10)
 
 LRM_CD_plots = make_all_cd_lrm_plots(results %>% filter(type == "LRM_ER_rewired"))
 
-LRM_CD_rew0 <- 
-  (LRM_CD_plots$LRM_n50_d15_r0 | LRM_CD_plots$LRM_n50_d40_r0) /
-  (LRM_CD_plots$LRM_n100_d15_r0 | LRM_CD_plots$LRM_n100_d40_r0)
-LRM_CD_rew0
-ggsave(fig_file("CD_LRM_rew0"), LRM_CD_rew0, width = 10, height = 7)
+# MMM, the fourth family. It was in the *ablation* CD section but not here, so
+# the family that carries the guidance result was absent from the method
+# comparison -- a gap, not a curation choice.
+MMM_CD_plots = make_all_cd_lrm_plots(
+  results %>% filter(type == "MMM_swapped"),
+  family_ = "MMM_swapped", label_ = "MMM", axis_ = "p")
 
-LRM_CD_rew1 <- 
-  (LRM_CD_plots$LRM_n50_d15_r1 | LRM_CD_plots$LRM_n50_d40_r1) /
-  (LRM_CD_plots$LRM_n100_d15_r1 | LRM_CD_plots$LRM_n100_d40_r1)
-LRM_CD_rew1
-ggsave(fig_file("CD_LRM_rew1"), LRM_CD_rew1, width = 10, height = 7)
+# The full ladder, one figure per family per axis level, driven by the observed
+# levels. See the ablation block above for why the hard-coded `_r1/_r2/_r3` names
+# stopped resolving at generator v7.
+for (rew in sort(unique(results$rewired[results$type == "LRM_ER_rewired"]))) {
+  panels <- LRM_CD_plots[grepl(glue::glue("_r{rew}$"), names(LRM_CD_plots))]
+  panels <- panels[!vapply(panels, is.null, logical(1))]
+  if (length(panels) == 0) next
+  fig <- patchwork::wrap_plots(panels, ncol = 2)
+  print(fig)
+  ggsave(fig_file(glue::glue("CD_LRM_rew{rew}")), fig, width = 10, height = 7)
+}
 
-LRM_CD_rew2 <- 
-  (LRM_CD_plots$LRM_n50_d15_r2 | LRM_CD_plots$LRM_n50_d40_r2) /
-  (LRM_CD_plots$LRM_n100_d15_r2 | LRM_CD_plots$LRM_n100_d40_r2)
-LRM_CD_rew2
-ggsave(fig_file("CD_LRM_rew2"), LRM_CD_rew2, width = 10, height = 7)
+for (pert in sort(unique(results$rewired[results$type == "MMM_swapped"]))) {
+  panels <- MMM_CD_plots[grepl(glue::glue("_p{pert}$"), names(MMM_CD_plots))]
+  panels <- panels[!vapply(panels, is.null, logical(1))]
+  if (length(panels) == 0) next
+  fig <- patchwork::wrap_plots(panels, ncol = 2)
+  print(fig)
+  ggsave(fig_file(glue::glue("CD_MMM_pert{pert}")), fig, width = 10, height = 7)
+}
+```
 
-LRM_CD_rew3 <- 
-  (LRM_CD_plots$LRM_n50_d15_r3 | LRM_CD_plots$LRM_n50_d40_r3) /
-  (LRM_CD_plots$LRM_n100_d15_r3 | LRM_CD_plots$LRM_n100_d40_r3)
-LRM_CD_rew3
-ggsave(fig_file("CD_LRM_rew3"), LRM_CD_rew3, width = 10, height = 7)
+## The ranking in one figure
+
+The ladder above is ten figures of six panels each -- the record, not the reading.
+The main-body version is **one panel per family**, in the cell fixed a priori as
+the hardest each family has: the largest size, the sparsest density, and the top
+rung of the family's own difficulty axis. That rule is stated here, before the
+panels are drawn, so the choice cannot be a post-hoc pick of the cell that ranks
+best; every other cell is in the ladder.
+
+```{r cd-headline}
+# Hardest cell per family: n = max, density = min, axis level = max. Derived from
+# the data rather than written down, so it follows the grid instead of drifting
+# from it.
+hardest <- function(df, family) {
+  d <- df %>% dplyr::filter(type == family)
+  list(size = max(d$size), density = min(d$density), axis = max(d$rewired))
+}
+
+cd_headline_panels <- list()
+for (fam in c("ER", "BA", "LRM_ER_rewired", "MMM_swapped")) {
+  if (!fam %in% unique(results$type)) next
+  h <- hardest(results, fam)
+  key <- switch(fam,
+    "ER"  = glue::glue("ER_n{h$size}_d{h$density}"),
+    "BA"  = glue::glue("BA_n{h$size}_d{h$density}"),
+    "LRM_ER_rewired" = glue::glue("LRM_n{h$size}_d{h$density}_r{h$axis}"),
+    "MMM_swapped"    = glue::glue("MMM_n{h$size}_d{h$density}_p{h$axis}"))
+  panel <- switch(fam, "ER" = ER_CD_plots[[key]], "BA" = BA_CD_plots[[key]],
+                  "LRM_ER_rewired" = LRM_CD_plots[[key]],
+                  "MMM_swapped"    = MMM_CD_plots[[key]])
+  if (is.null(panel)) {
+    warning("No CD panel for the hardest cell of ", fam, " (", key, ")")
+    next
+  }
+  lab <- switch(fam, "ER" = "ER", "BA" = "BA",
+                "LRM_ER_rewired" = glue::glue("LRM, rew {h$axis}%"),
+                "MMM_swapped"    = glue::glue("MMM, pert {h$axis}"))
+  cd_headline_panels[[fam]] <- cd_panel_label(
+    panel, glue::glue("{lab} (n={h$size}, density={h$density})"))
+}
+
+cd_headline <- patchwork::wrap_plots(cd_headline_panels, ncol = 2)
+cd_headline
+ggsave(fig_file("CD_headline_hardest_cell"), cd_headline, width = 11, height = 7)
 ```
 
 
 # Plot boxplots
 
-### Erdos-Renyi Graphs
-```{r}
-fig_ER = results %>%
-    filter(type == "ER") %>%
-    ggboxplot(x = "method", y = "Score_min", fill = "method")+
-    facet_wrap(density~size, axes="all", scales="free", labeller = label_both)+
-    scale_fill_tableau()+
-    theme_get()+
-    labs(x = NULL, y = "S'(A,P)", fill=NULL)+
-    theme(legend.position = "none",
-          axis.text.x = element_text(angle = 45, hjust = 1))
-fig_ER
-ggsave(fig_file("ER_boxplot_S_FP"), fig_ER, width = 10, height = 7)
+Four families x two densities x two metrics x with/without the random baseline is
+sixteen figures written out by hand in V1, and the fourth family was missing from
+all of them. It is one loop here instead, so a family or a density cannot be
+present in one variant and absent from another, and the MMM joins on the same
+terms as the other three.
 
-fig_ER_norm = results %>%
-    filter(type == "ER") %>%
-    filter(method != "Random") %>%
-    ggboxplot(x = "method", y = "Score_min", fill = "method")+
-    facet_wrap(density~size, axes="all", scales="free", labeller = label_both)+
-    scale_fill_tableau()+
-    theme_get()+
-    labs(x = NULL, y = "S'(A,P)", fill=NULL)+
-    theme(legend.position = "none",
-          axis.text.x = element_text(angle = 45, hjust = 1))
-fig_ER_norm
-ggsave(fig_file("ER_boxplot_S_FP_no_random"), fig_ER_norm, width = 10, height = 7)
+Which variant carries the argument and which is the record is a **placement**
+decision, not a rendering one -- every combination is still written. The reported
+metric is S'; the raw-S counterpart of each figure is its companion. Random is
+kept in one variant per cell rather than shown everywhere, because a baseline
+~6x worse than every method flattens the boxes that are being compared, and
+dropped in the other so the comparison is legible. See `docs/figure_placement.md`
+for the tier of each file.
 
-fig_ER = results %>%
-    filter(type == "ER") %>%
-    ggboxplot(x = "method", y = "S_min", fill = "method")+
-    facet_wrap(density~size, axes="all", scales="free", labeller = label_both)+
-    scale_fill_tableau()+
-    theme_get()+
-    labs(x = NULL, y = "S(A,P)", fill=NULL)+
-    theme(legend.position = "none",
-          axis.text.x = element_text(angle = 45, hjust = 1))
-fig_ER
-ggsave(fig_file("ER_boxplot_S"), fig_ER, width = 10, height = 7)
+```{r comparison-boxplots}
+# Facets differ by family: ER and BA have no difficulty axis, so their panels are
+# (density x size); LRM and MMM stratify by their own axis at a fixed density, so
+# theirs are (size x axis) and the figure name carries the density.
+box_families <- list(
+  list(type = "ER",             slug = "ER", densities = NA),
+  list(type = "BA",             slug = "BA", densities = NA),
+  list(type = "LRM_ER_rewired", slug = "LRM", densities = c(15, 40)),
+  list(type = "MMM_swapped",    slug = "MMM", densities = c(15, 40))
+)
 
-fig_ER_norm = results %>%
-    filter(type == "ER") %>%
-    filter(method != "Random") %>%
-    ggboxplot(x = "method", y = "S_min", fill = "method")+
-    facet_wrap(density~size, axes="all", scales="free", labeller = label_both)+
-    scale_fill_tableau()+
-    theme_get()+
-    labs(x = NULL, y = "S(A,P)", fill=NULL)+
-    theme(legend.position = "none",
-          axis.text.x = element_text(angle = 45, hjust = 1))
-fig_ER_norm
-ggsave(fig_file("ER_boxplot_S_no_random"), fig_ER_norm, width = 10, height = 7)
-```
+for (fam in box_families) {
+  if (!fam$type %in% unique(results$type)) {
+    warning("Family absent from the collected table, skipped: ", fam$type)
+    next
+  }
+  for (dens in fam$densities) {
+    for (metric in c("Score_min", "S_min")) {
+      for (drop_random in c(FALSE, TRUE)) {
 
-### Barabasi-Albert Graphs
-```{r}
-fig_BA = results %>%
-    filter(type == "BA") %>%
-    ggboxplot(x = "method", y = "Score_min", fill = "method")+
-    facet_wrap(density~size, axes="all", scales="free", labeller = label_both)+
-    scale_fill_tableau()+
-    theme_get()+
-    labs(x = NULL, y = "S'(A,P)", fill=NULL)+
-    theme(legend.position = "none",
-          axis.text.x = element_text(angle = 45, hjust = 1))
-fig_BA
-ggsave(fig_file("BA_boxplot_S_FP"), fig_BA, width = 10, height = 7)
+        lab <- if (metric == "Score_min") "S'(A,P)" else "S(A,P)"
+        tag <- if (metric == "Score_min") "S_FP" else "S"
+        suffix <- if (drop_random) "_no_random" else ""
 
-fig_BA_norm = results %>%
-    filter(type == "BA") %>%
-    filter(method != "Random") %>%
-    ggboxplot(x = "method", y = "Score_min", fill = "method")+
-    facet_wrap(density~size, axes="all", scales="free", labeller = label_both)+
-    scale_fill_tableau()+
-    theme_get()+
-    labs(x = NULL, y = "S'(A,P)", fill=NULL)+
-    theme(legend.position = "none",
-          axis.text.x = element_text(angle = 45, hjust = 1))
-fig_BA_norm
-ggsave(fig_file("BA_boxplot_S_FP_no_random"), fig_BA_norm, width = 10, height = 7)
+        d <- results %>% dplyr::filter(type == fam$type)
+        if (!is.na(dens)) d <- d %>% dplyr::filter(density == dens)
+        if (drop_random)  d <- d %>% dplyr::filter(method != "Random")
+        d <- d %>% dplyr::mutate(method = droplevels(method))
+        if (nrow(d) == 0) next
 
-fig_BA = results %>%
-    filter(type == "BA") %>%
-    ggboxplot(x = "method", y = "S_min", fill = "method")+
-    facet_wrap(density~size, axes="all", scales="free", labeller = label_both)+
-    scale_fill_tableau()+
-    theme_get()+
-    labs(x = NULL, y = "S(A,P)", fill=NULL)+
-    theme(legend.position = "none",
-          axis.text.x = element_text(angle = 45, hjust = 1))
-fig_BA
-ggsave(fig_file("BA_boxplot_S"), fig_BA, width = 10, height = 7)
+        p <- ggboxplot(d, x = "method", y = metric, fill = "method") +
+          scale_fill_tableau() +
+          scale_color_tableau() +
+          theme_get() +
+          labs(x = NULL, y = lab, fill = NULL, colour = NULL) +
+          theme(legend.position = "none")
 
-fig_BA_norm = results %>%
-    filter(type == "BA") %>%
-    filter(method != "Random") %>%
-    ggboxplot(x = "method", y = "S_min", fill = "method")+
-    facet_wrap(density~size, axes="all", scales="free", labeller = label_both)+
-    scale_fill_tableau()+
-    theme_get()+
-    labs(x = NULL, y = "S(A,P)", fill=NULL)+
-    theme(legend.position = "none",
-          axis.text.x = element_text(angle = 45, hjust = 1))
-fig_BA_norm
-ggsave(fig_file("BA_boxplot_S_no_random"), fig_BA_norm, width = 10, height = 7)
-```
+        p <- if (is.na(dens)) {
+          p + facet_wrap(density ~ size, axes = "all", scales = "free",
+                         labeller = label_both)
+        } else {
+          p + facet_wrap(size ~ rewired, axes = "all", scales = "free",
+                         nrow = 2,
+                         labeller = labeller(size = label_both,
+                                             rewired = axis_labeller(fam$slug)))
+        }
 
+        p <- flip_methods(p)
 
+        # V1's names, preserved exactly, so a citation to
+        # `LRM_density15_boxplot_S_FP` still resolves after the refactor.
+        name <- if (is.na(dens)) {
+          glue::glue("{fam$slug}_boxplot_{tag}{suffix}")
+        } else {
+          glue::glue("{fam$slug}_density{dens}_boxplot_{tag}{suffix}")
+        }
 
-### LRM and LRM-rewired
-
-#### 15% density
-```{r}
-fig_LRM_dens15 = results %>%
-    filter(type == "LRM_ER_rewired") %>%
-    filter(density == 15) %>%
-    ggboxplot(x = "method", y = "Score_min", fill = "method")+
-    facet_wrap(size ~ rewired, axes="all", scales="free", labeller = label_both, nrow=2)+
-    scale_fill_tableau()+
-    scale_color_tableau()+
-    theme_get()+
-    labs(x = NULL, y = "S'(A,P)", fill = NULL, colour = NULL)+
-    theme(legend.position = "none",
-          axis.text.x = element_text(angle = 45, hjust = 1))
-fig_LRM_dens15
-ggsave(fig_file("LRM_density15_boxplot_S_FP"), fig_LRM_dens15, width = 10, height = 7)
-
-fig_LRM_dens15 = results %>%
-    filter(type == "LRM_ER_rewired") %>%
-    filter(density == 15) %>%
-    ggboxplot(x = "method", y = "S_min", fill = "method")+
-    facet_wrap(size ~ rewired, axes="all", scales="free", labeller = label_both, nrow=2)+
-    scale_fill_tableau()+
-    scale_color_tableau()+
-    theme_get()+
-    labs(x = NULL, y = "S(A,P)", fill = NULL, colour = NULL)+
-    theme(legend.position = "none",
-          axis.text.x = element_text(angle = 45, hjust = 1))
-fig_LRM_dens15
-ggsave(fig_file("LRM_density15_boxplot_S"), fig_LRM_dens15, width = 10, height = 7)
-
-
-fig_LRM_dens15_norm = results %>%
-    filter(type == "LRM_ER_rewired") %>%
-    filter(method != "Random") %>%
-    filter(density == 15) %>%
-    ggboxplot(x = "method", y = "Score_min", fill = "method")+
-    facet_wrap(size ~ rewired, axes="all", scales="free", labeller = label_both, nrow=2)+
-    scale_fill_tableau()+
-    scale_color_tableau()+
-    theme_get()+
-    labs(x = NULL, y = "S'(A,P)", fill = NULL, colour = NULL)+
-    theme(legend.position = "none",
-          axis.text.x = element_text(angle = 45, hjust = 1))
-fig_LRM_dens15_norm
-ggsave(fig_file("LRM_density15_boxplot_S_FP_no_random"), fig_LRM_dens15_norm, width = 10, height = 7)
-
-fig_LRM_dens15_norm = results %>%
-    filter(type == "LRM_ER_rewired") %>%
-    filter(method != "Random") %>%
-    filter(density == 15) %>%
-    ggboxplot(x = "method", y = "S_min", fill = "method")+
-    facet_wrap(size ~ rewired, axes="all", scales="free", labeller = label_both, nrow=2)+
-    scale_fill_tableau()+
-    scale_color_tableau()+#
-    theme_get()+
-    labs(x = NULL, y = "S(A,P)", fill = NULL, colour = NULL)+
-    theme(legend.position = "none",
-          axis.text.x = element_text(angle = 45, hjust = 1))
-fig_LRM_dens15_norm
-ggsave(fig_file("LRM_density15_boxplot_S_no_random"), fig_LRM_dens15_norm, width = 10, height = 7)
-```
-
-#### 40% density
-```{r}
-fig_LRM_dens40 = results %>%
-    filter(type == "LRM_ER_rewired") %>%
-    filter(density == 40) %>%
-    ggboxplot(x = "method", y = "Score_min", fill = "method")+
-    facet_wrap(size ~ rewired, axes="all", scales="free", labeller = label_both, nrow=2)+
-    scale_fill_tableau()+
-    scale_color_tableau()+
-    theme_get()+
-    labs(x = NULL, y = "S'(A,P)", fill = NULL, colour = NULL)+
-    theme(legend.position = "none",
-          axis.text.x = element_text(angle = 45, hjust = 1))
-fig_LRM_dens40
-ggsave(fig_file("LRM_density40_boxplot_S_FP"), fig_LRM_dens40, width = 10, height = 7)
-
-
-fig_LRM_dens40_norm = results %>%
-    filter(type == "LRM_ER_rewired") %>%
-    filter(method != "Random") %>%
-    filter(density == 40) %>%
-    ggboxplot(x = "method", y = "Score_min", fill = "method")+
-    facet_wrap(size ~ rewired, axes="all", scales="free", labeller = label_both, nrow=2)+
-    scale_fill_tableau()+
-    scale_color_tableau()+
-    theme_get()+
-    labs(x = NULL, y = "S'(A,P)", fill = NULL, colour = NULL)+
-    theme(legend.position = "none",
-          axis.text.x = element_text(angle = 45, hjust = 1))
-fig_LRM_dens40_norm
-ggsave(fig_file("LRM_density40_boxplot_S_FP_no_random"), fig_LRM_dens40_norm, width = 10, height = 7)
-
-fig_LRM_dens40 = results %>%
-    filter(type == "LRM_ER_rewired") %>%
-    filter(density == 40) %>%
-    ggboxplot(x = "method", y = "S_min", fill = "method")+
-    facet_wrap(size ~ rewired, axes="all", scales="free", labeller = label_both, nrow=2)+
-    scale_fill_tableau()+
-    scale_color_tableau()+
-    theme_get()+
-    labs(x = NULL, y = "S(A,P)", fill = NULL, colour = NULL)+
-    theme(legend.position = "none",
-          axis.text.x = element_text(angle = 45, hjust = 1))
-fig_LRM_dens40
-ggsave(fig_file("LRM_density40_boxplot_S"), fig_LRM_dens40, width = 10, height = 7)
-
-
-fig_LRM_dens40_norm = results %>%
-    filter(type == "LRM_ER_rewired") %>%
-    filter(method != "Random") %>%
-    filter(density == 40) %>%
-    ggboxplot(x = "method", y = "S_min", fill = "method")+
-    facet_wrap(size ~ rewired, axes="all", scales="free", labeller = label_both, nrow=2)+
-    scale_fill_tableau()+
-    scale_color_tableau()+
-    theme_get()+
-    labs(x = NULL, y = "S(A,P)", fill = NULL, colour = NULL)+
-    theme(legend.position = "none",
-          axis.text.x = element_text(angle = 45, hjust = 1))
-fig_LRM_dens40_norm
-ggsave(fig_file("LRM_density40_boxplot_S_no_random"), fig_LRM_dens40_norm, width = 10, height = 7)
+        print(p)
+        # Height grows with the method count instead of the labels shrinking:
+        # horizontal labels are only readable if each box has room.
+        ggsave(fig_file(name), p, width = 10,
+               height = max(7, 2.2 + 0.42 * nlevels(d$method)))
+      }
+    }
+  }
+}
 ```
 
 
@@ -1068,6 +1100,57 @@ fig
 ggsave(fig_file("fixed_points"), fig, width = 10, height = 6.5)
 ```
 
+### How many fixed points each method spends
+
+The scatter above is the V1 figure and stays as the record, but it cannot answer
+the question the V2 revision actually has to answer. Three reasons: it is LRM
+d=40 only, so it says nothing about the family where the cap binds; it is heavily
+overplotted at 1200 graphs per cell per method; and its x axis is **raw S** where
+everything else reports S'.
+
+Most importantly it does not draw the line that is the whole point.
+`COLLAPSE_FRACTION` is **0.25** in V2 against V1's `n/2` -- a solution with
+`F > 0.25n` and `D > 0` is degenerate and the in-search cap forbids it -- so the
+quantity to look at is `F/n` per method against that threshold, per family. A
+method sitting *on* the line is buying its score with fixed points; one at zero
+is not using them at all.
+
+```{r fixed-points-by-method}
+COLLAPSE_FRACTION <- 0.25   # src/utils/objective.py, imported by hyperopt_common
+
+fp_by_method <- results %>%
+  dplyr::mutate(FP_ratio = FP_min / size,
+                family = dplyr::case_when(
+                  type == "LRM_ER_rewired" ~ "LRM",
+                  type == "MMM_swapped"    ~ "MMM",
+                  TRUE                     ~ as.character(type)))
+
+fig_fp <- flip_methods(
+  ggboxplot(fp_by_method, x = "method", y = "FP_ratio", fill = "method") +
+    geom_hline(yintercept = COLLAPSE_FRACTION, linetype = "dashed",
+               colour = "grey30", linewidth = 0.4) +
+    facet_wrap(~ family, nrow = 1, axes = "all") +
+    scale_fill_tableau() +
+    theme_get() +
+    labs(x = NULL, y = "F / n", fill = NULL) +
+    theme(legend.position = "none"))
+fig_fp
+ggsave(fig_file("fixed_points_by_method"), fig_fp, width = 11,
+       height = max(6, 2.2 + 0.42 * nlevels(droplevels(results$method))))
+
+# The number the text quotes, rather than a shape the reader has to estimate off
+# the figure: how often each method lands at the cap, and its worst case.
+cat("\nFixed-point use per method and family (F/n):\n")
+fp_by_method %>%
+  dplyr::group_by(family, method) %>%
+  dplyr::summarise(mean_ratio = round(mean(FP_ratio), 3),
+                   max_ratio  = round(max(FP_ratio), 3),
+                   at_cap = round(mean(FP_ratio >= COLLAPSE_FRACTION - 1e-9), 3),
+                   .groups = "drop") %>%
+  as.data.frame() %>%
+  print(row.names = FALSE)
+```
+
 
 
 
@@ -1080,16 +1163,17 @@ stability = results %>%
          stability = abs(Score_max - Score_min))
   
 
-fig_stable = ggboxplot(stability, x = "method", y = "stability", fill = "method")+
+fig_stable = flip_methods(
+  ggboxplot(stability, x = "method", y = "stability", fill = "method")+
   facet_wrap(density ~ rewired, axes="all", labeller = label_both, scales="free_y", nrow=2)+
   scale_fill_tableau()+
   labs(x = NULL, y = latex2exp::TeX("$S'(A,P)_{\\max} - S'(A,P)_{\\min}$"))+
   theme_get()+
-  theme(legend.position = "none",
-        axis.text.x = element_text(angle = 45, hjust = 1))
+  theme(legend.position = "none"))
 fig_stable
 
-ggsave(fig_file("stability"), fig_stable, width = 10, height = 7)
+ggsave(fig_file("stability"), fig_stable, width = 10,
+       height = max(7, 2.2 + 0.42 * nlevels(droplevels(stability$method))))
 ```
 
 
@@ -1120,7 +1204,8 @@ time_labels <- function(x) {
 }
 
 
-fig_time <- results %>%
+fig_time <- flip_methods(
+  results %>%
   filter(type == "LRM_ER_rewired") %>%
   mutate(Total_Time = Total_Time / Restarts) %>%
   ggboxplot(x = "method", y = "Total_Time", fill = "method") +
@@ -1131,19 +1216,20 @@ fig_time <- results %>%
     labels = time_labels
   ) +
   scale_fill_tableau()+
-  annotation_logticks(sides = "l") +
+  # annotation_logticks() draws on the panel's x/y in *data* space, and after
+  # coord_flip() the log axis is the horizontal one -- hence "b", not "l".
+  annotation_logticks(sides = "b") +
   labs(
     x = NULL,
     y = "Average Execution Time",
     fill = NULL
   ) +
   theme_get()+
-  theme(
-    legend.position = "none",
-    axis.text.x = element_text(angle = 45, hjust = 1)
-  )
+  theme(legend.position = "none"))
 fig_time
-ggsave(fig_file("execution_times"), fig_time, width = 11, height = 6, dpi = 300)
+ggsave(fig_file("execution_times"), fig_time, width = 11,
+       height = max(6, 2.2 + 0.42 * nlevels(droplevels(results$method))),
+       dpi = 300)
 ```
 
 ```{r}
@@ -1426,7 +1512,7 @@ ggsave(fig_file("ts_arms_sprime", "png"), p_ts, width = 12, height = 8, dpi = 30
 ```{r figure-index}
 # The number-to-figure map, written last so it reflects what this render
 # actually produced rather than what the document says it produces.
-writeLines(sprintf("%s", .fig_index), "figures/INDEX.txt")
+writeLines(sprintf("%s", .fig_index), "figures/raw/INDEX.txt")
 cat(length(.fig_index), "figures written\n")
 writeLines(.fig_index)
 ```

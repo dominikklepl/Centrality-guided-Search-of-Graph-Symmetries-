@@ -8,18 +8,49 @@ output:
 ---
 
 Task card `compute-02` (reviewers R2.4, R3, R4.1). Companion to `analyse.Rmd`, which
-covers the synthetic BA/ER/LRM benchmark. This file covers only the real-data case
-study and reads a disjoint set of inputs (`results/real_sc_*.csv`), so the two render
+covers the synthetic BA/ER/LRM/MMM benchmark. This file covers only the real-data case
+study and reads a disjoint set of inputs (`results/real_sc_v2*.csv`), so the two render
 independently.
+
+**What this file is for.** The paper's claim is a comparison of metaheuristics, so the
+real-data section answers the same question the synthetic one does -- which method is
+better, and where methods are indistinguishable -- with one addition real data makes
+possible: a *known* symmetry to compare against. The hemispheric mapping pi_LR is
+therefore carried as a **baseline arm**, scored on the same subjects like any other
+method, rather than as a separate reference machinery.
+
+**Deliberately small.** With thirteen methods, any figure faceted by method x density x
+fixed-point arm is unreadable, so the design fixes two of those three:
+
+* **One ladder is primary.** The four proportional densities carry every result; the
+  four OMST sets are a supplement whose only job is to show the ranking does not depend
+  on the thresholding scheme.
+* **One fixed-point arm is primary.** The capped arm (F <= 0.25n) is what every method
+  runs under. The derangement arm exists only for the methods that can express it -- in
+  practice TS and SA, since `--max-fixed-points` is a TS-family flag and everything else
+  reads `COLLAPSE_FRACTION` -- and it appears in exactly one scoped section, as the
+  check that the result is not a fixed-point artefact. It is never a facet elsewhere.
+* **One variant per method family.** SC does not run the plain/guided grid: each family
+  contributes the arm that won on the *synthetic* test set, chosen before any SC number
+  is looked at. The guided/plain ablation lives in `analyse.Rmd`.
+
+Everything adapts to whichever methods are collected -- the sweep lands method by
+method -- so this renders with two and with thirteen.
 
 ```{r setup, include=FALSE}
 library(tidyverse)
 library(ggthemes)
 library(kableExtra)
+library(rstatix)
+library(mlr)
+# The `/` panel operator of the real-data headline figure; matches analyse.Rmd.
+library(patchwork)
 
+# No figure carries a title or subtitle -- the caption in the manuscript does that job,
+# and a title baked into the PDF duplicates it or contradicts it after an edit. What a
+# panel needs to identify itself goes in the facet strip or the section heading.
 theme_set(theme_tufte(base_size = 16)+
             theme(axis.line = element_line(),
-                  plot.title = element_text(hjust = 0.5),
                   plot.background = element_rect(fill = "white", colour = "white"),
                   strip.text = element_text(face = "bold"),
                   axis.title = element_text(face = "bold"),
@@ -28,11 +59,52 @@ theme_set(theme_tufte(base_size = 16)+
                   legend.title = element_text(face = "bold"),
                   panel.spacing = unit(1, "lines")))
 
+# cd_theme, make_bmr_for_cd and plotCD, shared with analyse.Rmd.
+source("R/cd.R")
+
+# One colour per method, fixed by name and not by position, so a method that has not
+# finished its sweep cannot shift every other method's colour between renders. Families
+# share a hue -- the taboo arms blue, the annealing arms red/orange -- because the
+# figures are read family-first; the two baselines are achromatic on purpose, since
+# neither is a method and neither should draw the eye.
+METHOD_COLS <- c(
+  Hemispheric = "#111111", Random = "#BAB0AC",
+  SA = "#F28E2B", SGSA = "#E15759", `SGSA-A` = "#B07AA1",
+  GA = "#EDC948", SGGA = "#B6992D",
+  PSO = "#FF9DA7", SGPSO = "#D37295",
+  DE = "#9D7660", SGDE = "#D7B5A6",
+  TS = "#4E79A7", SGTS = "#A0CBE8", `SGTS-A` = "#86BCB6",
+  QSA = "#499894", SGQSA = "#17BECF", `SGQSA-A` = "#B4E0E3",
+  BASIN = "#59A14F"
+)
+scale_method <- function(...) scale_colour_manual(values = METHOD_COLS, ...)
+fill_method   <- function(...) scale_fill_manual(values = METHOD_COLS, ...)
+
+# The four fates of a region under a solution, in the order they are stacked: how
+# mirror-like the map is, from "exactly the anatomical mirror" down to "not moved at
+# all". They partition the parcellation, which is what makes the stack legitimate --
+# homologue is a subset of crossing, so the second band is the difference, not the whole.
+FATE_LEVELS <- c("Contralateral homologue", "Other contralateral region",
+                 "Same hemisphere", "Fixed (maps to itself)")
+FATE_COLS <- c("#2E5C8A", "#8FB8DE", "#F1CE9F", "#C4453C")
+names(FATE_COLS) <- FATE_LEVELS
+
+node_fates <- function(df) {
+  df %>%
+    mutate(`Contralateral homologue`    = homologue_rate,
+           `Other contralateral region` = cross_hemisphere_rate - homologue_rate,
+           `Fixed (maps to itself)`     = fixed_points / n,
+           `Same hemisphere`            = 1 - cross_hemisphere_rate - fixed_points / n) %>%
+    pivot_longer(all_of(FATE_LEVELS), names_to = "fate", values_to = "share") %>%
+    mutate(fate = factor(fate, levels = FATE_LEVELS))
+}
+
+FIGDIR <- "figures/raw/real_sc"
+dir.create(FIGDIR, recursive = TRUE, showWarnings = FALSE)
+fig <- function(name) file.path(FIGDIR, name)
+
 knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
 ```
-
-
-
 
 # Data
 
@@ -55,131 +127,727 @@ subjects and k = 2 for the other 76, so the data-driven set is OMSTk2 with a
 twelfth of tree artefacts mixed in. Every non-hemispheric symmetry those two sets
 appeared to reveal came from the tree subjects.
 
-`hemispheric_LR` is not a method: it is the known left-right homotopic mapping,
-included as a reference point. Real connectomes have no known full automorphism,
-so a solution that beats `hemispheric_LR` on S' while disagreeing with it is not
-an error -- it is a non-hemispheric approximate symmetry.
+**pi_LR is a baseline, not a target.** Real connectomes have no known full
+automorphism, so the left-right homotopic mapping is the best *known* approximate
+symmetry rather than a correct answer. It is scored on every subject like a method
+and plotted beside them; a method below it has found a better approximate symmetry,
+which may or may not be hemispheric, and that second question is a separate axis
+below. `Random` is the other baseline and bounds the scale from above.
 
 ```{r real-sc-load}
-real_runs <- read_csv("results/real_sc_v2_runs.csv", show_col_types = FALSE)
-real_summary <- read_csv("results/real_sc_v2_summary.csv", show_col_types = FALSE)
-real_nodes <- read_csv("results/real_sc_v2_node_agreement.csv", show_col_types = FALSE)
+arm_levels <- c("Capped (F <= 0.25n)", "Derangement (F = 0)")
 
+load_arm <- function(prefix, arm) {
+  list(
+    runs    = read_csv(sprintf("results/%s_runs.csv", prefix), show_col_types = FALSE),
+    summary = read_csv(sprintf("results/%s_summary.csv", prefix), show_col_types = FALSE),
+    nodes   = read_csv(sprintf("results/%s_node_agreement.csv", prefix), show_col_types = FALSE)
+  ) %>% map(~ mutate(.x, arm = factor(arm, levels = arm_levels)))
+}
+
+capped <- load_arm("real_sc_v2", arm_levels[1])
+fp0    <- load_arm("real_sc_v2_fp0", arm_levels[2])
+
+# Display order is the paper's, not alphabetical: baselines at the ends, families in
+# between. Both spellings of the GA key appear across solution trees.
 method_labels <- c(
-  annealing = "SA", annealing_centrality = "SGSA",
-  GA = "GA", ga_cg = "SGGA", qsa = "QSA", basin = "BASIN",
+  random = "Random",
+  annealing = "SA", annealing_centrality = "SGSA", annealing_hybrid = "SGSA-A",
+  GA = "GA", ga = "GA", ga_cg = "SGGA",
+  pso = "PSO", pso_centrality = "SGPSO",
+  de = "DE", de_centrality = "SGDE",
   tabu = "TS", tabu_centrality = "SGTS", tabu_hybrid = "SGTS-A",
-  random = "Random", hemispheric_LR = "Hemispheric (pi_LR)"
+  qsa = "QSA", qsa_centrality = "SGQSA", qsa_hybrid = "SGQSA-A",
+  basin = "BASIN",
+  hemispheric_LR = "Hemispheric"
 )
+method_order <- c("Hemispheric", "SA", "SGSA", "SGSA-A", "GA", "SGGA", "PSO", "SGPSO",
+                  "DE", "SGDE", "TS", "SGTS", "SGTS-A", "QSA", "SGQSA", "SGQSA-A",
+                  "BASIN", "Random")
+LR_LABEL <- "Hemispheric"
+BASELINES <- c(LR_LABEL, "Random")
 
-# `density` carries two ladders in one column: percentages ("5") and OMST tokens
-# ("OMSTk2"). Label them apart, and order proportional-then-OMST so a facet strip
-# reads as increasing edge count within each ladder.
 density_levels <- c("5%", "10%", "15%", "40%",
                     "OMST k=2", "OMST k=4", "OMST k=7", "OMST k=15")
+PRIMARY_DENSITIES <- c("5%", "10%", "15%", "40%")
+SUPP_DENSITIES    <- setdiff(density_levels, PRIMARY_DENSITIES)
 
 relabel <- function(df) {
   df %>%
     mutate(method = recode(method, !!!method_labels),
+           method = factor(method, levels = method_order),
+           # The density column is zero-padded ("005"); strip it before pasting the
+           # percent sign, or the axis reads "005%".
            density = ifelse(grepl("^OMSTk", density),
                             sub("^OMSTk", "OMST k=", density),
-                            paste0(density, "%")),
+                            paste0(as.integer(density), "%")),
            density = factor(density, levels = density_levels))
 }
 
-real_runs <- relabel(real_runs)
-real_summary <- relabel(real_summary)
-real_nodes <- relabel(real_nodes)
-```
+runs  <- bind_rows(capped$runs, fp0$runs) %>% relabel()
+nodes <- bind_rows(capped$nodes, fp0$nodes) %>% relabel()
 
-## S' by method and density
-
-Each subject contributes its S'-best restart, so the panel shows the solution a
-user of the method would actually keep.
-
-```{r real-sc-sprime, fig.width=10, fig.height=5}
-best_per_subject <- real_runs %>%
-  group_by(method, density, subject_index) %>%
+# Each subject contributes its S'-best restart: the solution a user of the method
+# would keep. Picked on S', not on the runner's stored raw S -- the two disagree
+# exactly when restarts differ in fixed-point count.
+best <- runs %>%
+  group_by(arm, method, density, subject_index) %>%
   slice_min(S_prime, n = 1, with_ties = FALSE) %>%
   ungroup()
 
-p_sprime <- ggplot(best_per_subject, aes(x = reorder(method, S_prime), y = S_prime)) +
-  geom_boxplot(outlier.size = 0.6) +
-  facet_wrap(~density, scales = "free_y", nrow = 2) +
-  coord_flip() +
-  labs(x = NULL, y = "S'", title = "Approximate symmetry of real connectomes")
+# pi_LR is arm-independent by construction (F = 0). Assert it rather than assume it:
+# a mismatch would mean the two trees were scored against different graphs.
+lr_check <- best %>% filter(method == LR_LABEL) %>%
+  group_by(arm, density) %>% summarise(m = median(S_prime), .groups = "drop")
+stopifnot(all.equal(filter(lr_check, arm == arm_levels[1])$m,
+                    filter(lr_check, arm == arm_levels[2])$m))
 
-p_sprime
-ggsave("figures/real_sc_sprime.png", p_sprime, width = 10, height = 5, dpi = 300)
+# THE ANALYSIS SET: capped arm, proportional ladder. Everything else is a scoped
+# section that says so in its own text.
+main <- best %>%
+  filter(arm == arm_levels[1], density %in% PRIMARY_DENSITIES) %>%
+  droplevels()
+
+ALL_METHODS  <- levels(droplevels(best$method))
+SEARCH       <- setdiff(levels(main$method), BASELINES)
+# The derangement arm is only meaningful for methods that can actually express it.
+FP0_METHODS  <- best %>% filter(arm == arm_levels[2], !method %in% BASELINES) %>%
+  pull(method) %>% droplevels() %>% levels()
 ```
 
-## Distance from the hemispheric mapping
+Collected: **`r paste(SEARCH, collapse = ", ")`**
+(`r length(SEARCH)` search method(s), plus the `r length(BASELINES)` baselines).
+Derangement arm available for: **`r paste(FP0_METHODS, collapse = ", ")`**.
 
-`homologue_rate` is exact agreement with pi_LR; `cross_hemisphere_rate` is the
-weaker property of crossing the midline at all. `Cayley distance` is the metric
-answer -- minimum transpositions taking the solution to pi_LR, over n-1 -- and is
-the one to quote for "how different", because exact agreement collapses to zero
-for permutations that are in fact one swap away. The `Random` rows are the
-empirical null for all of them (normalised Cayley distance ~0.96).
+# The real-data figure
 
-```{r real-sc-alignment, fig.width=10, fig.height=5}
-alignment_long <- best_per_subject %>%
-  select(method, density, subject_index, homologue_rate, cross_hemisphere_rate,
-         involution_rate, cayley_distance_norm) %>%
-  pivot_longer(c(ends_with("_rate"), cayley_distance_norm),
-               names_to = "metric", values_to = "value") %>%
-  mutate(metric = recode(metric,
-                         homologue_rate = "Homologue",
-                         cross_hemisphere_rate = "Crosses midline",
-                         involution_rate = "Involution",
-                         cayley_distance_norm = "Cayley distance to pi_LR"))
+The one figure the manuscript carries for real data. It has to carry a finding, not a
+ranking, because the ranking is already in the synthetic tables -- and the finding is
+that **what the search returns changes character along the density ladder**, from
+nothing, to the anatomical mirror, to something better than the anatomical mirror.
+Three panels, in the order the sentence is read:
 
-p_align <- ggplot(alignment_long, aes(x = method, y = value, fill = density)) +
-  geom_boxplot(outlier.size = 0.4) +
-  facet_wrap(~metric) +
-  coord_flip() +
-  labs(x = NULL, y = "Fraction of regions", fill = "Density",
-       title = "Agreement with the left-right homotopic mapping")
+* **(a) What does the solution *do* to the brain?** Every region has exactly four
+  fates under a permutation -- it goes to its contralateral homologue, to some *other*
+  region of the other hemisphere, to a region of its own hemisphere, or nowhere at all
+  -- and the four partition the parcellation, so one stacked bar per (method, density)
+  is a complete description of the map. That is what makes it worth the space: the
+  distinction between "found the mirror" and "found *a* mirror" is invisible in an
+  agreement rate and is the whole result at 10-15%. The two baselines bracket the
+  panel: `Hemispheric` is all homologue by construction, `Random` is the chance
+  composition (half the regions cross a midline for free).
+* **(b) What does it cost?** S' relative to pi_LR on the same subject, so 1 is the
+  anatomical mirror and below 1 beats it. Read against (a) this is the actual claim:
+  at 40% the methods that leave the mirror are exactly the methods that get under the
+  line, so the high-density win is a *trade*, not an improvement on the same object.
+* **(c) Where there is a right answer, is it found?** The benchmark networks have exact
+  automorphism groups, so the criterion is pass/fail and needs no reference
+  permutation: a non-identity P with S' = 0, re-verified as A = P A P^T. It is the only
+  criterion in the paper a reader can check without trusting our score.
 
-p_align
-ggsave("figures/real_sc_alignment.png", p_align, width = 10, height = 5, dpi = 300)
+Panel (c) is drawn only if `results/bench_summary.csv` exists, so this renders while
+the benchmark sweep is still on the cluster.
+
+```{r real-data-headline, fig.width=12.5, fig.height=8.4}
+FIGDIR_REAL <- "figures/raw/real"
+dir.create(FIGDIR_REAL, recursive = TRUE, showWarnings = FALSE)
+
+# Mirror-like first, then the rest, then the two baselines at the ends -- a display
+# order that follows the story rather than the alphabet. Fixed by hand for the methods
+# that exist and appended to for anything collected later, so it degrades gracefully.
+STORY_ORDER <- c("Hemispheric", "TS", "SGTS", "SGTS-A", "BASIN", "SGSA", "SGSA-A",
+                 "QSA", "SGQSA", "SGQSA-A", "GA", "SGGA", "PSO", "SGPSO", "DE",
+                 "SGDE", "SA", "Random")
+story_levels <- c(intersect(STORY_ORDER, levels(main$method)),
+                  setdiff(levels(main$method), STORY_ORDER))
+
+fates <- main %>%
+  mutate(method = factor(as.character(method), levels = story_levels)) %>%
+  node_fates() %>%
+  group_by(method, density, fate) %>%
+  summarise(share = mean(share), .groups = "drop")
+
+# The dotted rule is the measured chance level of crossing, taken from the Random arm
+# rather than from (n/2)/(n-1): half of everything crosses a midline for nothing, so a
+# blue band has to clear this line before it means anything at all.
+cross_chance <- main %>% filter(method == "Random") %>%
+  summarise(v = mean(cross_hemisphere_rate)) %>% pull(v)
+
+panel_a <- fates %>%
+  ggplot(aes(x = density, y = share, fill = fate)) +
+  geom_hline(yintercept = cross_chance, linetype = "dotted", colour = "grey25") +
+  # reverse = TRUE puts the homologue band on the floor, so the blue block grows upward
+  # from the axis and "how mirror-like" is read as a height rather than as a position.
+  geom_col(width = 0.78, colour = "white", linewidth = 0.25,
+           position = position_stack(reverse = TRUE)) +
+  facet_wrap(~ method, nrow = 1) +
+  scale_fill_manual(values = FATE_COLS,
+                    guide = guide_legend(nrow = 1, byrow = TRUE)) +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1),
+                     breaks = c(0, 0.5, 1), expand = expansion(0)) +
+  labs(x = "Edge density", y = "Regions", fill = NULL) +
+  theme(axis.text.x = element_text(size = 9),
+        panel.spacing = unit(0.6, "lines"))
+
+# Per-subject ratio, then median: the reference is the same subject's own pi_LR score,
+# so this is a paired quantity and taking a ratio of two medians instead would silently
+# unpair it.
+ratio <- main %>%
+  group_by(method, density) %>%
+  summarise(ratio = median(S_prime_ratio), .groups = "drop") %>%
+  filter(method != LR_LABEL) %>%
+  mutate(method = factor(as.character(method), levels = story_levels))
+
+panel_b <- ratio %>%
+  ggplot(aes(x = density, y = ratio, colour = method, group = method)) +
+  # The shaded floor is the half-plane that matters: anything inside it has found a
+  # better approximate symmetry than the one anatomy supplies.
+  # ymin is a finite number, not -Inf: on a log axis -Inf is log10(0) and the rectangle
+  # is dropped silently rather than filling the panel floor.
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = 0.5, ymax = 1,
+           fill = "grey60", alpha = 0.13) +
+  geom_hline(yintercept = 1, linetype = "dashed", colour = "grey25") +
+  geom_line(linewidth = 0.7) +
+  geom_point(size = 2) +
+  ggrepel::geom_text_repel(
+    data = ~ filter(.x, density == last(levels(droplevels(.x$density)))),
+    aes(label = method), size = 3.3, hjust = 0, direction = "y",
+    nudge_x = 0.35, segment.size = 0.2, seed = 1, show.legend = FALSE) +
+  scale_method(guide = "none") +
+  scale_x_discrete(expand = expansion(mult = c(0.06, 0.30))) +
+  scale_y_log10(breaks = c(0.7, 1, 1.5, 2, 3)) +
+  annotate("text", x = 0.55, y = 0.63, label = "better than pi_LR", hjust = 0,
+           size = 3.2, colour = "grey30", fontface = "italic") +
+  labs(x = "Edge density", y = "S' / S'(pi_LR)   (log scale)")
+
+bench_path <- "results/bench_summary.csv"
+panel_c <- NULL
+if (file.exists(bench_path)) {
+  bench <- read_csv(bench_path, show_col_types = FALSE) %>%
+    mutate(method = recode(method, !!!method_labels),
+           network = factor(network, levels = c("JAZZ", "PDZ", "NETSCIENCE", "POWER"))) %>%
+    # Ranked by the mean over networks, not by the paper's display order: this panel is
+    # the one place where the answer is a scalar and the ordering is the message.
+    mutate(method = fct_reorder(method, exact_rate, .fun = mean))
+  # An absent cell and a 0% cell are different claims -- one method was never run on that
+  # network (cost exclusion, or its tuning search had not finished), the other ran 20
+  # restarts and found nothing. Complete the grid so the figure says which is which
+  # instead of leaving the reader to infer it from a blank row.
+  missing_cells <- tidyr::expand_grid(network = unique(bench$network),
+                                      method  = unique(bench$method)) %>%
+    anti_join(bench, by = c("network", "method"))
+  panel_c <- bench %>%
+    ggplot(aes(x = exact_rate, y = method, fill = method)) +
+    geom_col(width = 0.7) +
+    geom_text(aes(label = sprintf("%.0f%%", 100 * exact_rate)),
+              hjust = -0.15, size = 3, colour = "grey25") +
+    geom_text(data = missing_cells, inherit.aes = FALSE,
+              aes(x = 0.02, y = method), label = "not run",
+              hjust = 0, size = 2.9, colour = "grey55", fontface = "italic") +
+    facet_wrap(~ network, nrow = 1) +
+    fill_method(guide = "none") +
+    scale_x_continuous(limits = c(0, 1.18), breaks = c(0, 0.5, 1),
+                       labels = scales::percent_format(accuracy = 1)) +
+    labs(x = "Restarts returning an exact automorphism", y = NULL)
+}
+
+bottom <- if (is.null(panel_c)) panel_b else panel_b | panel_c
+p_real <- panel_a / bottom +
+  patchwork::plot_layout(heights = c(1, 1.15)) +
+  patchwork::plot_annotation(tag_levels = "a")
+p_real
+ggsave(file.path(FIGDIR_REAL, "real_data_headline.pdf"), p_real,
+       width = 12.5, height = 8.4)
 ```
 
-## Which regions are matched homotopically
+# Which method wins
 
-Per-node rate at which the S'-best solution sends a region to its contralateral
-homologue, over the 88 subjects. Labels are the standard AAL90 ordering; the
-left-right pairing is verified from the data, the names are not (see
-`src/data/aal90_labels.py`).
+## Headline
 
-```{r real-sc-nodes, fig.width=9, fig.height=12}
-p_nodes <- real_nodes %>%
-  filter(method != "Hemispheric (pi_LR)") %>%
+```{r real-sc-headline, fig.width=11, fig.height=6}
+# The two baselines become rules rather than violins. They are not methods, and drawing
+# them in the same visual channel invites reading "Random" as a competitor; as vertical
+# rules they do what a baseline is for -- they put a scale on the panel.
+refs <- main %>%
+  filter(method %in% BASELINES) %>%
+  group_by(density, method) %>%
+  summarise(S_prime = median(S_prime), .groups = "drop")
+
+p_head <- main %>%
+  filter(!method %in% BASELINES) %>%
+  # The same row order as every other per-method figure in this file. Sorting each panel
+  # by its own median would read as a ranking the overlapping distributions do not
+  # support, and would move a method between panels.
+  mutate(method = factor(as.character(method), levels = rev(story_levels))) %>%
+  droplevels() %>%
+  ggplot(aes(x = method, y = S_prime)) +
+  geom_hline(data = refs, aes(yintercept = S_prime, linetype = method),
+             colour = "grey25") +
+  geom_violin(aes(fill = method), colour = NA, alpha = 0.55,
+              scale = "width", width = 0.85) +
+  geom_boxplot(width = 0.16, outlier.size = 0.3, fill = "white") +
+  facet_wrap(~ density, scales = "free_x", nrow = 1) +
+  coord_flip() +
+  fill_method(guide = "none") +
+  scale_linetype_manual(values = c(Hemispheric = "dashed", Random = "dotted")) +
+  # Log axis, because `Random` is 3-4x the methods and on a linear scale it pushes every
+  # distribution into the left fifth of the panel -- the baseline then costs the figure
+  # the resolution it was included to provide.
+  scale_y_log10() +
+  labs(x = NULL, y = "S' (log scale)", linetype = "Baseline")
+
+p_head
+ggsave(fig("headline_sprime.pdf"), p_head, width = 11, height = 6)
+```
+
+Read against the two baselines: `Random` is the scale, `Hemispheric` is the best
+*known* symmetry of a connectome. A method whose distribution sits below
+`Hemispheric` has found a better approximate symmetry than the one anatomy supplies.
+
+## The comparison table
+
+One row per (density, method): where it lands, whether it beats the hemispheric
+baseline, and the two real-data columns a synthetic benchmark cannot produce --
+agreement with pi_LR, and Cayley distance to it. The test is a one-sample signed-rank
+test of the per-subject difference against pi_LR, so subjects cannot be mispaired;
+BH across the table, as in `analyse.Rmd`, because this is a map over many cells.
+
+`win` is the share of the 88 subjects on which the method beats pi_LR and is what to
+read for direction -- a median difference can sit at zero while the balance is
+strictly one-sided.
+
+```{r real-sc-main-table}
+# S_prime_LR and S_prime_gap are written per row by hemispheric_alignment.py, so the
+# per-subject reference is already aligned to every method's row and no join is
+# needed -- joining one in would collide with the existing column.
+lr_by_subject <- main %>% distinct(density, subject_index, S_prime_LR)
+
+vs_lr_cell <- function(d) {
+  if (all(d == 0)) return(tibble(p = NA_real_, effsize = NA_real_))
+  tibble(p = stats::wilcox.test(d, mu = 0)$p.value,
+         effsize = abs(sum(sign(d))) / length(d))
+}
+
+main_tbl <- main %>%
+  filter(!method %in% BASELINES) %>%
+  rename(d = S_prime_gap) %>%
+  group_by(density, method) %>%
+  group_modify(~ bind_cols(
+    summarise(.x, n = dplyr::n(),
+              S_prime = median(S_prime),
+              vs_LR = median(S_prime) / median(S_prime_LR),
+              win = mean(d < 0),
+              homologue = median(homologue_rate),
+              cayley = median(cayley_distance_norm),
+              F = median(fixed_points)),
+    vs_lr_cell(.x$d))) %>%
+  ungroup() %>%
+  rstatix::adjust_pvalue(p.col = "p", output.col = "p_bh", method = "BH") %>%
+  rstatix::add_significance(p.col = "p_bh", output.col = "sig")
+
+main_tbl %>%
+  arrange(density, S_prime) %>%
+  mutate(p_bh = signif(p_bh, 3)) %>%
+  select(density, method, n, S_prime, vs_LR, win, p_bh, sig,
+         homologue, cayley, F) %>%
+  kable(digits = 3,
+        caption = "Median over 88 subjects. `vs_LR` < 1 beats the hemispheric baseline; `homologue` is agreement with pi_LR and `cayley` its normalised distance (random ~0.96).") %>%
+  kable_styling(full_width = FALSE) %>%
+  collapse_rows(columns = 1, valign = "top")
+```
+
+## Better, worse, or equivalent
+
+Which methods are separable from each other, paired by subject against a reference.
+**Equivalence is declared, not inferred from a non-significant p-value**: the margin
+is 2% of pi_LR's S' in that cell -- a difference below that is not one a practitioner
+can act on -- and a cell is *equivalent* when the 95% CI of the paired median
+difference lies inside the margin, *different* when it excludes zero and leaves the
+margin, and *inconclusive* otherwise.
+
+```{r real-sc-pairwise}
+EQUIV_FRAC <- 0.02
+REF_METHOD <- if ("TS" %in% SEARCH) "TS" else SEARCH[1]
+
+# rstatix has no CI on the paired signed-rank difference, so this goes through
+# stats::wilcox.test. Wrapped because it errors on all-zero differences, which is a
+# legitimate and maximally equivalent outcome rather than a failure.
+paired_cell <- function(ref, arm_v, margin) {
+  d <- arm_v - ref
+  if (all(d == 0)) return(tibble(p = NA_real_, ci_lo = 0, ci_hi = 0,
+                                 verdict = "equivalent"))
+  ht <- suppressWarnings(stats::wilcox.test(arm_v, ref, paired = TRUE, conf.int = TRUE))
+  ci <- ht$conf.int
+  tibble(p = ht$p.value, ci_lo = ci[1], ci_hi = ci[2],
+         verdict = dplyr::case_when(
+           ci[1] >= -margin && ci[2] <= margin ~ "equivalent",
+           ht$p.value < 0.05                   ~ "different",
+           TRUE                                ~ "inconclusive"))
+}
+
+if (length(SEARCH) >= 2) {
+  main %>%
+    filter(!method %in% BASELINES) %>%
+    select(density, method, subject_index, S_prime) %>%
+    pivot_wider(names_from = method, values_from = S_prime) %>%
+    left_join(lr_by_subject, by = c("density", "subject_index")) %>%
+    pivot_longer(all_of(setdiff(SEARCH, REF_METHOD)),
+                 names_to = "method", values_to = "S_prime") %>%
+    rename(ref = all_of(REF_METHOD)) %>%
+    drop_na(ref, S_prime) %>%
+    group_by(density, method) %>%
+    group_modify(~ bind_cols(
+      summarise(.x, n = dplyr::n(), delta = median(S_prime - ref),
+                win = mean(S_prime < ref), loss = mean(S_prime > ref)),
+      paired_cell(.x$ref, .x$S_prime, EQUIV_FRAC * median(.x$S_prime_LR)))) %>%
+    ungroup() %>%
+    rstatix::adjust_pvalue(p.col = "p", output.col = "p_bh", method = "BH") %>%
+    mutate(p_bh = signif(p_bh, 3)) %>%
+    select(density, method, n, delta, ci_lo, ci_hi, win, loss, p_bh, verdict) %>%
+    arrange(density, delta) %>%
+    kable(digits = 4,
+          caption = sprintf("Every method against %s, paired by subject. `delta` < 0 beats %s.",
+                            REF_METHOD, REF_METHOD)) %>%
+    kable_styling(full_width = FALSE) %>%
+    collapse_rows(columns = 1, valign = "top")
+} else {
+  message(sprintf("Only %s collected -- no pairwise contrast.", REF_METHOD))
+}
+```
+
+## Quality against hemispheric structure
+
+The second axis, and the concrete reason a real dataset was worth adding: a method low
+on S' and low on homologue rate has found a *different* symmetry, not a better version
+of the same one. Both axes are referred to pi_LR, so the whole panel has one fixed
+anchor -- the star at (1, 1) is the anatomical mirror, identical in every facet -- and
+each method traces a **path** through the plane as the ladder is climbed, labelled by
+the density it is standing on. Quadrants read directly: left of the star is a different
+symmetry, below it is a better one.
+
+Small multiples rather than seven overlaid paths, because the paths cross.
+
+```{r real-sc-two-axis, fig.width=10, fig.height=6}
+traj <- main %>%
+  filter(!method %in% BASELINES) %>%
+  group_by(method, density) %>%
+  summarise(homologue = median(homologue_rate),
+            ratio = median(S_prime_ratio), .groups = "drop") %>%
+  mutate(method = factor(as.character(method), levels = story_levels)) %>%
+  arrange(method, density)
+
+p_axes <- traj %>%
+  ggplot(aes(x = homologue, y = ratio)) +
+  geom_hline(yintercept = 1, linetype = "dashed", colour = "grey70") +
+  geom_vline(xintercept = 1, linetype = "dashed", colour = "grey70") +
+  annotate("point", x = 1, y = 1, shape = 8, size = 3, colour = "grey25") +
+  geom_path(aes(colour = method), linewidth = 0.7,
+            arrow = arrow(length = unit(0.16, "cm"), type = "closed")) +
+  geom_point(aes(colour = method), size = 1.6) +
+  # Repelled, not offset: 10% and 15% sit almost on top of each other for the taboo
+  # arms, which is itself the point, and a fixed vjust overprints the two labels.
+  ggrepel::geom_text_repel(aes(label = density), size = 2.7, colour = "grey30",
+                           min.segment.length = 0.2, segment.size = 0.15,
+                           box.padding = 0.25, seed = 1) +
+  facet_wrap(~ method, nrow = 2) +
+  scale_method(guide = "none") +
+  scale_x_continuous(limits = c(-0.05, 1.1), breaks = c(0, 0.5, 1)) +
+  scale_y_continuous(limits = c(0.6, 1.65)) +
+  labs(x = "Agreement with pi_LR (1 = the anatomical mirror)",
+       y = "S' / S'(pi_LR)")
+
+p_axes
+ggsave(fig("quality_vs_homology.pdf"), p_axes, width = 10, height = 6)
+```
+
+## Does every subject behave the same way?
+
+The medians above hide the shape of the thing: a method with a homologue rate of 0.74
+has either found most of pi_LR on most subjects, or all of it on three quarters of them
+and none on the rest. One point per subject, so the answer is visible -- and it matters,
+because the second case means the recovery is a property of subjects rather than of the
+method.
+
+```{r real-sc-homologue-spread, fig.width=11, fig.height=5.5}
+spread <- main %>%
+  filter(!method %in% BASELINES) %>%
+  mutate(method = factor(as.character(method), levels = rev(story_levels))) %>%
+  droplevels()
+
+p_spread <- spread %>%
+  ggplot(aes(x = method, y = homologue_rate, colour = method)) +
+  geom_hline(yintercept = 1 / 89, linetype = "dotted", colour = "grey30") +
+  geom_jitter(width = 0.22, height = 0, size = 0.7, alpha = 0.45) +
+  stat_summary(fun = median, geom = "crossbar", width = 0.55,
+               linewidth = 0.3, colour = "grey15", fatten = 0) +
+  facet_wrap(~ density, nrow = 1) +
+  coord_flip() +
+  scale_method(guide = "none") +
+  scale_y_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
+  labs(x = NULL, y = "Agreement with pi_LR (one point per subject; dotted = chance)")
+
+p_spread
+ggsave(fig("homologue_spread.pdf"), p_spread, width = 11, height = 5.5)
+```
+
+# Is the result a fixed-point artefact?
+
+S' = D / (n(n-1) - F(F-1)) rewards fixed points: a solution that freezes F nodes only
+has to explain the rest. The derangement arm (F = 0, `solutions_real_v2_fp0`) is the
+direct check, and it is a **separate solution tree**, not a filter -- `is_already_
+processed()` keys on the output filename.
+
+It is reported for `r paste(FP0_METHODS, collapse = ", ")` only. The constraint is a
+`--max-fixed-points` flag on the TS family; SA, the GA, PSO, DE, QSA and BASIN read
+`COLLAPSE_FRACTION` instead, so forcing a derangement on them would change the method
+rather than the arm, and a comparison across that would be between plumbing. pi_LR is
+itself a derangement, so the baseline is identical in both.
+
+```{r real-sc-fp-arms, fig.width=10, fig.height=5}
+fp_cmp <- best %>%
+  filter(density %in% PRIMARY_DENSITIES,
+         method %in% c(FP0_METHODS, LR_LABEL)) %>%
+  droplevels()
+
+p_fp <- fp_cmp %>%
+  select(arm, method, density, subject_index, S_prime, homologue_rate) %>%
+  pivot_longer(c(S_prime, homologue_rate), names_to = "metric") %>%
+  mutate(metric = recode(metric, S_prime = "S'",
+                         homologue_rate = "Agreement with pi_LR")) %>%
+  ggplot(aes(x = method, y = value, fill = arm)) +
+  geom_boxplot(position = position_dodge(width = 0.8), outlier.size = 0.3) +
+  facet_grid(metric ~ density, scales = "free_y") +
+  coord_flip() +
+  scale_fill_tableau() +
+  labs(x = NULL, y = NULL, fill = "Fixed-point arm")
+
+p_fp
+ggsave(fig("fp_arms.pdf"), p_fp, width = 10, height = 5)
+```
+
+```{r real-sc-fp-table}
+fp_cmp %>%
+  filter(!method %in% BASELINES) %>%
+  group_by(method, density, arm) %>%
+  summarise(S_prime = median(S_prime), F = median(fixed_points),
+            F_at_cap = mean(fixed_points >= 22),
+            homologue = median(homologue_rate), .groups = "drop") %>%
+  pivot_wider(names_from = arm, values_from = c(S_prime, F, F_at_cap, homologue)) %>%
+  kable(digits = 3,
+        caption = "`F_at_cap` is the share of subjects sitting exactly on the 0.25n bound: where it is 1, the capped arm's advantage is bought with fixed points.") %>%
+  kable_styling(full_width = FALSE) %>%
+  collapse_rows(columns = 1, valign = "top")
+```
+
+# Which regions are matched homotopically
+
+Per-region rate at which the S'-best solution sends a region to its contralateral
+homologue, over the 88 subjects and **pooled over methods** -- this is a property of
+the data, and a per-method facet does not survive thirteen columns. Check it against
+the per-method homologue medians in the main table before calling it anatomical.
+Labels are the standard AAL90 ordering; the left-right pairing is verified from the
+data, the names are not (`src/data/aal90_labels.py`).
+
+```{r real-sc-nodes, fig.width=8, fig.height=12}
+node_main <- nodes %>%
+  filter(arm == arm_levels[1], density %in% PRIMARY_DENSITIES,
+         !method %in% BASELINES) %>%
   mutate(region = str_remove(label, "_[LR]$")) %>%
-  group_by(method, density, region) %>%
-  summarise(homologue_rate = mean(homologue_rate), .groups = "drop") %>%
-  ggplot(aes(x = density, y = fct_rev(region), fill = homologue_rate)) +
-  geom_tile() +
-  facet_wrap(~method, nrow = 1) +
-  scale_fill_viridis_c(limits = c(0, 1)) +
-  labs(x = "Density", y = NULL, fill = "Homologue rate",
-       title = "Regions recovered as homotopic pairs")
+  group_by(density, region) %>%
+  summarise(homologue_rate = mean(homologue_rate), .groups = "drop")
+
+# Ordered by the rate, not by the AAL index. Alphabetical order carries no information
+# here and scatters the answer over 45 rows; sorted, the figure says which regions are
+# reliably mirrored and lets the reader see where the gradient breaks.
+p_nodes <- node_main %>%
+  mutate(region = fct_reorder(region, homologue_rate, .fun = mean)) %>%
+  ggplot(aes(x = density, y = region, fill = homologue_rate)) +
+  geom_tile(colour = "white", linewidth = 0.3) +
+  scale_fill_viridis_c(limits = c(0, 1), option = "mako", direction = -1,
+                       guide = guide_colourbar(barwidth = unit(8, "lines"),
+                                               barheight = unit(0.6, "lines"),
+                                               title.position = "top",
+                                               title.hjust = 0.5)) +
+  scale_x_discrete(expand = expansion(0)) +
+  labs(x = NULL, y = NULL, fill = "Share of subjects mapped to the homologue") +
+  theme(axis.text.y = element_text(size = 9), axis.line = element_blank())
 
 p_nodes
-ggsave("figures/real_sc_node_agreement.png", p_nodes, width = 9, height = 12, dpi = 300)
+ggsave(fig("node_agreement.pdf"), p_nodes, width = 7, height = 11)
 ```
 
-## Summary table
+```{r real-sc-node-extremes}
+node_main %>%
+  group_by(region) %>%
+  summarise(homologue_rate = mean(homologue_rate), .groups = "drop") %>%
+  arrange(desc(homologue_rate)) %>%
+  slice(c(1:10, (dplyr::n() - 9):dplyr::n())) %>%
+  mutate(rank = ifelse(row_number() <= 10, "most homotopic", "least homotopic")) %>%
+  select(rank, region, homologue_rate) %>%
+  kable(digits = 3,
+        caption = "Ten most and least homotopically matched regions, pooled over methods and densities.") %>%
+  kable_styling(full_width = FALSE) %>%
+  collapse_rows(columns = 1, valign = "top")
+```
 
-```{r real-sc-table}
-real_summary %>%
-  select(method, density, n_subjects,
+# Supplement
+
+## The OMST ladder
+
+A **replication**, not four more cells. The proportional ladder keeps a fixed share of
+the strongest edges; the OMST ladder takes the union of k orthogonal minimum spanning
+trees, i.e. it is chosen by the data. If the ranking survives that change it is a
+property of the connectome; if it does not, the primary result is a property of
+proportional thresholding and must be reported as one. No hypothesis test here -- the
+BH family stays the four proportional densities.
+
+```{r real-sc-omst, fig.width=11, fig.height=6.5}
+supp <- best %>%
+  filter(arm == arm_levels[1], density %in% SUPP_DENSITIES) %>%
+  droplevels()
+
+# Same construction as the proportional panel, down to the row order and the palette, so
+# the two ladders can be laid side by side and any difference is a difference in the data.
+refs_supp <- supp %>%
+  filter(method %in% BASELINES) %>%
+  group_by(density, method) %>%
+  summarise(S_prime = median(S_prime), .groups = "drop")
+
+p_supp <- supp %>%
+  filter(!method %in% BASELINES) %>%
+  mutate(method = factor(as.character(method), levels = rev(story_levels))) %>%
+  droplevels() %>%
+  ggplot(aes(x = method, y = S_prime)) +
+  geom_hline(data = refs_supp, aes(yintercept = S_prime, linetype = method),
+             colour = "grey25") +
+  geom_violin(aes(fill = method), colour = NA, alpha = 0.55,
+              scale = "width", width = 0.85) +
+  geom_boxplot(width = 0.16, outlier.size = 0.3, fill = "white") +
+  facet_wrap(~ density, scales = "free_x", nrow = 1) +
+  coord_flip() +
+  fill_method(guide = "none") +
+  scale_linetype_manual(values = c(Hemispheric = "dashed", Random = "dotted")) +
+  scale_y_log10() +
+  labs(x = NULL, y = "S' (log scale)", linetype = "Baseline")
+
+p_supp
+ggsave(fig("supp_omst_sprime.pdf"), p_supp, width = 11, height = 6)
+```
+
+```{r real-sc-ladder-agreement}
+ladder_rank <- function(df, ladder) {
+  df %>%
+    filter(!method %in% BASELINES) %>%
+    group_by(density, subject_index) %>%
+    filter(dplyr::n() == length(SEARCH)) %>%
+    mutate(rank = rank(S_prime, ties.method = "average")) %>%
+    group_by(method) %>%
+    summarise(!!ladder := mean(rank), .groups = "drop")
+}
+
+if (length(SEARCH) >= 3) {
+  left_join(ladder_rank(main, "proportional"), ladder_rank(supp, "OMST"),
+            by = "method") %>%
+    summarise(n_methods = dplyr::n(),
+              spearman = cor(proportional, OMST, method = "spearman"),
+              max_rank_shift = max(abs(proportional - OMST))) %>%
+    kable(digits = 3,
+          caption = "Do the two thresholding schemes rank the methods the same way?") %>%
+    kable_styling(full_width = FALSE)
+} else {
+  message(sprintf("Only %d search method(s) -- rank agreement needs 3.",
+                  length(SEARCH)))
+}
+```
+
+## Critical differences
+
+The rank-based view, kept as a supplement because the distributions above overlap
+almost entirely and a Nemenyi diagram asserts an ordering they do not support. Same
+construction as the synthetic plots in `analyse.Rmd`: each **subject** is a problem,
+each method a learner, scored on the S' of its best restart. Bars join methods that
+are *not* separable at the 5% level, so overlapping bars are the "equivalent" answer.
+
+```{r real-sc-cd, fig.width=11, fig.height=4.5, results='asis'}
+score_matrix <- function(df) {
+  df %>%
+    filter(!method %in% BASELINES) %>%
+    mutate(score = 1 / S_prime) %>%          # higher = better, as make_bmr_for_cd needs
+    select(subject_index, method, score) %>%
+    pivot_wider(id_cols = subject_index, names_from = method, values_from = score) %>%
+    # A subject missing from any method is dropped rather than imputed: the rank test
+    # needs a complete block, and a partially collected method must shrink n.
+    drop_na() %>%
+    column_to_rownames("subject_index") %>%
+    as.matrix()
+}
+
+if (length(SEARCH) >= 3) {
+  cd_plots <- main %>%
+    group_by(density) %>%
+    group_split() %>%
+    map(function(cell) {
+      mat <- score_matrix(cell)
+      if (is.null(dim(mat)) || ncol(mat) < 3 || nrow(mat) < 2) return(NULL)
+      bmr <- make_bmr_for_cd(mat, learner_ids = colnames(mat),
+                             dataset_ids = rownames(mat))
+      cd <- generateCritDifferencesData(bmr, test = "nemenyi")
+      cd$data$short.name <- cd$data$learner.id
+      list(density = as.character(cell$density[1]),
+           plot = plotCD(cd) + scale_colour_tableau() + cd_theme)
+    }) %>%
+    compact()
+
+  # The density labels the section, not the figure: no plot carries a title, so the
+  # panel is identified by a markdown heading (hence results='asis') and by the file
+  # name it is saved under.
+  for (p in cd_plots) {
+    cat("\n\n**", p$density, "**\n\n", sep = "")
+    print(p$plot)
+  }
+  walk(cd_plots, ~ ggsave(fig(sprintf("supp_cd_%s.pdf",
+                                      gsub("[^A-Za-z0-9]", "", .x$density))),
+                          .x$plot, width = 11, height = 4.5))
+
+  # One appendix figure for the four proportional densities, beside -- not instead of --
+  # the per-density files above. A CD diagram cannot be faceted, so each panel is
+  # identified by patchwork's tag plus a label; that label is the strip surrogate the
+  # no-titles rule allows for CD panels, and it is the only place a title-looking string
+  # is permitted.
+  # The proportional rungs are labelled "5%".."40%"; the OMST sets are not, which is
+  # what separates the two ladders here.
+  prop <- keep(cd_plots, ~ grepl("^[0-9]+%$", .x$density))
+  if (length(prop) >= 2) {
+    prop <- prop[order(as.numeric(gsub("%", "", map_chr(prop, "density"))))]
+    merged <- patchwork::wrap_plots(
+      map(prop, ~ .x$plot + labs(title = paste0(.x$density, " density"))),
+      ncol = 1
+    ) + patchwork::plot_annotation(tag_levels = "a")
+    ggsave(fig("supp_cd_all_densities.pdf"), merged,
+           width = 11, height = 3.2 * length(prop), limitsize = FALSE)
+  }
+} else {
+  message(sprintf("Only %d search method(s) -- a Nemenyi ranking needs 3.",
+                  length(SEARCH)))
+}
+```
+
+## Full record
+
+Everything `scripts/hemispheric_alignment.py` wrote, both arms and both ladders. The
+`p_vs_*` columns are its own uncorrected paired tests; the BH-corrected contrast in
+the main table is the one to quote.
+
+```{r real-sc-full}
+bind_rows(capped$summary, fp0$summary) %>%
+  relabel() %>%
+  select(arm, density, method, n_subjects,
          S_prime_median, S_prime_q25, S_prime_q75,
          homologue_rate_median, cross_hemisphere_rate_median,
-         cayley_distance_median, cayley_distance_norm_median,
-         fixed_points_median, S_prime_gap_median,
+         cayley_distance_norm_median, fixed_points_median,
          p_vs_random_S_prime, p_vs_LR_S_prime) %>%
-  arrange(density, S_prime_median) %>%
+  arrange(arm, density, S_prime_median) %>%
   kable(digits = 4) %>%
-  kable_styling(full_width = FALSE)
+  kable_styling(full_width = FALSE) %>%
+  collapse_rows(columns = 1:2, valign = "top")
 ```
