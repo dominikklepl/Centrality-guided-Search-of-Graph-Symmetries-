@@ -993,6 +993,55 @@ cd_headline
 ggsave(fig_file("CD_headline_hardest_cell"), cd_headline, width = 11, height = 7)
 ```
 
+## The ranking along one family's difficulty axis
+
+The figure above fixes the rung and varies the family; this one fixes the family
+and varies the **rung**, which is the form the main body uses. A single cell has to
+be defended as representative; a ladder in one figure has nothing to defend -- the
+reader sees the ranking at every difficulty the family has, and whether it is
+stable in the rung is itself the result.
+
+Size and density are still fixed, at the same a priori rule (largest n, sparsest
+density), and the panels are labelled with the rung rather than titled. Only the
+two families that *have* a difficulty axis get one; ER and BA are a single cell per
+(size, density) and their full grids are the ladder figures above.
+
+```{r cd-ladder}
+# One figure per family with a difficulty axis, panels = the observed rungs at the
+# fixed cell. Panel keys come from make_all_cd_lrm_plots, so a rung the grid does
+# not contain is absent rather than an empty patchwork slot.
+cd_ladders <- list(
+  list(type = "LRM_ER_rewired", plots = LRM_CD_plots, key = "LRM", axis = "r",
+       slug = "LRM", rung = function(v) glue::glue("rewired {v}% of edges")),
+  list(type = "MMM_swapped",    plots = MMM_CD_plots, key = "MMM", axis = "p",
+       slug = "MMM", rung = function(v) glue::glue("{v} degree-preserving swaps"))
+)
+
+for (lad in cd_ladders) {
+  if (!lad$type %in% unique(results$type)) next
+  d <- results %>% dplyr::filter(type == lad$type)
+  size <- max(d$size); dens <- min(d$density)
+  panels <- list()
+  for (v in sort(unique(d$rewired))) {
+    key <- glue::glue("{lad$key}_n{size}_d{dens}_{lad$axis}{v}")
+    panel <- lad$plots[[key]]
+    if (is.null(panel)) {
+      warning("No CD panel for ", key)
+      next
+    }
+    panels[[as.character(v)]] <- cd_panel_label(panel, lad$rung(v))
+  }
+  if (length(panels) == 0) next
+  fig <- patchwork::wrap_plots(panels, ncol = 1) +
+    patchwork::plot_annotation(tag_levels = "a")
+  print(fig)
+  # Each CD panel needs its own vertical room for the method names, so the height
+  # grows with the number of rungs rather than compressing them.
+  ggsave(fig_file(glue::glue("CD_ladder_{lad$slug}")), fig,
+         width = 11, height = 2.6 * length(panels), limitsize = FALSE)
+}
+```
+
 
 # Plot boxplots
 

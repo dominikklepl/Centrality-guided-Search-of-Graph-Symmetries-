@@ -46,14 +46,31 @@ MAIN, APPENDIX, COMPANION = 1, 2, 3
 # differ only in ordering and in what the reason says.
 RULES: list[tuple[int, str, str]] = [
     # --- main body, in the order the paper argues -------------------------------
-    (MAIN, r"^CD_headline_hardest_cell\.", "the ranking: one Nemenyi panel per family at the hardest rung, cell fixed a priori"),
-    (MAIN, r"^centrality_gain_paired_MMM_S_FP\.", "centrality guidance where it is decisive (R4.2)"),
-    (MAIN, r"^centrality_gain_paired_LRM_S_FP\.", "guidance where the headroom is modest (R4.2)"),
-    (MAIN, r"^centrality_gain_paired_ER_BA_S_FP\.", "guidance on the families with no planted orbit, where it loses (R4.2)"),
+    # V1's structure, extended to the fourth family: two ablation figures, three
+    # method comparisons, one Nemenyi figure, then the system figures. Every one is
+    # a member of the per-family grid whose remaining cells are the supplement, in
+    # the same form -- so the supplement is the rest of the same object, not a
+    # different kind of picture. Figures that merge or re-express a family (the
+    # paired differences, the cross-family CD) are supplementary companions.
+    (MAIN, r"^centrality_gain_boxplot_MMM_40_S_FP\.", "guided vs unguided on the MMM, where guidance is decisive (R4.2); panels are size x perturbation"),
+    (MAIN, r"^centrality_gain_boxplot_LRM_40_S_FP\.", "guided vs unguided on the LRM, where the headroom is modest; panels are size x rewiring"),
+    (MAIN, r"^ER_boxplot_S_FP_no_random\.", "method comparison on ER, the family with no planted orbit"),
+    (MAIN, r"^LRM_density40_boxplot_S_FP_no_random\.", "method comparison along the LRM rewiring ladder"),
+    (MAIN, r"^MMM_density40_boxplot_S_FP_no_random\.", "method comparison along the MMM perturbation ladder"),
+    (MAIN, r"^CD_ladder_MMM\.", "the ranking at every MMM rung, one Nemenyi panel per rung, size and density fixed a priori"),
     (MAIN, r"^fixed_points_by_method\.", "F/n against the 0.25n cap -- a V2 change against V1"),
     (MAIN, r"^execution_times\.", "cost of the comparison (R4.2)"),
     (MAIN, r"^real/real_data_headline\.", "the real-data headline (R2.4 / R4.1)"),
     (MAIN, r"^real_sc/headline_sprime\.", "the pi_LR result on 88 structural connectomes"),
+
+    # --- supplement: re-expressions of a main-body figure -----------------------
+    # The dodged ablation boxplot cannot show a degenerate guided arm: an arm at
+    # exactly 0 collapses to a hairline and reads as a missing box. The paired form
+    # is the same rows on the axis the Wilcoxon actually uses, so it is cited beside
+    # each ablation figure rather than replacing it.
+    (COMPANION, r"^centrality_gain_paired_", "paired-difference form of the ablation figure, which resolves arms whose S' is exactly 0"),
+    (COMPANION, r"^CD_headline_hardest_cell\.", "the ranking with the rung fixed and the family varying, the transpose of the main-body ladder"),
+    (COMPANION, r"^CD_ladder_LRM\.", "the LRM rung ladder in the main-body form, for the family the main body shows as a comparison boxplot"),
 
     # --- supplement: raw-S and with-random companions ---------------------------
     # Raw S is the same rows without the fixed-point normalisation, so it is a
@@ -66,9 +83,8 @@ RULES: list[tuple[int, str, str]] = [
 
     # --- supplement: the record a reviewer checks the main body against ---------
     (APPENDIX, r"^CD_(ER|BA|LRM|MMM)", "CD ladder, one figure per family x difficulty rung"),
-    (APPENDIX, r"^centrality_gain_boxplot_", "per-cell distribution behind the paired ablation figures"),
-    (APPENDIX, r"^centrality_gain_paired_", "remaining paired-ablation panels"),
-    (APPENDIX, r"_boxplot_S_FP_no_random\.", "method comparison on S', random dropped"),
+    (APPENDIX, r"^centrality_gain_boxplot_", "the ablation grid, the remaining family x density cells of the main-body figures"),
+    (APPENDIX, r"_boxplot_S_FP_no_random\.", "the comparison grid, the remaining family x density cells of the main-body figures"),
     (APPENDIX, r"_boxplot_S_FP\.", "same comparison with the random baseline, so the gap is visible"),
     (APPENDIX, r"^ts_arms_sprime\.", "the three taboo arms, including SGTS-A"),
     (APPENDIX, r"^stability\.", "restart-to-restart spread per method"),
