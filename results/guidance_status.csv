@@ -1,0 +1,32 @@
+arm,journal,trials_complete,trials_feasible,incumbent_trial,incumbent_sprime,knob,adopted,low,high,log_scale,choices,top_decile_mean,all_trials_mean,inert_end,inert_distance,at_off_corner,drift,note
+SGDE,de_centrality_sprime_graph,101,92,199,0.175654,centrality_division_constant,0.367445140684808,0.001,10.0,True,,0.251912,0.606509,hi,0.3587,False,on,-> ceiling: similarity matrix flat
+SGDE,de_centrality_sprime_graph,101,92,199,0.175654,centrality_weight,3.6156010681255246,0.01,5.0,True,,3.45163,1.865151,lo,0.9478,False,on,-> 0.0: guidance term contributes nothing
+SGDE,de_centrality_sprime_graph,101,92,199,0.175654,guidance_blend,mixture,,,,all|mixture,,,,,False,,"best-of-four across restarts, or one weighted mix"
+SGDE,de_centrality_sprime_graph,101,92,199,0.175654,w_betweenness,0.8753176947304717,0.0,1.0,False,,0.859159,0.768691,,,False,,mixture weight (unnormalised)
+SGDE,de_centrality_sprime_graph,101,92,199,0.175654,w_clustering,0.9442616820660276,0.0,1.0,False,,0.841944,0.365046,,,False,,mixture weight (unnormalised)
+SGDE,de_centrality_sprime_graph,101,92,199,0.175654,w_degree,0.6293286660298155,0.0,1.0,False,,0.53949,0.286909,,,False,,mixture weight (unnormalised)
+SGDE,de_centrality_sprime_graph,101,92,199,0.175654,w_eigenvector,0.24766117283140626,0.0,1.0,False,,0.330569,0.337059,,,False,,mixture weight (unnormalised)
+SGPSO,pso_centrality_sprime_graph,88,88,82,0.178912,centrality_division_constant,0.009036005717193886,0.001,10.0,True,,0.020815,0.17022,hi,0.761,False,on,-> ceiling: similarity matrix flat
+SGPSO,pso_centrality_sprime_graph,88,88,82,0.178912,centrality_weight,0.21650177842809887,0.01,5.0,True,,0.206953,0.276962,lo,0.4948,False,off,-> 0.0: guidance term contributes nothing
+SGPSO,pso_centrality_sprime_graph,88,88,82,0.178912,guidance_blend,mixture,,,,all|mixture,,,,,False,,"best-of-four across restarts, or one weighted mix"
+SGPSO,pso_centrality_sprime_graph,88,88,82,0.178912,w_betweenness,0.38779928825365956,0.0,1.0,False,,0.490012,0.42427,,,False,,mixture weight (unnormalised)
+SGPSO,pso_centrality_sprime_graph,88,88,82,0.178912,w_clustering,0.05619133173829814,0.0,1.0,False,,0.090498,0.183852,,,False,,mixture weight (unnormalised)
+SGPSO,pso_centrality_sprime_graph,88,88,82,0.178912,w_degree,0.3816417208531222,0.0,1.0,False,,0.372479,0.361177,,,False,,mixture weight (unnormalised)
+SGPSO,pso_centrality_sprime_graph,88,88,82,0.178912,w_eigenvector,0.5465106878988422,0.0,1.0,False,,0.523822,0.591081,,,False,,mixture weight (unnormalised)
+SGQSA,qsa_centrality_sprime_graph,242,242,498,0.129157,centrality_division_constant,0.017220241956482377,0.001,10.0,True,,0.009525,0.043208,hi,0.691,False,on,-> ceiling: similarity matrix flat
+SGQSA,qsa_centrality_sprime_graph,242,242,498,0.129157,centrality_weight,0.0562769614274713,0.01,5.0,True,,0.048892,0.078527,lo,0.278,False,off,-> 0.0: guidance term contributes nothing
+SGQSA,qsa_centrality_sprime_graph,242,242,498,0.129157,guidance_blend,mixture,,,,all|mixture,,,,,False,,"best-of-four across restarts, or one weighted mix"
+SGQSA,qsa_centrality_sprime_graph,242,242,498,0.129157,w_betweenness,0.11459097527978843,0.0,1.0,False,,0.29958,0.309716,,,False,,mixture weight (unnormalised)
+SGQSA,qsa_centrality_sprime_graph,242,242,498,0.129157,w_clustering,0.8818728084380846,0.0,1.0,False,,0.899015,0.859227,,,False,,mixture weight (unnormalised)
+SGQSA,qsa_centrality_sprime_graph,242,242,498,0.129157,w_degree,0.18093905222165735,0.0,1.0,False,,0.265078,0.323546,,,False,,mixture weight (unnormalised)
+SGQSA,qsa_centrality_sprime_graph,242,242,498,0.129157,w_eigenvector,0.704707292222004,0.0,1.0,False,,0.744338,0.749749,,,False,,mixture weight (unnormalised)
+SGSA,sa_centrality_sprime_graph,111,111,383,0.131512,division_constant,0.2776267745100126,0.001,10.0,True,,0.532369,0.458358,hi,0.3891,False,off,"-> ceiling: similarity matrix flat, biases nothing"
+SGSA,sa_centrality_sprime_graph,111,111,383,0.131512,guidance_blend,mixture,,,,all|mixture,,,,,False,,"best-of-four across restarts, or one weighted mix"
+SGSA,sa_centrality_sprime_graph,111,111,383,0.131512,w_betweenness,0.17947344005993215,0.0,1.0,False,,0.24131,0.302444,,,False,,mixture weight (unnormalised)
+SGSA,sa_centrality_sprime_graph,111,111,383,0.131512,w_clustering,0.42498679859705496,0.0,1.0,False,,0.436998,0.392397,,,False,,mixture weight (unnormalised)
+SGSA,sa_centrality_sprime_graph,111,111,383,0.131512,w_degree,0.7073212194143415,0.0,1.0,False,,0.741506,0.739175,,,False,,mixture weight (unnormalised)
+SGSA,sa_centrality_sprime_graph,111,111,383,0.131512,w_eigenvector,0.016497060306695836,0.0,1.0,False,,0.079729,0.141646,,,False,,mixture weight (unnormalised)
+SGTS,tabu_centrality_sprime_graph,240,240,197,0.111824,beta,0.0013501437261933295,0.001,1.0,True,,0.001392,0.009359,hi,0.9565,False,on,"-> ceiling: similarity matrix flat, biases nothing"
+SGTS,tabu_centrality_sprime_graph,240,240,197,0.111824,bias_strength,0.0722684182740041,0.01,1.0,True,,0.08128,0.081693,lo,0.4295,False,off,-> 0.0: no reordering of scanned moves
+SGTS,tabu_centrality_sprime_graph,240,240,197,0.111824,candidate_fraction,0.9967203619858049,0.05,1.0,False,,0.969441,0.945023,hi,0.0035,True,off,"-> 1.0: full neighbourhood scanned, mask inert"
+SGTS,tabu_centrality_sprime_graph,240,240,197,0.111824,guidance_blend,all,,,,all|mixture,,,,,False,,"best-of-four across restarts, or one weighted mix"

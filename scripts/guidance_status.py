@@ -14,9 +14,19 @@ the best decile against the mean over all feasible trials. The comparison is the
 informative half: a knob whose top-decile mean sits at the "off" end while the
 overall mean does not is a tuner actively walking towards off.
 
-    python scripts/guidance_status.py
+    python scripts/guidance_status.py                    # the console report
+    python scripts/guidance_status.py --csv results/guidance_status.csv \
+        --tex tables/guidance_status.tex                 # the supplementary table
+
+The journals are pulled from the cluster into `runs/optuna/`, so both artifacts
+are written here; both are regenerable and neither is ever hand-edited. They are
+method-adaptive -- an arm joins the table when its journal appears, so SGPSO and
+SGGA need no edit here. SGBASIN is excluded by default (`--exclude`): its guided
+form is an experiment rather than a reported arm, and the search walked its
+weight towards off. Pass `--exclude ""` to keep every arm.
 """
 import argparse
+import csv
 import glob
 import os
 import sys
@@ -65,8 +75,36 @@ OFF = {
 # read as a guidance knob gone flat.
 GUIDED = ("centrality", "sgts")
 
+#: Journal stem -> the label the paper uses. Anything unlisted keeps its stem, so
+#: an arm whose journal appears later still reaches the table -- it is named, not
+#: dropped.
+ARM_LABEL = {
+    "sa_centrality": "SGSA",
+    "qsa_centrality": "SGQSA",
+    "tabu_centrality": "SGTS",
+    "de_centrality": "SGDE",
+    "pso_centrality": "SGPSO",
+    "ga_cg": "SGGA",
+    "basin_centrality": "SGBASIN",
+}
 
-def report(path):
+#: Knobs the supplementary table carries. The four mixture weights are searched
+#: unnormalised and are only interpretable as shares, which the console report
+#: prints and the table would only make look precise.
+TABLE_KNOBS = ("centrality_weight", "bias_strength", "candidate_fraction",
+               "beta", "division_constant", "centrality_division_constant")
+
+
+def arm_label(journal_stem):
+    """`sa_centrality_sprime_graph` -> `SGSA`, unknown stems unchanged."""
+    for suffix in ("_sprime_graph", "_sprime_pairs", "_s_graph", "_s_pairs"):
+        if journal_stem.endswith(suffix):
+            journal_stem = journal_stem[: -len(suffix)]
+            break
+    return ARM_LABEL.get(journal_stem, journal_stem)
+
+
+def report(path, rows=None):
     import optuna
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
@@ -104,6 +142,8 @@ def report(path):
         if isinstance(vals[0], str):
             from collections import Counter
             print(f"  {k:30s} best={at_best}  top10%={Counter(tops).most_common(3)}")
+            record(rows, name, best, feasible, complete, k, at_best,
+                   note=note, choices=sorted(set(vals)))
             continue
         m_all, m_top = sum(vals) / len(vals), (sum(tops) / len(tops)) if tops else float("nan")
         if at_best is None:
@@ -114,26 +154,95 @@ def report(path):
             print(f"  {k:30s} best=not sampled  top10%_mean={m_top:.4g}  "
                   f"all_mean={m_all:.4g}")
             continue
-        flag = ""
+        flag, corner_flag, drift, dist = "", False, "", None
         if off is not None and at_best is not None:
-            lo, hi = min(vals), max(vals)
-            span = (hi - lo) or 1.0
-            corner = hi if off == "hi" else lo
-            # Within 10% of the observed span of the inert end: effectively off.
-            if abs(at_best - corner) <= 0.10 * span:
+            dist = inert_distance(at_best, best.distributions.get(k), off, vals)
+            drift = ("off" if (m_top - m_all) * (1 if off == "hi" else -1) > 0
+                     else "on")
+            # Within 10% of the searched range of the inert end: effectively off.
+            if dist <= 0.10:
+                corner_flag = True
                 flag = "  <-- AT THE OFF CORNER"
             # Which way the good trials are pulling. This is the informative
             # half: a knob whose top decile sits nearer the inert end than the
             # field does is a tuner walking towards off, even from mid-range.
-            elif (m_top - m_all) * (1 if off == "hi" else -1) > 0:
+            elif drift == "off":
                 flag = "  (top decile drifting towards off)"
             else:
                 flag = "  (top decile drifting towards on)"
         print(f"  {k:30s} best={at_best:.4g}  top10%_mean={m_top:.4g}  "
               f"all_mean={m_all:.4g}  off={off}{flag}")
         print(f"  {'':30s} {note}")
+        record(rows, name, best, feasible, complete, k, at_best,
+               note=note, top_mean=m_top, all_mean=m_all, off_end=off,
+               at_off_corner=corner_flag, drift=drift, inert_dist=dist)
 
     blend_report(feasible)
+
+
+def inert_distance(value, dist, off_end, observed):
+    """Where the adopted value sits between the knob's inert and live bounds.
+
+    0 is the inert end, 1 the live one. Measured against the **declared** bounds,
+    which is what the table prints -- an earlier version used the observed span,
+    so a knob the sampler had only explored in a narrow band read as "at the
+    inert end" while the printed range said otherwise. And measured in the knob's
+    own scale: `centrality_weight` is searched log-uniform over [0.01, 5], where
+    0.056 is a quarter of the way up and 10% of the *linear* span would call
+    everything below 0.51 inert.
+    """
+    import math
+
+    lo, hi = getattr(dist, "low", None), getattr(dist, "high", None)
+    if lo is None or hi is None:
+        lo, hi = min(observed), max(observed)
+    if getattr(dist, "log", False) and lo > 0:
+        value, lo, hi = math.log(value), math.log(lo), math.log(hi)
+    span = (hi - lo) or 1.0
+    corner = hi if off_end == "hi" else lo
+    return min(1.0, abs(value - corner) / span)
+
+
+def record(rows, journal, best, feasible, complete, knob, at_best, note="",
+           top_mean=None, all_mean=None, off_end=None, at_off_corner=False,
+           drift="", choices=None, inert_dist=None):
+    """One long-format row per (arm, knob), the source of truth for the table.
+
+    Long rather than wide because the knob sets are ragged and stay ragged: SGSA
+    has no strength knob at all (its guidance has no off switch -- the similarity
+    matrix always steers the move sampler, and only `division_constant` sets how
+    peaked it is), SGTS has two channels and the population arms one. A wide
+    table would need a column per knob and a hole per arm.
+
+    The declared bounds come from the trial's own distribution, not from the
+    tuning script, so the range in the table is the range that was searched even
+    if the script is later edited.
+    """
+    if rows is None:
+        return
+    dist = best.distributions.get(knob)
+    rows.append({
+        "arm": arm_label(journal),
+        "journal": journal,
+        "trials_complete": len(complete),
+        "trials_feasible": len(feasible),
+        "incumbent_trial": best.number,
+        "incumbent_sprime": round(best.value, 6),
+        "knob": knob,
+        "adopted": at_best,
+        "low": getattr(dist, "low", None),
+        "high": getattr(dist, "high", None),
+        "log_scale": getattr(dist, "log", None),
+        "choices": "|".join(choices) if choices else None,
+        "top_decile_mean": None if top_mean is None else round(top_mean, 6),
+        "all_trials_mean": None if all_mean is None else round(all_mean, 6),
+        "inert_end": off_end,
+        # 0 = at the inert end of the searched range, 1 = at the live end.
+        "inert_distance": None if inert_dist is None else round(inert_dist, 4),
+        "at_off_corner": at_off_corner,
+        "drift": drift,
+        "note": note,
+    })
 
 
 def blend_report(feasible):
@@ -185,15 +294,106 @@ def blend_report(feasible):
             f"{k[2:]}={shares[k]:.3f}" for k in keys))
 
 
+#: How each knob enters its method, in the units the table reports. Written here
+#: rather than in the caption so the units cannot drift away from the numbers.
+UNITS = {
+    "centrality_weight": "weight of the guidance term, relative to the objective",
+    "bias_strength": "shift of the move ranking, in SD of the candidate $S'$",
+    "candidate_fraction": "share of the swap neighbourhood scanned",
+    "beta": "similarity denominator: $M_{ij}=(|c_i-c_j|+\\beta)^{-1}$",
+    "division_constant": "similarity denominator, as $\\beta$ above",
+    "centrality_division_constant": "similarity denominator, as $\\beta$ above",
+}
+
+TEX_HEAD = r"""% Generated by scripts/guidance_status.py -- do not edit.
+% Regenerate after any tuning search finishes; the arm set is read off the
+% journals, so a new arm joins by appearing rather than by an edit here.
+\begin{tabular}{llrrrrr}
+\toprule
+Arm & Guidance parameter & Range & Adopted & Best decile & All trials
+ & From inert \\
+\midrule
+"""
+
+TEX_FOOT = "\\bottomrule\n\\end{tabular}\n"
+
+
+def fmt(x):
+    if x is None:
+        return "--"
+    return f"{x:.4g}"
+
+
+def write_tex(rows, path):
+    """One block per arm, one line per guidance knob it searched.
+
+    Numbers only: no cell is marked up, and the verdict columns the console
+    report prints (the inert-corner flag, the direction the best decile pulls)
+    stay out of the table. `From inert` already places every adopted value in
+    its own searched range, and the best-decile and all-trials means are printed
+    side by side, so the reader draws the comparison rather than being handed
+    it. The CSV keeps the derived flags for anyone who wants them.
+    """
+    body = []
+    for arm in sorted({r["arm"] for r in rows}):
+        block = [r for r in rows if r["arm"] == arm and r["knob"] in TABLE_KNOBS]
+        if not block:
+            continue
+        meta = block[0]
+        head = (f"\\multicolumn{{7}}{{l}}{{\\textit{{{arm}}} "
+                f"({meta['trials_feasible']} feasible of "
+                f"{meta['trials_complete']} trials, incumbent "
+                f"$S'={meta['incumbent_sprime']:.5f}$)}} \\\\")
+        body.append(head)
+        for r in sorted(block, key=lambda r: r["knob"]):
+            body.append(
+                f"  & {r['knob'].replace('_', chr(92) + '_')} "
+                f"& [{fmt(r['low'])}, {fmt(r['high'])}] & {fmt(r['adopted'])} "
+                f"& {fmt(r['top_decile_mean'])} & {fmt(r['all_trials_mean'])} "
+                f"& {fmt(r['inert_distance'])} \\\\")
+        body.append("\\midrule")
+    if body and body[-1] == "\\midrule":
+        body.pop()
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w") as fh:
+        fh.write(TEX_HEAD + "\n".join(body) + "\n" + TEX_FOOT)
+    print(f"\nwrote {path}")
+
+
+def write_csv(rows, path):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
+        w.writeheader()
+        w.writerows(rows)
+    print(f"wrote {path} ({len(rows)} rows)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", default="runs/optuna")
+    ap.add_argument("--csv", help="write the long-format record here")
+    ap.add_argument("--tex", help="write the supplementary table fragment here")
+    ap.add_argument("--exclude", default="basin",
+                    help="comma-separated journal substrings to skip "
+                         "(default: basin; pass an empty string to keep all)")
     cfg = ap.parse_args()
+    skip = [s for s in cfg.exclude.split(",") if s]
+    rows = []
     for p in sorted(glob.glob(os.path.join(cfg.dir, "*.journal"))):
+        if any(s in os.path.basename(p) for s in skip):
+            continue
         try:
-            report(p)
+            report(p, rows)
         except Exception as exc:
             print(f"{os.path.basename(p)}: unreadable ({exc})")
+    if not rows:
+        print("\nno guided arm found -- nothing written")
+        return
+    if cfg.csv:
+        write_csv(rows, cfg.csv)
+    if cfg.tex:
+        write_tex(rows, cfg.tex)
 
 
 if __name__ == "__main__":
