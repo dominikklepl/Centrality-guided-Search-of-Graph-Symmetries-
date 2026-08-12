@@ -1,0 +1,47 @@
+{
+  "method": "tabu",
+  "metric": "sprime",
+  "weighting": "graph",
+  "feasibility": "constraint",
+  "study_name": "tabu_optimization",
+  "best_value": 0.09284575429751442,
+  "best_params": {
+    "tenure_lo_ratio": 1.2489135139452745,
+    "tenure_span": 3.7758228588124056e-05
+  },
+  "resolved_params": {
+    "iterations": 30000,
+    "tenure_lo_ratio": 1.2489135139452745,
+    "tenure_span": 3.7758228588124056e-05,
+    "seed": 42,
+    "patience": null
+  },
+  "best_constraint": [
+    0.0,
+    0.0
+  ],
+  "best_is_feasible": true,
+  "best_n_collapsed": 0,
+  "best_max_violation": 0.0,
+  "collapse_fraction": 0.25,
+  "n_trials_feasible": 92,
+  "unconstrained_best_value": 0.09284575429751442,
+  "constraint_quantiles": {
+    "q0": 0.0,
+    "q10": 0.0,
+    "q25": 0.0,
+    "q50": 0.0,
+    "q75": 0.0,
+    "q90": 0.0,
+    "q100": 0.0
+  },
+  "n_trials_total": 500,
+  "n_trials_complete": 92,
+  "n_trials_pruned": 408,
+  "seed": 42,
+  "data_dir": "data/training/",
+  "pruner": "median",
+  "prune_batches": 2,
+  "graph_workers": 32,
+  "concurrent_trials": 1
+}

@@ -1,0 +1,48 @@
+{
+  "method": "qsa",
+  "metric": "sprime",
+  "weighting": "graph",
+  "feasibility": "constraint",
+  "study_name": "qsa_optimization",
+  "best_value": 0.09420427767067854,
+  "best_params": {
+    "c": 1.596950334578271,
+    "init_method": "barycenter",
+    "tol": 1.232962316365983e-09
+  },
+  "resolved_params": {
+    "c": 1.596950334578271,
+    "init_method": "barycenter",
+    "tol": 1.232962316365983e-09,
+    "max_iter": 100000,
+    "n_runs": 4
+  },
+  "best_constraint": [
+    0.0,
+    0.0
+  ],
+  "best_is_feasible": true,
+  "best_n_collapsed": 0,
+  "best_max_violation": 0.0,
+  "collapse_fraction": 0.25,
+  "n_trials_feasible": 119,
+  "unconstrained_best_value": 0.09420427767067854,
+  "constraint_quantiles": {
+    "q0": 0.0,
+    "q10": 0.0,
+    "q25": 0.0,
+    "q50": 0.0,
+    "q75": 0.0,
+    "q90": 0.0,
+    "q100": 0.0
+  },
+  "n_trials_total": 500,
+  "n_trials_complete": 119,
+  "n_trials_pruned": 381,
+  "seed": 42,
+  "data_dir": "data/training/",
+  "pruner": "median",
+  "prune_batches": 2,
+  "graph_workers": 32,
+  "concurrent_trials": 1
+}

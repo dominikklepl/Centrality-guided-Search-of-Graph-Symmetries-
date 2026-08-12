@@ -1,0 +1,94 @@
+{
+  "method": "sa_hybrid",
+  "metric": "sprime",
+  "weighting": "graph",
+  "feasibility": "constraint",
+  "study_name": "sa_hybrid_optimization",
+  "best_value": 0.1314616292103591,
+  "best_params": {
+    "temp": 0.002294217656525627,
+    "runs": 10,
+    "pc_hi": 0.005078870153504432,
+    "pc_ratio": 12.032063970811441,
+    "division_constant": 0.11061179957363379,
+    "peak_scale": 0.3386234930416247,
+    "policy": "ucb1",
+    "w_eigenvector": 0.3963813382990001,
+    "w_betweenness": 0.6085192361890275,
+    "w_degree": 0.9598055153835829,
+    "w_clustering": 0.4564032519512794,
+    "ucb_c": 0.4635798170988318
+  },
+  "resolved_params": {
+    "temp": 0.002294217656525627,
+    "runs": 10,
+    "policy": "ucb1",
+    "arms": [
+      [
+        "plain",
+        null,
+        1.0,
+        0.0
+      ],
+      [
+        "guide_lo",
+        "guided",
+        1.0,
+        0.06110929058641025
+      ],
+      [
+        "guide_hi",
+        "guided",
+        1.0,
+        0.005078870153504432
+      ],
+      [
+        "peaked",
+        "guided",
+        0.3386234930416247,
+        0.005078870153504432
+      ]
+    ],
+    "division_constant": 0.11061179957363379,
+    "centrality_type": "mixture",
+    "weights": {
+      "eigenvector": 0.3963813382990001,
+      "betweenness": 0.6085192361890275,
+      "degree": 0.9598055153835829,
+      "clustering": 0.4564032519512794
+    },
+    "steps": null,
+    "patience": 40000,
+    "spend_per_node": 2000,
+    "plain_runs": 4,
+    "ucb_c": 0.4635798170988318
+  },
+  "best_constraint": [
+    0.0,
+    0.0
+  ],
+  "best_is_feasible": true,
+  "best_n_collapsed": 0,
+  "best_max_violation": 0.0,
+  "collapse_fraction": 0.25,
+  "n_trials_feasible": 194,
+  "unconstrained_best_value": 0.1314616292103591,
+  "constraint_quantiles": {
+    "q0": 0.0,
+    "q10": 0.0,
+    "q25": 0.0,
+    "q50": 0.0,
+    "q75": 0.0,
+    "q90": 0.0,
+    "q100": 0.0
+  },
+  "n_trials_total": 500,
+  "n_trials_complete": 194,
+  "n_trials_pruned": 306,
+  "seed": 42,
+  "data_dir": "data/training/",
+  "pruner": "median",
+  "prune_batches": 2,
+  "graph_workers": 32,
+  "concurrent_trials": 1
+}
