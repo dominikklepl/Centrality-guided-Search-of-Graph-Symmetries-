@@ -1,0 +1,70 @@
+budget = 8 restarts x 11250 iterations = 90000 per graph per method
+10 cells x 4 methods x 10 graphs = 400 runs on 6 workers
+  25/400
+  50/400
+  75/400
+  100/400
+  125/400
+  150/400
+  175/400
+  200/400
+  225/400
+  250/400
+  275/400
+  300/400
+  325/400
+  350/400
+  375/400
+  400/400
+
+  fam           cell       method     S'_med d_vs_plain     win%   %<=bnd
+  MMM    pert4 d0.15        plain    0.01778                          50%
+  MMM    pert4 d0.15   sgts_tuned    0.00626   -0.00101      50%      80%
+  MMM    pert4 d0.15   bias_fixed    0.00606   -0.01152      50%     100%
+  MMM    pert4 d0.15       hybrid    0.00606   -0.01152      50%     100%
+                         selected {'bias_hi': 6, 'bias_lo': 4}
+  MMM    pert4 d0.40        plain    0.07580                          10%
+  MMM    pert4 d0.40   sgts_tuned    0.07293   -0.00909      70%       0%
+  MMM    pert4 d0.40   bias_fixed    0.02101   -0.03919      90%      50%
+  MMM    pert4 d0.40       hybrid    0.00646   -0.06469      90%      90%
+                         selected {'bias_hi': 1, 'mask': 9}
+  MMM    pert8 d0.15        plain    0.03071                          30%
+  MMM    pert8 d0.15   sgts_tuned    0.01152   -0.01420      70%      90%
+  MMM    pert8 d0.15   bias_fixed    0.01152   -0.01919      70%     100%
+  MMM    pert8 d0.15       hybrid    0.01152   -0.01919      70%     100%
+                         selected {'bias_hi': 6, 'bias_lo': 4}
+  MMM    pert8 d0.40        plain    0.08081                           0%
+  MMM    pert8 d0.40   sgts_tuned    0.06949   -0.00162      80%      10%
+  MMM    pert8 d0.40   bias_fixed    0.05152   -0.02101     100%      30%
+  MMM    pert8 d0.40       hybrid    0.01253   -0.06222     100%      80%
+                         selected {'bias_hi': 4, 'mask': 6}
+  MMM   pert16 d0.15        plain    0.03879                          40%
+  MMM   pert16 d0.15   sgts_tuned    0.02303   -0.00885      60%      90%
+  MMM   pert16 d0.15   bias_fixed    0.02263   -0.01576      60%     100%
+  MMM   pert16 d0.15       hybrid    0.02263   -0.01576      60%     100%
+                         selected {'bias_hi': 5, 'bias_lo': 5}
+  MMM   pert16 d0.40        plain    0.09051                           0%
+  MMM   pert16 d0.40   sgts_tuned    0.07576   -0.00667      70%       0%
+  MMM   pert16 d0.40   bias_fixed    0.06323   -0.02965     100%      20%
+  MMM   pert16 d0.40       hybrid    0.02545   -0.04930     100%      60%
+                         selected {'bias_hi': 1, 'mask': 8, 'plain': 1}
+   BA          d0.15        plain    0.13275                            -
+   BA          d0.15   sgts_tuned    0.13475   +0.00077      10%        -
+   BA          d0.15   bias_fixed    0.14545   +0.01181       0%        -
+   BA          d0.15       hybrid    0.13336   +0.00002      40%        -
+                         selected {'bias_lo': 4, 'plain': 6}
+   BA          d0.40        plain    0.25376                            -
+   BA          d0.40   sgts_tuned    0.26323   +0.01028       0%        -
+   BA          d0.40   bias_fixed    0.27515   +0.02231       0%        -
+   BA          d0.40       hybrid    0.25361   +0.00046      40%        -
+                         selected {'bias_lo': 2, 'plain': 8}
+   ER          d0.15        plain    0.14850                            -
+   ER          d0.15   sgts_tuned    0.14909   +0.00039      40%        -
+   ER          d0.15   bias_fixed    0.15960   +0.01049       0%        -
+   ER          d0.15       hybrid    0.14929   +0.00039      20%        -
+                         selected {'bias_lo': 6, 'plain': 4}
+   ER          d0.40        plain    0.31606                            -
+   ER          d0.40   sgts_tuned    0.31596   +0.00020      40%        -
+   ER          d0.40   bias_fixed    0.32343   +0.00768      10%        -
+   ER          d0.40       hybrid    0.31535   -0.00081      60%        -
+                         selected {'bias_lo': 7, 'plain': 3}
