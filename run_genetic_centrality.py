@@ -17,6 +17,13 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(PROJECT_ROOT)
 
+# The tuned configuration reaches the GA through the environment, and both
+# params.py and fitness.py read it at import time, so this must run BEFORE the
+# import below -- see src/utils/ga_params.py.
+from src.utils.ga_params import apply_tuned_ga_params  # noqa: E402
+
+apply_tuned_ga_params("ga_cg")
+
 # Import utility functions and genetic algorithm
 from src.genetic_algorithm.genetic import islands, k as NUM_ISLANDS  # noqa: E402
 from src.utils.cluster import available_cores  # noqa: E402
@@ -280,15 +287,24 @@ def main():
     all_tasks = []
     file_results = {}
 
-    # Global position of each (file, graph_idx) pair across all graph types.
-    # Sharding uses this counter rather than the position in all_tasks, so a
-    # graph always belongs to the same shard no matter how many graphs have
-    # already been completed by earlier jobs.
+    # Global position of each *file* across all graph types. Sharding is by cell
+    # rather than by graph, and by this counter rather than by the position in
+    # all_tasks, so a cell always belongs to the same shard no matter how many
+    # graphs earlier jobs already finished.
+    #
+    # Cell, not graph, because `collect_results_for_file` writes the cell's
+    # `{algo}_time_{stem}.csv` from the graphs *this invocation* ran, and
+    # `collect_results.py` takes its rows from that timing file -- so two shards
+    # splitting one cell would each write a 1/NUM_TASKS timing file over the
+    # other's, and the collected table would hold a fraction of the cell.
     global_pos = 0
 
     for graph_type, files in sorted(all_files.items()):
         print(f"Scheduling {graph_type} graphs...")
         for file in sorted(files):
+            pos, global_pos = global_pos, global_pos + 1
+            if args.num_tasks > 1 and pos % args.num_tasks != args.task_index:
+                continue
             try:
                 with open(file, 'rb') as f:
                     data = pickle.load(f)
@@ -296,10 +312,7 @@ def main():
                 print(f"  {file}: {num_graphs} graphs")
 
                 for graph_idx in range(num_graphs):
-                    pos, global_pos = global_pos, global_pos + 1
                     if args.index is not None and graph_idx != args.index:
-                        continue
-                    if args.num_tasks > 1 and pos % args.num_tasks != args.task_index:
                         continue
                     if is_already_processed(file, graph_idx, graph_type, algorithm="GA-CG"):
                         print(f"  Skipping already processed graph {graph_idx} in {file}")
@@ -310,7 +323,7 @@ def main():
                 traceback.print_exc()
 
     if args.num_tasks > 1:
-        print(f"Shard {args.task_index}/{args.num_tasks} of {global_pos} graphs")
+        print(f"Shard {args.task_index}/{args.num_tasks} of {global_pos} cells")
 
     print(f"Scheduled {len(all_tasks)} total graph processing tasks")
     if not all_tasks:

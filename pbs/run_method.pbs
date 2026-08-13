@@ -19,9 +19,12 @@
 # The run scripts parallelise internally over graphs with available_cores(),
 # which reads $NCPUS, so one job fills the whole chunk.
 #
-# GA and SGGA are too slow for one chunk, so they are sharded over graphs. The
-# shards are disjoint and each writes only its own graphs' files, so they can
-# run concurrently against the same OUTDIR:
+# GA and SGGA are too slow for one chunk, so they are sharded over *cells* --
+# one shard owns a whole `{stem}.p` and nobody else touches it, so the shards can
+# run concurrently against the same OUTDIR. Sharding over graphs cannot: a cell's
+# `{algo}_time_{stem}.csv` is written from the graphs one invocation ran, and
+# `collect_results.py` takes its rows from that file, so two shards splitting a
+# cell would each overwrite the other with a 1/NUM_TASKS timing file.
 #
 #   for i in $(seq 0 7); do
 #       qsub -v RUNNER=run_genetic.py,NUM_TASKS=8,TASK_INDEX=$i,EXTRA="--restarts 5 --parallel" \
