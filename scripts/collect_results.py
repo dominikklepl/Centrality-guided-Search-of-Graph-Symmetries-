@@ -125,7 +125,7 @@ def extract_graph_info(filename):
         # The reported set. ACO is deliberately absent: V1 did not report it and
         # no reviewer asked for it, so it is dropped from V2 (the code stays in
         # the tree). DE and SGDE are the R4.2 additions.
-        if part in ['annealing', 'annealing_centrality', 'basin', 'pso', 'pso_centrality', 'de', 'de_centrality', 'GA', 'ga_cg', 'random', 'qsa', 'tabu', 'tabu_centrality']:
+        if part in ['annealing', 'annealing_centrality', 'annealing_hybrid', 'basin', 'basin_centrality', 'basin_hybrid', 'pso', 'pso_centrality', 'de', 'de_centrality', 'GA', 'ga_cg', 'random', 'qsa', 'qsa_centrality', 'qsa_hybrid', 'tabu', 'tabu_centrality', 'tabu_hybrid']:
             optimization_method = part
             break
     
@@ -134,15 +134,20 @@ def extract_graph_info(filename):
     for part in path_parts:
         # 'SC' is the real-connectome case study (task card compute-02); it only
         # appears when the runners were pointed at data/real/graphs.
-        if part in ['BA', 'ER', 'LRM_ER_rewired', 'SC']:
+        if part in ['BA', 'ER', 'LRM_ER_rewired', 'MMM_swapped', 'SC']:
             graph_type = part
             break
-    
+
     # If not found in path, try to extract from filename
     if not graph_type:
-        graph_type_match = re.search(r'_(BA|ER|LRM_ER_rewired|SC)_', basename)
+        # The MMM's solution filenames carry `MMM`, not the directory's
+        # `MMM_swapped`, so both spellings have to match here.
+        graph_type_match = re.search(r'_(BA|ER|LRM_ER_rewired|MMM_swapped|MMM|SC)_', basename)
         if graph_type_match:
             graph_type = graph_type_match.group(1)
+            if graph_type == 'MMM':
+                # One spelling in the collected table, whichever route found it.
+                graph_type = 'MMM_swapped'
     
     # Extract size (nNodes parameter)
     size_match = re.search(r'nNodes(\d+)', basename)
@@ -152,13 +157,21 @@ def extract_graph_info(filename):
     density_match = re.search(r'density(\d+|OMSTk?\d*)', basename)
     density = density_match.group(1) if density_match else 'unknown'
     
-    # Extract rewired parameter for LRM_ER_rewired graphs
+    # The per-family difficulty axis. One column, two meanings, because they are
+    # never compared across families: for LRM_ER_rewired it is the number of
+    # rewired edges, for MMM_swapped the number of degree-preserving double-edge
+    # swaps. BA and ER have no such axis and keep 0. Every table stratifies by
+    # graph_type first, so the two can never be pooled by accident.
     rewired = 0  # Default value for all graphs
     if graph_type == 'LRM_ER_rewired':
         # Try to extract rewired parameter from filename (format like 'rew5')
         rewired_match = re.search(r'rew(\d+)', basename)
         if rewired_match:
             rewired = rewired_match.group(1)
+    elif graph_type == 'MMM_swapped':
+        pert_match = re.search(r'pert(\d+)', basename)
+        if pert_match:
+            rewired = pert_match.group(1)
     
     return graph_type, size, density, optimization_method, rewired
 
@@ -184,6 +197,15 @@ def collect_results(base_dir, output_file):
             # Skip files that contain "Permutations" in their path
             if "Permutations" in file_path:
                 # print(f"Skipping permutation file: {file_path}")
+                continue
+
+            # Take only the per-cell timing files, which every runner writes as
+            # `{algo}_time_{stem}.csv` (`collect_results_for_file`). Globbing all
+            # CSVs instead swept in SGTS-A's per-graph bandit logs,
+            # `tabu_hybrid_{stem}_arms_sim{i}.csv`, which sit beside the timing
+            # file rather than under Permutations/ -- 4400 of them, giving
+            # tabu_hybrid 26400 rows against every other method's 4400.
+            if "_time_" not in os.path.basename(file_path):
                 continue
                 
             # Read the CSV file

@@ -1,0 +1,86 @@
+{
+  "n_graphs": 60,
+  "n_collapsed": 5,
+  "overall": {
+    "adopted": 0.09215429675086535,
+    "rejected": 0.08884200601794395
+  },
+  "on_collapsed": {
+    "adopted": 0.12203015674006494,
+    "rejected": 0.06919044543919835
+  },
+  "on_clean": {
+    "adopted": 0.08943830947911993,
+    "rejected": 0.09062851152510264
+  },
+  "rejected_repaired": 0.09324531529301616,
+  "collapsed_detail": [
+    {
+      "index": 10,
+      "n": 20,
+      "F_rejected": 16,
+      "F_adopted": 10,
+      "D_rejected": 11.999999999999998,
+      "D_adopted": 32.00000000000001,
+      "sprime_rejected": 0.0857142857142857,
+      "sprime_adopted": 0.11034482758620692
+    },
+    {
+      "index": 11,
+      "n": 20,
+      "F_rejected": 18,
+      "F_adopted": 6,
+      "D_rejected": 4.0,
+      "D_adopted": 28.000000000000004,
+      "sprime_rejected": 0.05405405405405406,
+      "sprime_adopted": 0.08000000000000002
+    },
+    {
+      "index": 17,
+      "n": 50,
+      "F_rejected": 48,
+      "F_adopted": 14,
+      "D_rejected": 4.0,
+      "D_adopted": 415.99999999999994,
+      "sprime_rejected": 0.020618556701030927,
+      "sprime_adopted": 0.18342151675485005
+    },
+    {
+      "index": 26,
+      "n": 20,
+      "F_rejected": 14,
+      "F_adopted": 1,
+      "D_rejected": 8.000000000000002,
+      "D_adopted": 32.00000000000001,
+      "sprime_rejected": 0.040404040404040414,
+      "sprime_adopted": 0.08421052631578949
+    },
+    {
+      "index": 27,
+      "n": 20,
+      "F_rejected": 12,
+      "F_adopted": 4,
+      "D_rejected": 36.0,
+      "D_adopted": 56.0,
+      "sprime_rejected": 0.14516129032258066,
+      "sprime_adopted": 0.15217391304347827
+    }
+  ],
+  "data": "data/training/",
+  "adopted": {
+    "trial": 58,
+    "params": {
+      "tenure_lo_ratio": 0.7823133576911527,
+      "tenure_span": 0.0010138715144962585
+    },
+    "search_value": 0.09215429675086535
+  },
+  "rejected": {
+    "trial": 395,
+    "params": {
+      "tenure_lo_ratio": 1.4989283522963606,
+      "tenure_span": 0.0003979797977633232
+    },
+    "search_value": 0.08884200601794395
+  }
+}

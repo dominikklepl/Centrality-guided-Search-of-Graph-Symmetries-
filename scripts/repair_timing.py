@@ -22,6 +22,12 @@ averaging over a silently smaller sample. That flag is the reason this is a
 repair and not a forgery: the S' numbers are exactly the ones the runner
 produced, and no time is invented.
 
+A timing file that is merely *short* is the same defect one collection earlier
+-- the invocation that wrote it held only its own graphs in `file_results` -- so
+those cells are filled rather than skipped: the measured rows are kept verbatim
+with `Timing_Reconstructed = 0` and only the missing `Graph_Index` values are
+reconstructed. So a repaired cell can be split honestly when time is reported.
+
 The combined `{method}_{stem}.p` is *not* rebuilt -- nothing reads it (every
 consumer walks `Permutations/`), and it would be a second copy of data already
 on disk.
@@ -31,7 +37,6 @@ on disk.
 """
 
 import argparse
-import csv
 import os
 import pickle
 import re
@@ -116,9 +121,26 @@ def main():
             gdir = os.path.join(mdir, graph_type)
             perm_dir = os.path.join(gdir, "Permutations")
             timing = os.path.join(gdir, f"{method}_time_{stem}.csv")
-            if not os.path.isdir(perm_dir) or os.path.exists(timing):
+            if not os.path.isdir(perm_dir):
                 continue
+            # A timing file that is *shorter* than the solved set is the same
+            # defect one collection earlier: the invocation that wrote it had
+            # only its own graphs in `file_results`. Keep its measured rows --
+            # they are the only real clock this cell will ever have -- and fill
+            # the gaps, so `Timing_Reconstructed` splits the cell honestly.
+            have = set()
+            if os.path.exists(timing):
+                try:
+                    have = set(pd.read_csv(timing)["Graph_Index"].astype(int))
+                except Exception:
+                    print(f"  unreadable timing file {timing}, skipped")
+                    skipped += 1
+                    continue
             rows, solved = cell_rows(perm_dir, method, stem)
+            if rows is not None and have:
+                rows = [r for r in rows if r[0] not in have]
+                if not rows:
+                    continue
             if rows is None:
                 print(f"  unparseable restart file in {method}/{graph_type}/{stem}, skipped")
                 skipped += 1
@@ -126,12 +148,20 @@ def main():
             if not rows:
                 continue
             print(f"{'write' if args.go else 'would write'} {timing}  "
-                  f"{solved}/{n} graphs")
+                  f"{solved}/{n} graphs"
+                  + (f"  (+{len(rows)} onto {len(have)} measured)" if have else ""))
             if args.go:
-                with open(timing, "w", newline="") as f:
-                    w = csv.writer(f)
-                    w.writerow(HEADER)
-                    w.writerows(rows)
+                new = pd.DataFrame(rows, columns=HEADER)
+                if have:
+                    old = pd.read_csv(timing)
+                    # The rows this cell was actually timed on. Anything the
+                    # runner wrote predates the flag, so it is measured by
+                    # definition.
+                    old["Timing_Reconstructed"] = 0
+                    new = pd.concat([old, new], ignore_index=True)
+                    new = new.reindex(columns=HEADER)
+                new = new.sort_values("Graph_Index").reset_index(drop=True)
+                new.to_csv(timing, index=False)
             written += 1
 
     print(f"\n{written} timing file(s) {'written' if args.go else 'to write'}, "
