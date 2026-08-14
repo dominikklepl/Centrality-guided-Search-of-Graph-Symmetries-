@@ -430,66 +430,48 @@ panel_b <- outcome %>%
   theme(axis.text.x = element_text(size = 9),
         panel.spacing = unit(0.6, "lines"))
 
-bench_path <- "results/bench_summary.csv"
+# Panel (c) is `bench_distance` itself, not a summary of it: one point per restart, the
+# spread being the point. A per-cell bar hides that JAZZ is bimodal -- TS either lands
+# exactly on an automorphism or misses badly -- and that is the whole pass/fail story.
+#
+# Read from `bench_runs.csv` (per restart) rather than the summary, and plot **S'
+# itself** on a linear axis: it is the metric every other panel of this figure and every
+# table in the paper reports, an exact automorphism sits at exactly 0, and nothing has to
+# be normalised against a baseline to make it readable. A relative measure -- share of
+# random's error, or `misplaced_edges / m` -- buys nothing here and costs the reader a
+# unit they have to translate. The axis is free per network because S' is not comparable
+# across graphs of different size and density; the *position of zero* is.
+bench_runs_path <- "results/bench_runs.csv"
 panel_c <- NULL
-if (file.exists(bench_path)) {
-  bench_all <- read_csv(bench_path, show_col_types = FALSE) %>%
+if (file.exists(bench_runs_path)) {
+  bench_runs <- read_csv(bench_runs_path, show_col_types = FALSE) %>%
     mutate(method = recode(method, !!!method_labels),
            network = factor(network, levels = c("JAZZ", "PDZ", "NETSCIENCE", "POWER")))
-  bench <- bench_all %>%
-    # One arm per method here too, but selected **per network**, because JAZZ is the
-    # declared exception: plain TS and plain SA are the only arms that ever return an
-    # exact automorphism there, so the global guided rule would report a zero where the
-    # paper has its only pass/fail success. Every other network takes the guided arm.
-    group_by(network) %>%
-    filter(method %in% select_arms(
-      unique(method),
-      exceptions = if (identical(as.character(dplyr::first(network)), "JAZZ"))
-        JAZZ_EXCEPTIONS else character())) %>%
-    ungroup() %>%
-    # The quantity is the **distance from an exact automorphism**, not the hit rate: the
-    # rate is a threshold on this distance and collapses everything short of the
-    # threshold to one zero, which is most of the grid.
-    #
-    # Scaled against the same network's Random row rather than against its edge count.
-    # `misplaced_edges` counts disagreeing node *pairs*, so it can exceed m -- random
-    # permutations of jazz sit at 163% of its edges -- and a percentage above 100 reads
-    # as an error. Against Random the axis is the same shape as panel (b)'s: 1 is the
-    # baseline, 0 is an exact automorphism, and the reader is told what fraction of the
-    # error a search actually removed.
-    group_by(network) %>%
-    mutate(rel_error = min_misplaced_edges /
-             min_misplaced_edges[match("Random", as.character(method))]) %>%
-    ungroup() %>%
-    mutate(method = fct_reorder(method, rel_error, .fun = mean, .desc = TRUE))
-  # A cell that was never run and a cell that ran and found nothing are different claims,
-  # so the grid is completed and the first is labelled. The anti-join is against
-  # `bench_all`, not against the arm-selected frame: a row that exists but is not this
-  # network's reported arm was run, and calling it "not run" would be a false statement
-  # about the compute. Those cells stay blank.
-  missing_cells <- tidyr::expand_grid(network = unique(bench$network),
-                                      method  = unique(bench$method)) %>%
-    anti_join(bench_all, by = c("network", "method"))
-  panel_c <- bench %>%
-    ggplot(aes(x = rel_error, y = method, fill = method)) +
-    geom_col(width = 0.7) +
-    # The exact-hit count is the annotation now, not the bar. A zero-length bar is the
-    # strongest result in the panel -- an exact automorphism -- and a long one is a
-    # method that removed none of the error, so the count only has to say how *often*
-    # the zero was reached. Where it was never reached the label gives the raw distance
-    # in edges, which is what separates a miss by 22 from a miss by 1668.
-    geom_text(aes(label = ifelse(exact_runs > 0,
-                                 sprintf("%d/%d exact", exact_runs, runs_n),
-                                 sprintf("%d edges off", min_misplaced_edges))),
-              hjust = -0.1, size = 2.7, colour = "grey25") +
-    geom_text(data = missing_cells, inherit.aes = FALSE,
-              aes(x = 0.02, y = method), label = "not run",
-              hjust = 0, size = 2.9, colour = "grey55", fontface = "italic") +
-    facet_wrap(~ network, nrow = 1) +
-    fill_method(guide = "none") +
-    scale_x_continuous(limits = c(0, 1.75), breaks = c(0, 0.5, 1),
-                       labels = scales::percent_format(accuracy = 1)) +
-    labs(x = "Distance from an exact automorphism (share of random's)", y = NULL)
+  # Every measured arm, unlike panels (a) and (b). On the benchmarks the arms rank in the
+  # *opposite* direction to everywhere else -- plain TS and plain SA are the only methods
+  # that ever return an exact automorphism on JAZZ, and every guided arm is 0/20 -- so
+  # selecting one arm per method here would delete the finding rather than summarise it.
+  #
+  # The exact-hit count stays as an annotation: a cloud sitting *on* zero and one sitting
+  # just above it are a pixel apart and are the difference between "found an
+  # automorphism" and "did not".
+  bench_hits <- bench_runs %>%
+    group_by(network, method) %>%
+    summarise(exact_runs = sum(exact), runs_n = n(), .groups = "drop") %>%
+    filter(exact_runs > 0)
+  panel_c <- bench_runs %>%
+    ggplot(aes(x = S_prime, y = fct_rev(method), colour = method)) +
+    geom_jitter(width = 0, height = 0.18, size = 1.4, alpha = 0.55) +
+    stat_summary(fun = median, geom = "crossbar", width = 0.5, orientation = "y",
+                 linewidth = 0.45, colour = "grey15", fatten = 2) +
+    geom_text(data = bench_hits, inherit.aes = FALSE,
+              aes(x = Inf, y = fct_rev(method),
+                  label = sprintf("%d/%d exact", exact_runs, runs_n)),
+              hjust = 1.05, size = 2.7, colour = "grey25") +
+    facet_wrap(~ network, scales = "free", nrow = 1) +
+    scale_method(guide = "none") +
+    scale_x_continuous(limits = c(0, NA), expand = expansion(mult = c(0.02, 0.22))) +
+    labs(y = NULL, x = "S'(A,P) -- zero is an exact automorphism")
 }
 
 # Stacked, not 2x2: (a) and (b) are the same grid -- one column per method, one bar per
@@ -722,7 +704,7 @@ p_spread <- spread %>%
   geom_vline(xintercept = 1 / 89, linetype = "dotted", colour = "grey30") +
   geom_jitter(width = 0, height = 0.22, size = 0.7, alpha = 0.45) +
   stat_summary(fun = median, geom = "crossbar", width = 0.55, orientation = "y",
-               linewidth = 0.3, colour = "grey15", fatten = 0) +
+               linewidth = 0.45, colour = "grey15", fatten = 2) +
   facet_wrap(~ density, nrow = 1) +
   scale_method(guide = "none") +
   scale_x_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
