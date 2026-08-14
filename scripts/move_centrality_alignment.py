@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 import os
 import pickle
 import sys
@@ -147,7 +148,20 @@ def candidate_sprime(A: np.ndarray, sigma: np.ndarray, mfp: int):
     return cand, feasible
 
 
-def probe_state(A, sigma, mfp, mats, beta):
+def truth_pairs(sigma, target):
+    """Swaps that put at least one position on its planted image.
+
+    Swapping positions u and v sends u to sigma(v) and v to sigma(u), so the
+    move is a step towards the planted permutation when either lands correctly.
+    Needed because the state-wide Spearman averages over ~4950 candidate swaps
+    of which a handful are the ones that actually build the symmetry: guidance
+    could rank those correctly and still show a flat correlation.
+    """
+    s = np.asarray(sigma)
+    return (s[None, :] == target[:, None]) | (s[:, None] == target[None, :])
+
+
+def probe_state(A, sigma, mfp, mats, beta, target=None):
     """One visited state: the alignment statistics for every centrality.
 
     `mats` maps (source, centrality) -> M, so the real and shuffled arms are
@@ -171,12 +185,28 @@ def probe_state(A, sigma, mfp, mats, beta):
         g = make_gain(M)(np.asarray(sigma))[sel]
         if source == "real" and ctype == "degree":
             deg_gain = g
+    truth = None
+    if target is not None:
+        tp = truth_pairs(sigma, target)[sel]
+        truth = tp if tp.any() else None
+    imp_rank = rank(improvement)
+
     for (source, ctype), M in mats.items():
         gain_full = make_gain(M)(np.asarray(sigma))
         g = gain_full[sel]
         sim = M[sel]
         gr = rank(g)
+        scale = max(1, c.size - 1)
         rows.append({
+            # Where the moves towards the planted permutation sit in the gain
+            # ranking, against where they sit in the objective's own ranking.
+            # Both are percentiles of the same feasible set, so gain > sprime
+            # means centrality points at the answer better than S' does.
+            "truth_gain_pct": (float("nan") if truth is None
+                               else float(gr[truth].mean() / scale)),
+            "truth_sprime_pct": (float("nan") if truth is None
+                                 else float(imp_rank[truth].mean() / scale)),
+            "n_truth": 0 if truth is None else int(truth.sum()),
             "source": source,
             "centrality": ctype,
             "n_feasible": int(c.size),
@@ -217,7 +247,7 @@ def visited_states(A, iterations, every, seed, bias_strength, beta, ctype):
     robust_tabu(A, iterations=iterations, runs=1, fp=mfp, seed=seed,
                 guidance=recorder, bias=bias, bias_strength=bias_strength)
     assert seen, "the search recorded no state"
-    return [(i * every, seen[i * every]) for i in range(len(seen) // every)][:60]
+    return [(i, seen[i]) for i in range(0, len(seen), every)]
 
 
 def load_graphs(path, limit):
@@ -266,11 +296,14 @@ def main() -> int:
                 rng = np.random.default_rng(abs(hash((path, gi, ctype))) % 2**32)
                 mats[("shuffled", ctype)] = similarity(
                     vals[rng.permutation(vals.size)], args.beta)
+            # The planted permutation, where there is one. Both LRM and MMM are
+            # built by mirroring a base on n/2 nodes, so sigma*(i) = i + n/2.
+            target = (np.arange(n) + n // 2) % n if family in ("LRM", "MMM") else None
             states = visited_states(A, args.iterations, args.every,
                                     args.seed + gi, bias_strength, args.beta,
                                     "eigenvector")
             for it, sigma in states:
-                for row in probe_state(A, sigma, mfp, mats, args.beta):
+                for row in probe_state(A, sigma, mfp, mats, args.beta, target):
                     row.update(arm=args.arm, family=family, graph=os.path.basename(path),
                                graph_index=key, n=n, iteration=it)
                     rows.append(row)
@@ -283,24 +316,24 @@ def main() -> int:
     fields = ["arm", "family", "graph", "graph_index", "n", "iteration", "source",
               "centrality", "n_feasible", "rho_gain", "rho_pairsim",
               "rho_gain_partial_degree", "chosen_gain_pct", "chosen_sim_pct",
-              "best10_gain_pct", "best_sprime"]
+              "best10_gain_pct", "truth_gain_pct", "truth_sprime_pct", "n_truth",
+              "best_sprime"]
     out = os.path.join(PROJECT_ROOT, args.csv)
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    write_header = True
-    mode = "w"
+    # A whole-path run at --every 1 is ~12k rows per graph, so the full-path
+    # artifacts are written gzipped; the sampled ones stay plain text.
+    opener = (lambda p, m: gzip.open(p, m + "t", newline="")) if out.endswith(".gz") \
+        else (lambda p, m: open(p, m, newline=""))
     if os.path.exists(out):
-        # Arms accumulate: a second invocation with --arm guided appends rather
-        # than replacing, so one CSV holds both.
-        with open(out) as fh:
-            existing = list(csv.DictReader(fh))
-        existing = [r for r in existing if r.get("arm") != args.arm]
+        # Arms accumulate: a second invocation with --arm guided replaces only
+        # its own rows, so one file holds both.
+        with opener(out, "r") as fh:
+            existing = [r for r in csv.DictReader(fh) if r.get("arm") != args.arm]
         if existing:
-            mode, write_header = "w", True
             rows = [{k: r.get(k, "") for k in fields} for r in existing] + rows
-    with open(out, mode, newline="") as fh:
+    with opener(out, "w") as fh:
         w = csv.DictWriter(fh, fieldnames=fields)
-        if write_header:
-            w.writeheader()
+        w.writeheader()
         w.writerows(rows)
     print(f"wrote {args.csv} ({len(rows)} rows)")
     return 0
