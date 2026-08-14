@@ -48,8 +48,8 @@ cd_theme <- theme_tufte(base_size = 16) +
 
 # Figures are written **unnumbered** into `figures/raw/`. The number a figure
 # carries in the paper is a function of its tier, not of where it happens to sit
-# in this document -- main body 1..8, everything else S1..SN -- and no single Rmd
-# can know that numbering, because the eight main figures come from three
+# in this document -- main body 1..N, everything else S1..SN -- and no single Rmd
+# can know that numbering, because the main figures come from three
 # documents. So `scripts/figure_placement.py` assigns it after the render and
 # `figures/` top level holds only that numbered set. `figures/raw/INDEX.txt`
 # records document order, which is the tie-break the numbering uses within a tier.
@@ -569,7 +569,7 @@ results %>%
   summarise(mean = mean(Restarts))
 ```
 
-## Does centrality help
+## Guidance effect
 ```{r}
 # The ablation is a property of the *names*, so derive it rather than listing
 # the arms. V1 named the four it had, which meant a method whose guided arm
@@ -591,6 +591,18 @@ arm_of <- function(m) dplyr::case_when(
 )
 base_of <- function(m) sub("-A$", "", sub("^SG", "", m))
 
+# The family a figure is allowed to pool over. ER and BA stay separate everywhere
+# -- one has a scale-free degree distribution and the other does not -- so this is
+# not `results$supertype`, which merges them for the cross-method panels.
+sel_family <- function(t) dplyr::case_when(
+  as.character(t) == "LRM_ER_rewired" ~ "LRM",
+  as.character(t) == "MMM_swapped"    ~ "MMM",
+  TRUE                                ~ as.character(t))
+
+# Base methods on the x axis in the order the rest of the document uses, not
+# alphabetically: SA and GA are V1's pair and the reader looks for them first.
+base_order <- c("SA", "GA", "QSA", "BASIN", "TS", "PSO", "DE")
+
 centrality = results %>%
   mutate(method_chr   = as.character(method),
          centrality   = factor(arm_of(method_chr),
@@ -604,207 +616,131 @@ centrality = results %>%
   group_by(supermethod) %>%
   filter(n_distinct(centrality) > 1) %>%
   ungroup() %>%
-  mutate(method = droplevels(method))
+  mutate(method = droplevels(method),
+         supermethod = factor(supermethod,
+                              levels = intersect(base_order, supermethod)))
 
 cat("Ablation arms:\n")
 print(as.data.frame(dplyr::count(centrality, supermethod, centrality, method)))
-
-ER_CD_plots = make_all_cd_er_ba_plots(centrality %>% filter(type == "ER"))
-ER_CD <- (ER_CD_plots$ER_n20_d15 + ER_CD_plots$ER_n20_d40) /
-(ER_CD_plots$ER_n50_d15 + ER_CD_plots$ER_n50_d40) /
-(ER_CD_plots$ER_n100_d15 + ER_CD_plots$ER_n100_d40)
-ER_CD
-
-ggsave(fig_file("centrality_gain_CD_ER"), ER_CD, width = 11, height = 10)
-
-# bA graphs
-BA_CD_plots = make_all_cd_er_ba_plots(centrality %>% filter(type == "BA"))
-
-BA_CD <- (BA_CD_plots$BA_n20_d15 + BA_CD_plots$BA_n20_d40) /
-(BA_CD_plots$BA_n50_d15 + BA_CD_plots$BA_n50_d40) /
-(BA_CD_plots$BA_n100_d15 + BA_CD_plots$BA_n100_d40)
-BA_CD
-ggsave(fig_file("centrality_gain_CD_BA"), BA_CD, width = 11, height = 10)
-
-LRM_CD_plots = make_all_cd_lrm_plots(centrality %>% filter(type == "LRM_ER_rewired"))
-
-# Assembled by name-matching over the observed axis levels, not by hard-coded
-# panel names. The hard-coded version read `LRM_n50_d15_r1`, which existed only
-# while `rew` was a *count* labelled 0/1/2/3; generator v7 relabelled it as a
-# percentage (0/10/20/30), so those three figures had been assembling NULL panels
-# since 2026-08-09. Same loop shape as the MMM block below, for the same reason.
-for (rew in sort(unique(centrality$rewired[centrality$type == "LRM_ER_rewired"]))) {
-  panels <- LRM_CD_plots[grepl(glue::glue("_r{rew}$"), names(LRM_CD_plots))]
-  panels <- panels[!vapply(panels, is.null, logical(1))]
-  if (length(panels) == 0) next
-  fig <- patchwork::wrap_plots(panels, ncol = 2)
-  ggsave(fig_file(glue::glue("centrality_gain_CD_LRM_rew{rew}")), fig,
-         width = 10, height = 7)
-}
-
-# MMM, the V2 family. Same 2x2 (size x density) panel per level of the
-# difficulty axis as LRM, one figure per perturbation count. Assembled by
-# name-matching rather than by listing the twelve panels, because the
-# perturbation grid is a generator setting and hard-coding it here would fail
-# silently -- a missing panel would produce an empty patchwork slot, not an
-# error.
-MMM_CD_plots = make_all_cd_lrm_plots(
-  centrality %>% filter(type == "MMM_swapped"),
-  family_ = "MMM_swapped", label_ = "MMM", axis_ = "p")
-
-for (pert in sort(unique(centrality$rewired[centrality$type == "MMM_swapped"]))) {
-  panels <- MMM_CD_plots[grepl(glue::glue("_p{pert}$"), names(MMM_CD_plots))]
-  panels <- panels[!vapply(panels, is.null, logical(1))]
-  if (length(panels) == 0) next
-  fig <- patchwork::wrap_plots(panels, ncol = 2)
-  ggsave(fig_file(glue::glue("centrality_gain_CD_MMM_pert{pert}")), fig,
-         width = 10, height = 7)
-}
 ```
 
+This is the **guidance effect** section, and it is read off figures, the way V1
+read it: one dodged boxplot per family, base method on the x axis, two boxes per
+method -- unguided against similarity-guided. That is the ablation and nothing else.
 
-```{r}
-er_plot = centrality %>%
-  filter(type == "ER") %>%
-  ggboxplot("supermethod", "Score_min", fill = "centrality")+
-  facet_wrap(density ~ size, scales = "free_y", nrow = 2, labeller = "label_both") +
-  theme_get()+
-  labs(fill=NULL, x = NULL, y="S'(A,P)")+
-  scale_fill_tableau()
-er_plot
-ggsave(fig_file("centrality_gain_boxplot_ER_S_FP"), er_plot, width = 11, height = 6.5)
+The bandit arms (SGSA-A, SGTS-A) are deliberately **not** here. A bandit changes how
+the restart budget is *allocated*, not how a move is chosen, so a third box beside
+the other two would be read as a third kind of guidance at the same cost, which it
+is not. It is argued at equal total budget in its own section.
 
-er_plot = centrality %>%
-  filter(type == "ER") %>%
-  ggboxplot("supermethod", "Score_min", fill = "centrality")+
-  facet_wrap(density ~ size, scales = "free_y", nrow = 2, labeller = "label_both") +
-  theme_get()+
-  labs(fill=NULL, x = NULL, y="S(A,P)")+
-  scale_fill_tableau()
-er_plot
-ggsave(fig_file("centrality_gain_boxplot_ER_S"), er_plot, width = 11, height = 6.5)
+One figure per family, and the families are never pooled: guidance loses on ER and
+BA, is worth little on the LRM except at `rew10`, and is decisive on the MMM. ER,
+LRM and MMM are the main-body figures; BA goes to the supplement because it says
+what ER says. Each family also gets its raw-`S` counterpart in the supplement, so
+the fixed-point normalisation can never be the thing carrying an effect.
 
-ba_plot = centrality %>%
-  filter(type == "BA") %>%
-  ggboxplot("supermethod", "Score_min", fill = "centrality")+
-  facet_wrap(density ~ size, scales = "free_y", nrow = 2, labeller = "label_both") +
-  theme_get()+
-  labs(fill=NULL, x = NULL, y="S'(A,P)")+
-  scale_fill_tableau()
-ba_plot
-ggsave(fig_file("centrality_gain_boxplot_BA_S_FP"), ba_plot, width = 11, height = 6.5)
+Panels are per cell -- (size, density) for ER and BA, (size, density, difficulty
+rung) for LRM and MMM -- with a free y axis, because S' spans two orders of
+magnitude along a difficulty axis and one shared scale flattens every panel but the
+hardest. Box *heights* are therefore comparable within a panel and not across
+panels, which is the same reading V1's figures required.
 
-ba_plot = centrality %>%
-  filter(type == "BA") %>%
-  ggboxplot("supermethod", "Score_min", fill = "centrality")+
-  facet_wrap(density ~ size, scales = "free_y", nrow = 2, labeller = "label_both") +
-  theme_get()+
-  labs(fill=NULL, x = NULL, y="S(A,P)")+
-  scale_fill_tableau()
-ba_plot
-ggsave(fig_file("centrality_gain_boxplot_BA_S"), ba_plot, width = 11, height = 6.5)
-```
+No statistical test is drawn here. Where the ablation matters the figures are
+one-sided by an order of magnitude; a paired Wilcoxon per cell can be added later
+if a reviewer asks for it.
 
+```{r guidance-effect}
+# One builder, four families, rather than V1's twelve pasted blocks. The stratified
+# families keep V1's shape -- **density fixed per figure**, panels (size x difficulty
+# rung) -- because the full 4x4 grid is twice as tall as a main-text figure can be.
+# d=40% is the main-text density, matching the cross-method comparison figures; d=15%
+# is the supplementary companion.
+#
+# The cell is one *combined* strip label rather than two faceting variables:
+# `facet_wrap(vars(size, rewired))` stacks two strip lines on every panel, which
+# costs height the boxes need. `facet_grid` would put size on a row strip, but it can
+# only free the y scale per row, and LRM needs it per panel -- rew0 lives on
+# [0, 0.15] and rew30 on [0.15, 0.19]. So: one panel factor, its level order read off
+# the data, because the difficulty grid is a generator setting and a hard-coded one
+# fails silently (see the v7 relabelling that left three CD figures assembling NULL
+# panels).
+guidance_boxplot <- function(fam, metric, dens = NULL) {
+  # Two arms only. The bandit is not a third shade of guidance -- it is a different
+  # *allocation of the restart budget*, so a box beside the other two invites the
+  # reader to compare it as though the budget were held fixed per box, which it is
+  # not. It is argued at equal total budget in its own section instead.
+  d <- centrality %>%
+    filter(sel_family(type) == fam, centrality != "Adaptive") %>%
+    mutate(centrality = droplevels(centrality))
+  if (!is.null(dens)) d <- d %>% filter(density == dens)
+  stopifnot(nrow(d) > 0, nlevels(d$centrality) == 2)
 
+  stratified <- !is.null(dens)
+  axis_name  <- if (grepl("MMM", fam)) "pert" else "rew"
+  # Compact, because the strip is as wide as the panel and a three-part label at the
+  # theme's 16pt bold overruns it -- the last column read `ı = 100, d = 15%,
+  # pert = 16` with both ends cut off.
+  panel_of <- function(size, density, rewired) {
+    if (stratified) glue::glue("n={size}, {axis_name}={rewired}")
+    else            glue::glue("n={size}, d={density}%")
+  }
+  lvl <- d %>%
+    mutate(rewired = if (stratified) rewired else 0) %>%
+    distinct(size, density, rewired) %>%
+    arrange(size, density, rewired) %>%
+    mutate(panel = panel_of(size, density, rewired))
 
-```{r}
-lrm_plot = centrality %>%
-  filter(supertype == "LRM") %>%
-  filter(density == 15) %>%
-  ggboxplot("supermethod", "Score_min", fill = "centrality")+
-  facet_wrap(size ~ rewired, scales = "free_y", nrow = 2, labeller = "label_both") +
-  theme_get()+
-  labs(fill=NULL, x = "Density", y="S'(A,P)")+
-  scale_fill_tableau()
-lrm_plot
+  d <- d %>% mutate(panel = factor(panel_of(size, density,
+                                            if (stratified) rewired else 0),
+                                   levels = lvl$panel))
+  ncol_ <- if (stratified) dplyr::n_distinct(lvl$rewired)
+           else dplyr::n_distinct(lvl$size)
 
-ggsave(fig_file("centrality_gain_boxplot_LRM_15_S_FP"), lrm_plot, width = 11, height = 6.5)
+  p <- d %>%
+    ggboxplot("supermethod", metric, fill = "centrality") +
+    facet_wrap(vars(panel), scales = "free_y", ncol = ncol_) +
+    theme_get() +
+    # `face` restated because a partial `element_text()` inherits from `text`, not
+    # from the theme's own `strip.text`, so setting only the size unbolds the strip.
+    theme(strip.text = element_text(size = 13, face = "bold")) +
+    labs(fill = NULL, x = NULL,
+         y = if (metric == "Score_min") "S'(A,P)" else "S(A,P)") +
+    scale_fill_tableau()
 
-lrm_plot = centrality %>%
-  filter(supertype == "LRM") %>%
-  filter(density == 15) %>%
-  ggboxplot("supermethod", "S_min", fill = "centrality")+
-  facet_wrap(size ~ rewired, scales = "free_y", nrow = 2, labeller = "label_both") +
-  theme_get()+
-  labs(fill=NULL, x = "Density", y="S(A,P)")+
-  scale_fill_tableau()
-lrm_plot
+  list(plot = p, rows = ceiling(nrow(lvl) / ncol_))
+}
 
-ggsave(fig_file("centrality_gain_boxplot_LRM_15_S"), lrm_plot, width = 11, height = 6.5)
+# One row per figure: the family, the density it fixes (NA for the families that
+# have no difficulty axis, which fit a size x density grid whole) and the name.
+guidance_figs <- bind_rows(
+  tibble(fam = c("ER", "BA"), dens = NA_real_, slug = c("ER", "BA")),
+  tidyr::crossing(fam = c("LRM", "MMM"), dens = c(15, 40)) %>%
+    mutate(slug = glue::glue("{fam}_{dens}")))
 
-lrm_plot = centrality %>%
-  filter(supertype == "LRM") %>%
-  filter(density == 40) %>%
-  ggboxplot("supermethod", "Score_min", fill = "centrality")+
-  facet_wrap(size ~ rewired, scales = "free_y", nrow = 2, labeller = "label_both") +
-  theme_get()+
-  labs(fill=NULL, x = "Density", y="S'(A,P)")+
-  scale_fill_tableau()
-lrm_plot
-
-ggsave(fig_file("centrality_gain_boxplot_LRM_40_S_FP"), lrm_plot, width = 11, height = 6.5)
-
-lrm_plot = centrality %>%
-  filter(supertype == "LRM") %>%
-  filter(density == 40) %>%
-  ggboxplot("supermethod", "S_min", fill = "centrality")+
-  facet_wrap(size ~ rewired, scales = "free_y", nrow = 2, labeller = "label_both") +
-  theme_get()+
-  labs(fill=NULL, x = "Density", y="S(A,P)")+
-  scale_fill_tableau()
-lrm_plot
-
-ggsave(fig_file("centrality_gain_boxplot_LRM_40_S"), lrm_plot, width = 11, height = 6.5)
-
-# MMM, both densities and both metrics, as one loop rather than four pasted
-# blocks. The facets are (size x perturbation), the MMM analogue of LRM's
-# (size x rewired) -- `rewired` is the shared column, see collect_results.py.
-for (dens in c(15, 40)) {
+for (i in seq_len(nrow(guidance_figs))) {
+  f <- guidance_figs[i, ]
   for (metric in c("Score_min", "S_min")) {
-    lab <- if (metric == "Score_min") "S'(A,P)" else "S(A,P)"
     tag <- if (metric == "Score_min") "S_FP" else "S"
-    mmm_plot <- centrality %>%
-      filter(supertype == "MMM", density == dens) %>%
-      ggboxplot("supermethod", metric, fill = "centrality") +
-      facet_wrap(size ~ rewired, scales = "free_y", nrow = 2,
-                 labeller = labeller(size = label_both,
-                                     rewired = axis_labeller("MMM"))) +
-      theme_get() +
-      labs(fill = NULL, x = NULL, y = lab) +
-      scale_fill_tableau()
-    print(mmm_plot)
-    ggsave(fig_file(glue::glue("centrality_gain_boxplot_MMM_{dens}_{tag}")),
-           mmm_plot, width = 11, height = 6.5)
+    fig <- guidance_boxplot(f$fam, metric,
+                            dens = if (is.na(f$dens)) NULL else f$dens)
+    print(fig$plot)
+    ggsave(fig_file(glue::glue("centrality_gain_boxplot_{f$slug}_{tag}")), fig$plot,
+           width = 11, height = max(6.5, 3.1 * fig$rows), limitsize = FALSE)
   }
 }
 ```
 
-## The ablation as a paired difference
+The one thing a dodged boxplot cannot show is a *degenerate* arm: one that returns
+exactly 0 on most graphs collapses to a hairline on the axis, which reads as a
+missing box rather than as a perfect score. So the win and tie shares are printed
+during the render, per (family, base method, arm), as the check on the panels above.
 
-The dodged boxplots above cannot show the ablation when a guided arm is
-*degenerate*: an arm that returns exactly 0 on most graphs collapses to a hairline
-on the axis, which reads as a missing box rather than as a perfect score. That is
-how `15_centrality_gain_boxplot_LRM_15_S_FP` (rendered 2026-08-09, on the
-superseded v5 LRM) came to look as though guidance did nothing for SA while
-`39_..._no_random`, plotted from the same rows with one x position per method,
-showed the opposite.
-
-The difference is also the quantity the paired Wilcoxon tests actually use, so
-plotting it puts the figure and the test on the same axis. Per graph,
-
-    delta = S'(guided arm) - S'(unguided arm)
-
-so **negative is guidance winning**, the zero line is "no effect", and the share of
-graphs at exactly zero -- ties, which on a planted family means both arms found the
-planted orbit -- is annotated rather than hidden. Pairing is on `ID`, the
-(type, size, density, axis, Graph_Index) key, so every point is one graph solved by
-both arms.
-
-```{r}
-# Wide by arm, per base method and graph. Only the two comparisons that exist:
-# guided-vs-unguided, and adaptive-vs-unguided where a bandit arm was collected.
+```{r guidance-tie-shares}
 paired_gain <- centrality %>%
-  select(supermethod, centrality, supertype, type, size, density, rewired,
+  # `family`, not `supertype`: the latter merges ER and BA for the cross-method
+  # panels, and this print exists to be read against one family's figure.
+  mutate(family = sel_family(type)) %>%
+  select(supermethod, centrality, family, type, size, density, rewired,
          Graph_Index, ID, Score_min) %>%
   tidyr::pivot_wider(names_from = centrality, values_from = Score_min) %>%
   tidyr::pivot_longer(any_of(c("Similarity Guided", "Adaptive")),
@@ -813,55 +749,14 @@ paired_gain <- centrality %>%
   mutate(delta = guided - Unguided,
          arm = factor(arm, levels = c("Similarity Guided", "Adaptive")))
 
-# Tie share per panel, printed into the caption-free strip via a label layer:
-# a tie is both arms landing on the same S', which is the informative case on a
-# planted family and is invisible in a boxplot of the difference.
-tie_share <- function(d, ...) {
-  d %>% group_by(...) %>%
-    summarise(ties = mean(abs(delta) <= 1e-12),
-              wins = mean(delta < -1e-12), .groups = "drop")
-}
-
 cat("\nPaired guidance gain, share of graphs (win = guided strictly lower S'):\n")
-print(as.data.frame(tie_share(paired_gain, supertype, supermethod, arm)))
-
-gain_plot <- function(d, facets, xlab = NULL) {
-  ggplot(d, aes(x = supermethod, y = delta, fill = arm)) +
-    geom_hline(yintercept = 0, linewidth = 0.4, colour = "grey40") +
-    geom_boxplot(outlier.size = 0.5, position = position_dodge(width = 0.8)) +
-    facets +
-    theme_get() +
-    labs(fill = NULL, x = xlab,
-         y = expression(S*minute*"(guided)" - S*minute*"(unguided)")) +
-    scale_fill_tableau()
-}
-
-for (fam in c("ER and BA", "LRM", "MMM")) {
-  d <- paired_gain %>% filter(supertype == fam)
-  if (nrow(d) == 0) next
-  # BA and ER have no difficulty axis, so they facet on (density x size) like the
-  # boxplots do; LRM and MMM facet on (size x axis), their own grid.
-  facets <- if (fam == "ER and BA") {
-    facet_wrap(type + density ~ size, scales = "free_y", nrow = 2,
-               labeller = "label_both")
-  } else {
-    # LRM and MMM share the `rewired` column (see collect_results.py) but not the
-    # axis it holds: rewired is a percentage of the LRM's edges, pert is a count
-    # of degree-preserving swaps. Labelling both "rewired" invites the reader to
-    # read one axis across two families that have never been pooled.
-    facet_wrap(size ~ rewired, scales = "free_y", nrow = 2,
-               labeller = labeller(size = label_both, rewired = axis_labeller(fam)))
-  }
-  fig <- gain_plot(d, facets)
-  print(fig)
-  slug <- switch(fam, "ER and BA" = "ER_BA", fam)
-  ggsave(fig_file(glue::glue("centrality_gain_paired_{slug}_S_FP")), fig,
-         width = 11, height = 6.5)
-}
+print(as.data.frame(paired_gain %>%
+  group_by(family, supermethod, arm) %>%
+  summarise(ties = mean(abs(delta) <= 1e-12),
+            wins = mean(delta < -1e-12),
+            losses = mean(delta > 1e-12),
+            median_delta = median(delta), .groups = "drop")))
 ```
-
-
-
 
 # Critical difference plots
 ```{r}
@@ -895,9 +790,136 @@ cat("Not yet collected:",
     paste(setdiff(method_order, observed), collapse = ", "), "\n")
 ```
 
+## One arm per method in the cross-method figures
+
+The guidance-effect figures above show **every** arm of every method, family by
+family. The cross-method figures then show **one arm per method**: the reader is
+comparing methods, and a panel holding all 19 variants compares arms and methods at
+once at 1/19 of the width each.
+
+The reduction is not a hidden selection. The full ablation is adjacent and the
+selection rule is fixed here, in code, before any figure is drawn:
+
+> Every method is shown as its **static centrality-guided arm** (SGSA, SGQSA,
+> SGBASIN, SGTS, ...) -- the same arm in every family and every figure. A method
+> with no guided arm collected is shown as the arm it has.
+
+The rule is one line, so a reader never has to look up which variant a panel is
+plotting, and it is *empirical*: over the 44 test cells, paired on the cell median
+of S', the guided arm beats the unguided one for QSA (31 cells to 3, p ~ 1e-7) and
+SA (33 to 7, p ~ 6e-6), leads it for TS (14 to 8, p = 0.11, 15 cells tied) and is
+indistinguishable from it for BASIN (11 to 14, median difference exactly 0). So it
+is never the worse choice for any method, and for two of them it is decisively the
+better one. That comparison is recomputed at render time below, against whatever is
+collected, rather than being asserted from the run that fixed the rule.
+
+**Selecting one arm globally rather than per family is a deliberate cost.**
+Guidance loses on BA and ER and wins on the MMM, so a fixed arm is the weaker one
+somewhere by construction -- SGTS is 3% behind TS on BA. The alternative, picking
+the family's best arm, buys those few percent and pays for them by making the same
+label a different algorithm in each figure. The ablation tables carry the per-family
+answer at full resolution, so nothing is lost but the shortcut.
+
+**The bandit arms are not eligible.** Over the same cells SGSA-A ties SGSA (12 cells
+to 15, median difference 0) and SGTS-A is behind SGTS (8 cells to 14), so neither
+earns the global slot on the evidence that put the guided arm there; their case
+is family-local -- SGTS-A is roughly 2x better than SGTS on the MMM -- and is made
+in the ablation tables and the equal-budget section, where the allocation argument
+belongs.
+
+Two consequences to state in the captions rather than leave implicit:
+
+* **The Nemenyi critical difference depends on *k*.** Over 8 reported variants
+  instead of 19 the CD is *tighter* and separates more pairs, so a reader comparing
+  a V2 CD width against V1's without knowing *k* reads the change as an effect. The
+  *k* actually used per family is printed below.
+* **One all-arms comparison figure per family stays in the supplement**
+  (`*_all_arms`), so the reduction is checkable rather than asserted.
+
+```{r arm-selection}
+# The rule, applied to the method *names* rather than to their scores, so it
+# cannot drift with the data: the static guided arm if the method has one, else
+# whatever single arm it has. `arm_of` already derives the three roles, so SGGA,
+# SGPSO and SGDE are selected the moment they are collected, with no edit here.
+arm_choice <- results %>%
+  distinct(method) %>%
+  mutate(method_chr = as.character(method),
+         base = base_of(method_chr),
+         arm  = arm_of(method_chr)) %>%
+  # Random stays: it is the baseline every comparison panel is read against, and
+  # it has exactly one arm, so the rule selects it unchanged.
+  group_by(base) %>%
+  arrange(match(arm, c("Similarity Guided", "Unguided", "Adaptive")),
+          .by_group = TRUE) %>%
+  summarise(method = dplyr::first(method_chr),
+            arm = dplyr::first(arm),
+            arms_available = dplyr::n(), .groups = "drop")
+
+cat("Arm plotted for every family:\n")
+print(as.data.frame(arm_choice), row.names = FALSE)
+missing_guided <- arm_choice$base[arm_choice$arm != "Similarity Guided" &
+                                  arm_choice$base != "Random"]
+if (length(missing_guided))
+  cat("No guided arm collected yet, shown unguided: ",
+      paste(missing_guided, collapse = ", "), "\n", sep = "")
+
+# The rule's justification, recomputed rather than quoted. Unit is the *cell*
+# median -- 44 cells, one vote each -- because pooling 100 graphs per cell across
+# difficulty rungs inside a family is pseudo-replication, and cells every arm
+# solves exactly carry no information about which arm to pick.
+cell_medians <- results %>%
+  mutate(base = base_of(as.character(method)),
+         arm  = arm_of(as.character(method))) %>%
+  filter(base != "Random") %>%
+  group_by(base, arm, type, size, density, rewired) %>%
+  summarise(m = median(Score_min, na.rm = TRUE), .groups = "drop")
+
+arm_check <- purrr::map_dfr(unique(cell_medians$base), function(b) {
+  w <- cell_medians %>% filter(base == b) %>%
+    tidyr::pivot_wider(id_cols = c(type, size, density, rewired),
+                       names_from = arm, values_from = m) %>%
+    tidyr::drop_na()
+  if (!all(c("Similarity Guided", "Unguided") %in% names(w)) || nrow(w) == 0)
+    return(NULL)
+  w <- w[apply(w[c("Similarity Guided", "Unguided")], 1, max) > 0, ]
+  d <- w[["Similarity Guided"]] - w[["Unguided"]]
+  tibble::tibble(
+    base = b, cells = length(d),
+    guided_better = sum(d < 0), tie = sum(d == 0), unguided_better = sum(d > 0),
+    median_delta = median(d),
+    p = if (any(d != 0))
+      suppressWarnings(wilcox.test(w[["Similarity Guided"]], w[["Unguided"]],
+                                   paired = TRUE)$p.value) else NA_real_)
+})
+cat("\nGuided vs unguided over cell medians (the rule's evidence):\n")
+print(as.data.frame(arm_check), row.names = FALSE)
+readr::write_csv(arm_check, "results/arm_selection_check.csv")
+
+# Downstream code selects per family, so the one global choice is expanded to
+# every family rather than the interface being changed.
+selected_arms <- tidyr::expand_grid(
+  family = sort(unique(sel_family(as.character(results$type)))),
+  arm_choice %>% select(base, method, arms = arms_available))
+readr::write_csv(selected_arms, "results/arm_selection.csv")
+
+cat("\nk per family (variants per CD panel):\n")
+print(as.data.frame(dplyr::count(selected_arms, family, name = "k")))
+
+# The family's rows at the selected arms only, levels dropped *after* the family
+# filter -- a global droplevels would leave another family's arms as empty boxes.
+arms_for <- function(fam)
+  as.character(selected_arms$method[selected_arms$family == fam])
+
+reported_family <- function(fam, all_arms = FALSE) {
+  d <- results %>% filter(sel_family(as.character(type)) == fam)
+  if (!all_arms) d <- d %>% filter(as.character(method) %in% arms_for(fam))
+  d %>% mutate(method = droplevels(method))
+}
+```
+
 
 ```{r}
-ER_CD_plots = make_all_cd_er_ba_plots(results %>% filter(type == "ER"))
+ER_CD_plots = make_all_cd_er_ba_plots(reported_family("ER"))
 
 ER_CD <- (ER_CD_plots$ER_n20_d15 + ER_CD_plots$ER_n20_d40) /
 (ER_CD_plots$ER_n50_d15 + ER_CD_plots$ER_n50_d40) /
@@ -907,7 +929,7 @@ ER_CD
 ggsave(fig_file("CD_ER"), ER_CD, width = 11, height = 10)
 
 # bA graphs
-BA_CD_plots = make_all_cd_er_ba_plots(results %>% filter(type == "BA"))
+BA_CD_plots = make_all_cd_er_ba_plots(reported_family("BA"))
 
 BA_CD <- (BA_CD_plots$BA_n20_d15 + BA_CD_plots$BA_n20_d40) /
 (BA_CD_plots$BA_n50_d15 + BA_CD_plots$BA_n50_d40) /
@@ -916,13 +938,13 @@ BA_CD
 
 ggsave(fig_file("CD_BA"), BA_CD, width = 11, height = 10)
 
-LRM_CD_plots = make_all_cd_lrm_plots(results %>% filter(type == "LRM_ER_rewired"))
+LRM_CD_plots = make_all_cd_lrm_plots(reported_family("LRM"))
 
 # MMM, the fourth family. It was in the *ablation* CD section but not here, so
 # the family that carries the guidance result was absent from the method
 # comparison -- a gap, not a curation choice.
 MMM_CD_plots = make_all_cd_lrm_plots(
-  results %>% filter(type == "MMM_swapped"),
+  reported_family("MMM"),
   family_ = "MMM_swapped", label_ = "MMM", axis_ = "p")
 
 # The full ladder, one figure per family per axis level, driven by the observed
@@ -1064,10 +1086,10 @@ for the tier of each file.
 # (density x size); LRM and MMM stratify by their own axis at a fixed density, so
 # theirs are (size x axis) and the figure name carries the density.
 box_families <- list(
-  list(type = "ER",             slug = "ER", densities = NA),
-  list(type = "BA",             slug = "BA", densities = NA),
-  list(type = "LRM_ER_rewired", slug = "LRM", densities = c(15, 40)),
-  list(type = "MMM_swapped",    slug = "MMM", densities = c(15, 40))
+  list(type = "ER",             slug = "ER", family = "ER",  densities = NA),
+  list(type = "BA",             slug = "BA", family = "BA",  densities = NA),
+  list(type = "LRM_ER_rewired", slug = "LRM", family = "LRM", densities = c(15, 40)),
+  list(type = "MMM_swapped",    slug = "MMM", family = "MMM", densities = c(15, 40))
 )
 
 for (fam in box_families) {
@@ -1078,12 +1100,18 @@ for (fam in box_families) {
   for (dens in fam$densities) {
     for (metric in c("Score_min", "S_min")) {
       for (drop_random in c(FALSE, TRUE)) {
+      # The all-arms companion is written for the reported metric without the
+      # baseline only -- crossing it with the metric and baseline axes would add
+      # 24 figures to check a selection that one figure per family already checks.
+      for (all_arms in if (metric == "Score_min" && drop_random) c(FALSE, TRUE)
+                       else FALSE) {
 
         lab <- if (metric == "Score_min") "S'(A,P)" else "S(A,P)"
         tag <- if (metric == "Score_min") "S_FP" else "S"
-        suffix <- if (drop_random) "_no_random" else ""
+        suffix <- paste0(if (drop_random) "_no_random" else "",
+                         if (all_arms) "_all_arms" else "")
 
-        d <- results %>% dplyr::filter(type == fam$type)
+        d <- reported_family(fam$family, all_arms = all_arms)
         if (!is.na(dens)) d <- d %>% dplyr::filter(density == dens)
         if (drop_random)  d <- d %>% dplyr::filter(method != "Random")
         d <- d %>% dplyr::mutate(method = droplevels(method))
@@ -1121,6 +1149,7 @@ for (fam in box_families) {
         # horizontal labels are only readable if each box has room.
         ggsave(fig_file(name), p, width = 10,
                height = max(7, 2.2 + 0.42 * nlevels(d$method)))
+      }
       }
     }
   }
@@ -1307,255 +1336,35 @@ time_summary %>%
 
 
 
-# The V2 taboo-search arms: TS, SGTS and SGTS-A
+# Equal budget across the arms
 
-The V2 revision runs three taboo-search arms at **equal total budget** -- 120000
-iterations per recorded run, whether spent as plain TS's `4 x 30000` or as
-SGTS-A's `12 x 10000`. Everything below therefore compares allocation policies,
-not compute. The arms are read from `results/combined_results_v2.csv`
-(`scripts/collect_results.py --solutions-dir solutions_v2`) rather than from the
-V1 table, and whichever arms are present are picked up automatically -- the
-static SGTS arm joins the same tables with no edit here once it has been rerun
-against the `SYM_TABU_BIAS_MAX = 5.0` search.
+Every ablation above compares **allocation policies, not compute**: each arm of a
+base method spends the same total iterations per recorded run, whether plain TS
+spends them as `4 x 30000` or SGTS-A as `12 x 10000`. That is the claim the whole
+guided/unguided reading rests on, so it is checked rather than asserted -- the
+per-run iteration product lives in the runner logs, but what the table can show is
+that no arm was given more recorded runs than another.
 
-```{r ts-arms-load}
-ts_levels <- c("TS", "SGTS", "SGTS-A")
-
-v2 <- read.csv("results/combined_results_v2.csv") %>%
-  mutate(method = get_nice_method_name(optimization_method),
-         size = as.numeric(size)) %>%
-  filter(method %in% ts_levels) %>%
-  mutate(
-    method = fct_relevel(factor(method, levels = ts_levels), "TS"),
-    # `rewired` carries LRM's rewired-edge count and MMM's swap count in one
-    # column; see collect_results.py. It is a stratifier here, never pooled.
-    supertype = dplyr::case_when(
-      graph_type == "LRM_ER_rewired" ~ "LRM",
-      graph_type == "MMM_swapped"    ~ "MMM",
-      TRUE                           ~ graph_type
-    ),
-    # The identity of one test graph, and so the pairing key: the arms see the
-    # same graphs, so every comparison below is paired and a between-graph
-    # difficulty difference can never masquerade as a method effect.
-    ID = interaction(graph_type, size, density, rewired, Graph_Index,
-                     drop = TRUE)
-  ) %>%
-  droplevels()
-
-cat("arms present:", paste(levels(v2$method), collapse = ", "), "\n")
-cat("graphs per arm:\n"); print(table(v2$method))
-```
-
-```{r ts-arms-budget-check}
-# The claim the whole comparison rests on, checked rather than asserted: every
-# arm spends the same iterations per recorded run. `Restarts` is the number of
-# recorded runs (5 for all arms), so it is the per-run product that has to
-# match, and it lives in the runner logs rather than the table -- what the table
-# can show is that no arm was given more recorded runs than another.
-v2 %>%
-  group_by(method) %>%
-  summarise(recorded_runs = mean(Restarts),
-            graphs = n(),
-            mean_seconds = mean(Total_Time, na.rm = TRUE),
+```{r equal-budget-check}
+# Generalised from the TS-only version: every base method with more than one arm,
+# not just the taboo searches. A row whose `recorded_runs` differs across the arms
+# of one base method invalidates that method's ablation.
+budget_check <- results %>%
+  mutate(base = base_of(as.character(method))) %>%
+  group_by(base, method) %>%
+  summarise(recorded_runs = mean(Restarts), graphs = dplyr::n(),
+            mean_seconds = round(mean(Total_Time, na.rm = TRUE), 1),
             .groups = "drop") %>%
-  as.data.frame() %>%
-  print(row.names = FALSE)
-```
+  group_by(base) %>%
+  filter(dplyr::n() > 1) %>%
+  mutate(runs_match = dplyr::n_distinct(recorded_runs) == 1) %>%
+  ungroup()
 
-## Per-stratum paired comparison
-
-One row per (family, size, density, difficulty axis) cell. `delta` is the
-median paired difference in S' relative to plain TS, so **negative favours the
-guided arm**; `win` is the fraction of graphs in the cell where the guided arm
-is strictly better. The test is a paired Wilcoxon signed-rank on the same
-graphs, Holm-corrected **within each contrast** across cells.
-
-Cells are never pooled across families. The reason is that the arms are
-expected to behave in opposite directions -- BA and ER have no planted orbit and
-guidance can only cost there, while the MMM has one -- so a pooled median would
-report the composition of the test set rather than a property of the method.
-
-```{r ts-arms-paired}
-# `Score_min` is S' of the best of the five recorded runs, the statistic the
-# paper reports; `Score_median` is carried alongside because a policy that only
-# improves the best run is a different (weaker) claim than one that shifts the
-# whole distribution.
-ts_scores <- v2 %>%
-  transmute(ID, method, supertype, graph_type, size, density,
-            axis = rewired,
-            Score_min = SPrime_min,
-            Score_median = SPrime_median,
-            FP_min = SPrime_min_fixed_points)
-
-# Zero rows but the full set of columns, so a table built before the other arms
-# have finished running still has the shape every chunk below expects. The
-# alternative -- an untyped `tibble()` -- turns "SGTS has not been rerun yet"
-# into "object 'statistic' not found", which reads as a code fault.
-EMPTY_CONTRAST <- tibble(
-  supertype = character(), graph_type = character(), size = numeric(),
-  density = numeric(), axis = numeric(), n = integer(),
-  median_ref = numeric(), median_arm = numeric(), delta = numeric(),
-  win = numeric(), tie = numeric(), loss = numeric(), direction = numeric(),
-  p = numeric(),
-  effsize = numeric(), magnitude = character(),
-  contrast = character(), statistic = character(),
-  p_bh = numeric(), p_holm = numeric(), p_bh_sig = character()
-)
-
-#' One cell's paired test, via rstatix. Returns a one-row tibble so the caller
-#' can `group_modify` over cells without unpacking two different shapes.
-#'
-#' `effsize` is rstatix's r = Z / sqrt(N) for the signed-rank test, reported
-#' because every cell holds n = 100 paired graphs -- at which a p-value
-#' separates "different" from "identical" and says nothing about magnitude, and
-#' a 0.0002 shift in S' comes out significant and worthless. rstatix returns it
-#' unsigned; the direction is `delta`, which the caller carries alongside.
-cell_wilcox <- function(df) {
-  # Both arms solving every graph in the cell exactly (LRM rew0) leaves the
-  # signed-rank test undefined. Report NA rather than letting rstatix throw and
-  # take the whole knit with it.
-  if (isTRUE(all.equal(df$value[df$arm_role == "ref"],
-                       df$value[df$arm_role == "arm"]))) {
-    return(tibble(p = NA_real_, effsize = NA_real_, magnitude = NA_character_))
-  }
-  test <- rstatix::wilcox_test(df, value ~ arm_role, paired = TRUE)
-  eff  <- rstatix::wilcox_effsize(df, value ~ arm_role, paired = TRUE)
-  tibble(p = test$p, effsize = eff$effsize, magnitude = as.character(eff$magnitude))
-}
-
-paired_contrast <- function(data, ref = "TS", stat = "Score_min") {
-  arms <- setdiff(levels(data$method), ref)
-  if (length(arms) == 0) return(EMPTY_CONTRAST)
-
-  purrr::map_dfr(arms, function(arm) {
-    pair <- data %>%
-      filter(method %in% c(ref, arm)) %>%
-      select(ID, supertype, graph_type, size, density, axis, method,
-             value = all_of(stat)) %>%
-      # A graph missing from either arm is dropped rather than imputed: a
-      # partially collected arm must shrink n, not silently shift a median.
-      group_by(ID) %>% filter(dplyr::n() == 2) %>% ungroup() %>%
-      # rstatix pairs the two groups by position, so both must appear in the
-      # same graph order. Sorting by ID inside each role guarantees it; leaving
-      # it to the file order would pair different graphs and fail silently.
-      mutate(arm_role = ifelse(method == ref, "ref", "arm"),
-             arm_role = factor(arm_role, levels = c("ref", "arm"))) %>%
-      arrange(supertype, graph_type, size, density, axis, arm_role, ID)
-
-    cells <- c("supertype", "graph_type", "size", "density", "axis")
-
-    stats_tbl <- pair %>%
-      group_by(across(all_of(cells))) %>%
-      group_modify(~ cell_wilcox(.x)) %>%
-      ungroup()
-
-    desc_tbl <- pair %>%
-      select(-method) %>%
-      pivot_wider(names_from = arm_role, values_from = value) %>%
-      group_by(across(all_of(cells))) %>%
-      summarise(n = dplyr::n(),
-                median_ref = median(ref),
-                median_arm = median(arm),
-                delta = median(arm - ref),
-                win = mean(arm < ref),
-                tie = mean(arm == ref),
-                loss = mean(arm > ref),
-                .groups = "drop")
-
-    desc_tbl %>%
-      left_join(stats_tbl, by = cells) %>%
-      # Direction is the win/loss balance, not the sign of the median delta.
-      # A cell can be majority-tie with a 0.00000 median difference and still
-      # be strictly one-sided -- MMM n=50 d=0.40 pert4 is won on 19 graphs,
-      # tied on 81 and lost on none. Reading direction off `delta` there
-      # records it as neither better nor worse, which understates the arm.
-      mutate(direction = dplyr::case_when(win > loss ~ -1, loss > win ~ 1,
-                                          TRUE ~ 0),
-             contrast = paste(arm, "vs", ref), statistic = stat) %>%
-      # BH is the reported correction. The per-cell table is a map of where
-      # guidance helps across ~44 cells, so the guarantee that fits is a
-      # bounded share of false discoveries, not Holm's "no false cell
-      # anywhere" -- which would only be right if one spurious cell
-      # invalidated the claim, and the claim here is a pattern across
-      # families. Cells inside a family are positively dependent, where BH
-      # still controls FDR.
-      rstatix::adjust_pvalue(p.col = "p", output.col = "p_bh",
-                             method = "BH") %>%
-      # Kept alongside, not instead: the cells that survive FWER control are
-      # worth naming as the strict subset when the text singles out an
-      # individual cell rather than the pattern.
-      rstatix::adjust_pvalue(p.col = "p", output.col = "p_holm",
-                             method = "holm") %>%
-      rstatix::add_significance(p.col = "p_bh", output.col = "p_bh_sig")
-  })
-}
-
-ts_paired <- bind_rows(
-  paired_contrast(ts_scores, stat = "Score_min"),
-  paired_contrast(ts_scores, stat = "Score_median")
-)
-
-if (nrow(ts_paired) == 0)
-  message("Only the reference arm is collected -- no contrast to report yet.")
-
-ts_paired %>%
-  filter(statistic == "Score_min") %>%
-  arrange(supertype, size, density, axis) %>%
-  mutate(across(c(median_ref, median_arm, delta), ~ round(.x, 5)),
-         across(c(win, tie, loss, effsize), ~ round(.x, 3)),
-         across(c(p_bh, p_holm), ~ signif(.x, 3))) %>%
-  select(contrast, supertype, size, density, axis, n,
-         median_ref, median_arm, delta, win, tie, loss,
-         # `effsize` is rstatix's r = Z/sqrt(N) and is unsigned; read the
-         # direction off `delta`, which is negative when the guided arm wins.
-         effsize, magnitude, p_bh, p_bh_sig, p_holm) %>%
-  as.data.frame() %>%
-  print(row.names = FALSE)
-```
-
-```{r ts-arms-family-summary}
-# The headline reduction: how often each guided arm beats plain TS, by family.
-# Win rate rather than a pooled median, because the cells inside a family still
-# differ in difficulty; the medians stay in the per-cell table above.
-ts_paired %>%
-  filter(statistic == "Score_min") %>%
-  group_by(contrast, supertype) %>%
-  summarise(cells = dplyr::n(),
-            graphs = sum(n),
-            cells_better = sum(direction < 0),
-            cells_sig = sum(!is.na(p_bh) & p_bh < 0.05 & direction < 0),
-            cells_sig_worse = sum(!is.na(p_bh) & p_bh < 0.05 & direction > 0),
-            # The strict subset, for cells the text names individually.
-            cells_sig_holm = sum(!is.na(p_holm) & p_holm < 0.05 & direction < 0),
-            mean_win = round(mean(win), 3),
-            # Unsigned by construction; split by the sign of `delta` so the
-            # magnitude where the arm wins is not averaged against the
-            # magnitude where it loses.
-            median_r_better = round(median(effsize[direction < 0], na.rm = TRUE), 3),
-            median_r_worse  = round(median(effsize[direction > 0], na.rm = TRUE), 3),
-            .groups = "drop") %>%
-  as.data.frame() %>%
-  print(row.names = FALSE)
-```
-
-## Figure
-
-```{r ts-arms-figure, fig.width = 12, fig.height = 8}
-ts_plot_data <- ts_scores %>%
-  mutate(panel = ifelse(supertype %in% c("LRM", "MMM"),
-                        paste0(supertype, ", axis ", axis),
-                        supertype),
-         cell = paste0(size, "n / d", density))
-
-p_ts <- ggplot(ts_plot_data, aes(x = cell, y = Score_min, fill = method)) +
-  geom_boxplot(outlier.size = 0.4, position = position_dodge(width = 0.8)) +
-  facet_wrap(~ panel, scales = "free", ncol = 4) +
-  labs(x = NULL, y = "S' (best of 5 runs)", fill = NULL) +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = rel(0.8)))
-
-p_ts
-ggsave(fig_file("ts_arms_sprime", "png"), p_ts, width = 12, height = 8, dpi = 300,
-       bg = "white")
+print(as.data.frame(budget_check), row.names = FALSE)
+mismatched <- budget_check %>% filter(!runs_match) %>% pull(base) %>% unique()
+if (length(mismatched))
+  warning("Arms differ in recorded runs, so the ablation is not equal-budget for: ",
+          paste(mismatched, collapse = ", "))
 ```
 
 ```{r figure-index}
