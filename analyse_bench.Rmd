@@ -171,6 +171,72 @@ summary_tbl %>%
   collapse_rows(columns = 1, valign = "top")
 ```
 
+# How far from an exact automorphism did a miss land?
+
+An exact-hit rate scores a permutation that misplaces two nodes exactly the same as one
+that misplaces two hundred, so on its own it is blind. Three columns say how far a miss
+actually was, all computed from the residual `A - P A P^T` rather than from its norm:
+
+* **`misplaced_edges`** -- `D / 2`, the node pairs on which `A` and `P A P^T` disagree.
+  The raw count behind S', in units that can be held against the network's own edge
+  count (jazz has 2742 edges, netscience 914).
+* **`defective_nodes`** -- how many nodes are incident to at least one such pair. A
+  permutation can be wrong about many edges through few nodes, which is exactly the case
+  a rate hides.
+* **`nodes_to_fix`** -- the *exact* distance to the nearest automorphism,
+  `n - max_{g in Aut} |{i : perm[i] = g[i]}|`: the smallest number of nodes whose image
+  would have to change to make the permutation exact. Zero if and only if `exact`, which
+  is a built-in consistency check on the whole scoring path. It needs the group
+  enumerated, so it exists for **JAZZ only** (128 elements); PDZ, netscience and the
+  power grid are 10^34.9, 10^41.8 and 10^152.7 and are reported as NA rather than
+  approximated over a sample, which would be an upper bound wearing the name of a
+  distance.
+
+The measured answer on JAZZ is that the guided arms are not failing, they are *nearly*
+succeeding and being scored as failures: SGTS never hits zero in 20 restarts, yet its
+closest restart is **9 nodes and 22 edges** from an exact automorphism and it has the
+highest orbit recovery of any method (0.896). BASIN and Random, also at 0%, are 193 and
+196 nodes away. Those are not the same result and the rate cannot tell them apart.
+
+```{r bench-distance, eval = have_runs}
+summary_tbl %>%
+  arrange(network, min_misplaced_edges) %>%
+  select(network, method, exact_rate,
+         min_misplaced_edges, median_misplaced_edges, median_defective_nodes,
+         min_nodes_to_fix, median_nodes_to_fix) %>%
+  kable(digits = 3,
+        caption = "Distance from an exact automorphism, best restart and median restart. `nodes_to_fix` is exact and is available for JAZZ only; NA elsewhere means the group is too large to enumerate, not that the distance is zero.") %>%
+  kable_styling(full_width = FALSE) %>%
+  collapse_rows(columns = 1, valign = "top")
+```
+
+```{r bench-distance-fig, eval = have_runs, fig.width=11, fig.height=5}
+# Per restart, not per cell: the spread is the point. The y quantity is the share of the
+# network's own edges the permutation is wrong about, so the four networks -- 2742 to
+# 6594 edges -- are on one comparable axis.
+edge_counts <- net_tbl %>% select(network, m)
+
+p_dist <- runs %>%
+  left_join(edge_counts, by = "network") %>%
+  mutate(wrong_share = misplaced_edges / m) %>%
+  ggplot(aes(x = fct_rev(method), y = wrong_share, colour = method)) +
+  geom_jitter(width = 0.18, height = 0, size = 1.4, alpha = 0.55) +
+  stat_summary(fun = median, geom = "crossbar", width = 0.5,
+               linewidth = 0.3, colour = "grey15", fatten = 0) +
+  facet_wrap(~ network, scales = "free_x", nrow = 1) +
+  scale_colour_manual(values = METHOD_COLS, guide = "none") +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1)) +
+  coord_flip() +
+  labs(x = NULL,
+       y = "Edges the permutation is wrong about, as a share of the network's edges")
+
+p_dist
+ggsave(fig("bench_distance.pdf"), p_dist, width = 11, height = 5)
+```
+
+Zero on this axis is an exact automorphism, so unlike the log-scaled S' figure below it
+can show the hits and the misses in one panel.
+
 # How close did the rest get?
 
 The exact rate is a count and is in the manuscript's headline figure; what it cannot

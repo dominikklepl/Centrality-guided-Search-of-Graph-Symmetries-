@@ -167,6 +167,44 @@ method_order <- c("Hemispheric", "SA", "SGSA", "SGSA-A", "GA", "SGGA", "PSO", "S
 LR_LABEL <- "Hemispheric"
 BASELINES <- c(LR_LABEL, "Random")
 
+# ---- one arm per method, the same rule the synthetic tables use --------------
+# Derived from the method *name*, so SGGA/SGPSO/SGDE are selected the moment they
+# are collected and no edit is needed here.
+arm_of <- function(m) dplyr::case_when(
+  grepl("-A$", m) ~ "Adaptive",
+  grepl("^SG", m) ~ "Similarity Guided",
+  TRUE            ~ "Unguided"
+)
+base_of <- function(m) sub("-A$", "", sub("^SG", "", m))
+
+# The rule: keep the static guided arm where a method has one, else its only arm.
+# Adopted on the synthetic set (results/arm_selection_check.csv: guidance wins on
+# 33 of 42 cells for SA and 31 of 39 for QSA, ties for TS and BASIN, and the two
+# adaptive arms do not beat their static counterparts), and applied globally so a
+# method is the same object in every panel of the paper.
+#
+# `exceptions` is the escape hatch, and it is used exactly once. On JAZZ the rule
+# inverts: plain TS and plain SA are the *only* arms that ever return an exact
+# automorphism (16/20 and 14/20 against 0/20 for every guided arm), so reporting
+# the guided arm there would replace the paper's only pass/fail success with a
+# zero. It is a named, measured exception, not a per-panel best-of.
+select_arms <- function(methods, exceptions = character()) {
+  m <- setdiff(as.character(methods), BASELINES)
+  keep <- vapply(split(m, base_of(m)), function(arms) {
+    if (length(arms) == 1) return(arms)
+    ex <- intersect(exceptions, arms)
+    if (length(ex) == 1) return(ex)
+    g <- arms[arm_of(arms) == "Similarity Guided"]
+    if (length(g) == 1) g else arms[1]
+  }, character(1))
+  # Baselines are never selected against: `Random` is what every panel is read
+  # against and `Hemispheric` is the reference permutation itself.
+  intersect(as.character(methods), c(unname(keep), BASELINES))
+}
+
+# The JAZZ exception, in solution-tree spelling once relabelled.
+JAZZ_EXCEPTIONS <- c("TS", "SA")
+
 density_levels <- c("5%", "10%", "15%", "40%",
                     "OMST k=2", "OMST k=4", "OMST k=7", "OMST k=15")
 PRIMARY_DENSITIES <- c("5%", "10%", "15%", "40%")
@@ -213,11 +251,21 @@ SEARCH       <- setdiff(levels(main$method), BASELINES)
 # The derangement arm is only meaningful for methods that can actually express it.
 FP0_METHODS  <- best %>% filter(arm == arm_levels[2], !method %in% BASELINES) %>%
   pull(method) %>% droplevels() %>% levels()
+
+# The arms the cross-method figures carry. SC has no exception -- the rule holds
+# there (SGTS ties TS on S' at every density) -- so the only exception in the
+# whole document is JAZZ, applied in panel (c).
+REPORTED <- select_arms(levels(main$method))
 ```
 
 Collected: **`r paste(SEARCH, collapse = ", ")`**
 (`r length(SEARCH)` search method(s), plus the `r length(BASELINES)` baselines).
 Derangement arm available for: **`r paste(FP0_METHODS, collapse = ", ")`**.
+
+**One arm per method** in the cross-method figures below:
+**`r paste(setdiff(REPORTED, BASELINES), collapse = ", ")`**. The full set of arms is
+kept in the comparison table and in `analyse_bench.Rmd`, so the reduction is checkable
+rather than asserted.
 
 # The real-data figure
 
@@ -243,7 +291,18 @@ Three panels, in the order the sentence is read:
 * **(c) Where there is a right answer, is it found?** The benchmark networks have exact
   automorphism groups, so the criterion is pass/fail and needs no reference
   permutation: a non-identity P with S' = 0, re-verified as A = P A P^T. It is the only
-  criterion in the paper a reader can check without trusting our score.
+  criterion in the paper a reader can check without trusting our score. **A zero bar is
+  annotated, never left blank**: the number beside it is `min_misplaced_edges`, the
+  count of node pairs the *closest* restart got wrong, so a method that missed by 22 of
+  jazz's 2742 edges is not drawn as the same result as one that missed by 1668. The
+  full distance columns are in `analyse_bench.Rmd`.
+
+Panels (a) and (b) carry **one arm per method**, the static guided one. Panel (c)
+carries the same rule with **one declared exception**: on JAZZ it reports plain TS and
+plain SA, because they are the only arms that ever return an exact automorphism there
+(16/20 and 14/20 against 0/20 for every guided arm). The exception is fixed by that
+measurement and stated in the caption; it is not applied per panel or per network
+elsewhere.
 
 Panel (c) is drawn only if `results/bench_summary.csv` exists, so this renders while
 the benchmark sweep is still on the cluster.
@@ -260,9 +319,13 @@ STORY_ORDER <- c("Hemispheric", "TS", "SGTS", "SGTS-A", "BASIN", "SGSA", "SGSA-A
                  "SGDE", "SA", "Random")
 story_levels <- c(intersect(STORY_ORDER, levels(main$method)),
                   setdiff(levels(main$method), STORY_ORDER))
+# The headline carries the reported arm only; `story_levels` stays the full order so
+# every other figure in this file keeps its row positions.
+headline_levels <- intersect(story_levels, REPORTED)
+reported <- main %>% filter(method %in% REPORTED)
 
-fates <- main %>%
-  mutate(method = factor(as.character(method), levels = story_levels)) %>%
+fates <- reported %>%
+  mutate(method = factor(as.character(method), levels = headline_levels)) %>%
   node_fates() %>%
   group_by(method, density, fate) %>%
   summarise(share = mean(share), .groups = "drop")
@@ -270,7 +333,7 @@ fates <- main %>%
 # The dotted rule is the measured chance level of crossing, taken from the Random arm
 # rather than from (n/2)/(n-1): half of everything crosses a midline for nothing, so a
 # blue band has to clear this line before it means anything at all.
-cross_chance <- main %>% filter(method == "Random") %>%
+cross_chance <- reported %>% filter(method == "Random") %>%
   summarise(v = mean(cross_hemisphere_rate)) %>% pull(v)
 
 panel_a <- fates %>%
@@ -292,11 +355,11 @@ panel_a <- fates %>%
 # Per-subject ratio, then median: the reference is the same subject's own pi_LR score,
 # so this is a paired quantity and taking a ratio of two medians instead would silently
 # unpair it.
-ratio <- main %>%
+ratio <- reported %>%
   group_by(method, density) %>%
   summarise(ratio = median(S_prime_ratio), .groups = "drop") %>%
   filter(method != LR_LABEL) %>%
-  mutate(method = factor(as.character(method), levels = story_levels))
+  mutate(method = factor(as.character(method), levels = headline_levels))
 
 panel_b <- ratio %>%
   ggplot(aes(x = density, y = ratio, colour = method, group = method)) +
@@ -326,6 +389,16 @@ if (file.exists(bench_path)) {
   bench <- read_csv(bench_path, show_col_types = FALSE) %>%
     mutate(method = recode(method, !!!method_labels),
            network = factor(network, levels = c("JAZZ", "PDZ", "NETSCIENCE", "POWER"))) %>%
+    # One arm per method here too, but selected **per network**, because JAZZ is the
+    # declared exception: plain TS and plain SA are the only arms that ever return an
+    # exact automorphism there, so the global guided rule would report a zero where the
+    # paper has its only pass/fail success. Every other network takes the guided arm.
+    group_by(network) %>%
+    filter(method %in% select_arms(
+      unique(method),
+      exceptions = if (identical(as.character(dplyr::first(network)), "JAZZ"))
+        JAZZ_EXCEPTIONS else character())) %>%
+    ungroup() %>%
     # Ranked by the mean over networks, not by the paper's display order: this panel is
     # the one place where the answer is a scalar and the ordering is the message.
     mutate(method = fct_reorder(method, exact_rate, .fun = mean))
@@ -339,14 +412,22 @@ if (file.exists(bench_path)) {
   panel_c <- bench %>%
     ggplot(aes(x = exact_rate, y = method, fill = method)) +
     geom_col(width = 0.7) +
-    geom_text(aes(label = sprintf("%.0f%%", 100 * exact_rate)),
-              hjust = -0.15, size = 3, colour = "grey25") +
+    # A 0% bar is not a null result and must not read as one: `min_misplaced_edges` is
+    # how far the *closest* restart was from an exact automorphism, in edges, and it
+    # separates a method that missed by 22 edges from one that missed by 1668. It is
+    # printed instead of the percentage exactly where the percentage is zero, so the
+    # panel never shows an empty bar with nothing beside it.
+    geom_text(aes(label = ifelse(exact_rate > 0,
+                                 sprintf("%.0f%%", 100 * exact_rate),
+                                 sprintf("0%% · %d edges off",
+                                         min_misplaced_edges))),
+              hjust = -0.1, size = 2.7, colour = "grey25") +
     geom_text(data = missing_cells, inherit.aes = FALSE,
               aes(x = 0.02, y = method), label = "not run",
               hjust = 0, size = 2.9, colour = "grey55", fontface = "italic") +
     facet_wrap(~ network, nrow = 1) +
     fill_method(guide = "none") +
-    scale_x_continuous(limits = c(0, 1.18), breaks = c(0, 0.5, 1),
+    scale_x_continuous(limits = c(0, 1.9), breaks = c(0, 0.5, 1),
                        labels = scales::percent_format(accuracy = 1)) +
     labs(x = "Restarts returning an exact automorphism", y = NULL)
 }
@@ -373,12 +454,12 @@ refs <- main %>%
   group_by(density, method) %>%
   summarise(S_prime = median(S_prime), .groups = "drop")
 
-p_head <- main %>%
+p_head <- reported %>%
   filter(!method %in% BASELINES) %>%
   # The same row order as every other per-method figure in this file. Sorting each panel
   # by its own median would read as a ranking the overlapping distributions do not
   # support, and would move a method between panels.
-  mutate(method = factor(as.character(method), levels = rev(story_levels))) %>%
+  mutate(method = factor(as.character(method), levels = rev(headline_levels))) %>%
   droplevels() %>%
   ggplot(aes(x = method, y = S_prime)) +
   geom_hline(data = refs, aes(yintercept = S_prime, linetype = method),

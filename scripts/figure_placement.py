@@ -3,8 +3,8 @@
 
 The three Rmds write **unnumbered** figures into `figures/raw/`. A figure's number
 is a property of where it goes in the paper, not of where it sits in a document --
-main body 1..8, supplementary S1..SN -- and no single Rmd can assign it, because the
-eight main figures come from three documents. So numbering happens here, once, after
+main body 1..N, supplementary S1..SN -- and no single Rmd can assign it, because the
+main figures come from three documents. So numbering happens here, once, after
 the render:
 
     uv run python scripts/figure_placement.py           # number figures/ + write the manifest
@@ -46,14 +46,24 @@ MAIN, APPENDIX, COMPANION = 1, 2, 3
 # differ only in ordering and in what the reason says.
 RULES: list[tuple[int, str, str]] = [
     # --- main body, in the order the paper argues -------------------------------
-    # V1's structure, extended to the fourth family: two ablation figures, three
-    # method comparisons, one Nemenyi figure, then the system figures. Every one is
-    # a member of the per-family grid whose remaining cells are the supplement, in
-    # the same form -- so the supplement is the rest of the same object, not a
-    # different kind of picture. Figures that merge or re-express a family (the
-    # paired differences, the cross-family CD) are supplementary companions.
-    (MAIN, r"^centrality_gain_boxplot_MMM_40_S_FP\.", "guided vs unguided on the MMM, where guidance is decisive (R4.2); panels are size x perturbation"),
-    (MAIN, r"^centrality_gain_boxplot_LRM_40_S_FP\.", "guided vs unguided on the LRM, where the headroom is modest; panels are size x rewiring"),
+    # V1's structure, extended to the fourth family: three method comparisons, one
+    # Nemenyi figure, then the system figures. Every one is a member of the
+    # per-family grid whose remaining cells are the supplement, in the same form --
+    # so the supplement is the rest of the same object, not a different kind of
+    # picture. Figures that merge or re-express a family (the cross-family CD) are
+    # supplementary companions.
+    #
+    # The guidance effect keeps V1's form -- a dodged boxplot per family, base method
+    # on the x axis, one box per arm -- extended to the fourth family and to the third
+    # arm. ER, LRM and MMM are main body; BA is supplementary because it says what ER
+    # says. The two families with a difficulty axis fix the density per figure, as V1
+    # did -- the full (size x density x rung) grid is twice as tall as a main-text
+    # figure can be -- and d=40% is the main-text density, matching the cross-method
+    # comparisons. No test is drawn: where the ablation matters it is one-sided by an
+    # order of magnitude.
+    (MAIN, r"^centrality_gain_boxplot_ER_S_FP\.", "guidance ablation on ER, the family with no planted orbit"),
+    (MAIN, r"^centrality_gain_boxplot_LRM_40_S_FP\.", "guidance ablation along the LRM rewiring ladder"),
+    (MAIN, r"^centrality_gain_boxplot_MMM_40_S_FP\.", "guidance ablation along the MMM perturbation ladder, the family where guidance is decisive"),
     (MAIN, r"^ER_boxplot_S_FP_no_random\.", "method comparison on ER, the family with no planted orbit"),
     (MAIN, r"^LRM_density40_boxplot_S_FP_no_random\.", "method comparison along the LRM rewiring ladder"),
     (MAIN, r"^MMM_density40_boxplot_S_FP_no_random\.", "method comparison along the MMM perturbation ladder"),
@@ -64,11 +74,11 @@ RULES: list[tuple[int, str, str]] = [
     (MAIN, r"^real_sc/headline_sprime\.", "the pi_LR result on 88 structural connectomes"),
 
     # --- supplement: re-expressions of a main-body figure -----------------------
-    # The dodged ablation boxplot cannot show a degenerate guided arm: an arm at
-    # exactly 0 collapses to a hairline and reads as a missing box. The paired form
-    # is the same rows on the axis the Wilcoxon actually uses, so it is cited beside
-    # each ablation figure rather than replacing it.
-    (COMPANION, r"^centrality_gain_paired_", "paired-difference form of the ablation figure, which resolves arms whose S' is exactly 0"),
+    # Every comparison figure plots ONE arm per method -- the arm with the lowest
+    # median S' in that family. These are the same panels with every arm shown, so
+    # the reduction is checkable rather than asserted. Must precede the generic
+    # comparison rules, which key on a literal dot after the tag.
+    (COMPANION, r"_all_arms\.", "every arm of every method, the unreduced form of the comparison figure of the same name"),
     (COMPANION, r"^CD_headline_hardest_cell\.", "the ranking with the rung fixed and the family varying, the transpose of the main-body ladder"),
     (COMPANION, r"^CD_ladder_LRM\.", "the LRM rung ladder in the main-body form, for the family the main body shows as a comparison boxplot"),
 
@@ -76,17 +86,15 @@ RULES: list[tuple[int, str, str]] = [
     # Raw S is the same rows without the fixed-point normalisation, so it is a
     # companion of the S' figure of the same name, cited beside it.
     (COMPANION, r"_S(_no_random)?\.", "raw-S companion of the S' figure of the same name"),
-    # A CD over two arms is a Wilcoxon drawn as a picture; the win/tie table is sharper.
-    (COMPANION, r"^centrality_gain_CD_", "two-arm CD; the win/tie-share table states the same test"),
-    (COMPANION, r"^fixed_points\.", "V1 form of the fixed-point figure, superseded by the main-body one"),
+    (COMPANION, r"^fixed_points\.","V1 form of the fixed-point figure, superseded by the main-body one"),
     (COMPANION, r"^real_sc/supp_cd_[0-9]", "per-density panel of the merged SC Nemenyi ladder"),
 
     # --- supplement: the record a reviewer checks the main body against ---------
+    (APPENDIX, r"^centrality_gain_boxplot_BA_S_FP\.", "guidance ablation on BA, the remaining unplanted family"),
+    (APPENDIX, r"^centrality_gain_boxplot_(LRM|MMM)_15_S_FP\.", "guidance ablation at the other density, the remaining cells of the main-body ablation figure"),
     (APPENDIX, r"^CD_(ER|BA|LRM|MMM)", "CD ladder, one figure per family x difficulty rung"),
-    (APPENDIX, r"^centrality_gain_boxplot_", "the ablation grid, the remaining family x density cells of the main-body figures"),
     (APPENDIX, r"_boxplot_S_FP_no_random\.", "the comparison grid, the remaining family x density cells of the main-body figures"),
     (APPENDIX, r"_boxplot_S_FP\.", "same comparison with the random baseline, so the gap is visible"),
-    (APPENDIX, r"^ts_arms_sprime\.", "the three taboo arms, including SGTS-A"),
     (APPENDIX, r"^stability\.", "restart-to-restart spread per method"),
     (APPENDIX, r"^real_sc/supp_cd_all_densities\.", "merged SC Nemenyi ladder over the four proportional densities"),
     (APPENDIX, r"^real_sc/fp_arms\.", "capped against fp=0 arm -- is the win bought with fixed points"),
@@ -95,6 +103,10 @@ RULES: list[tuple[int, str, str]] = [
     (APPENDIX, r"^real_sc/node_agreement\.", "which ROIs are mapped to their homologue"),
     (APPENDIX, r"^real_sc/homologue_spread\.", "per-subject spread of the homologue rate"),
     (APPENDIX, r"^bench/bench_sprime\.", "S' over restarts per benchmark network"),
+    # The graded companion to the headline's exact-hit rate: how far a miss landed,
+    # in the network's own edges. Without it a 0% bar and a near miss look identical.
+    (APPENDIX, r"^bench/bench_distance\.",
+     "distance from an exact automorphism, per restart"),
 ]
 
 NUMBERED = re.compile(r"^(?:S?\d+)_")
