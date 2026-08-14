@@ -15,6 +15,8 @@ sys.path.append(PROJECT_ROOT)
 
 # Import utility functions
 from src.utils.experiment_utils import (  # noqa: E402
+    add_shard_args,
+    shard_cells,
     hyperparams_path,
     get_all_test_files,
     is_already_processed,
@@ -208,8 +210,9 @@ def main():
     parser.add_argument("--index", type=int, help="Only process specific graph index")
     parser.add_argument("--no-parallel", action="store_true", help="Disable parallel processing")
     parser.add_argument("--all", action="store_true", help="Process all files in data/test directory")
+    add_shard_args(parser)
     args = parser.parse_args()
-    
+
     # Override hyperparameters if specified
     if args.temp is not None:
         BEST_PARAMS['temp'] = args.temp
@@ -244,25 +247,23 @@ def main():
     all_tasks = []
     file_results = {}
     
-    for graph_type, files in all_files.items():
-        print(f"Scheduling {graph_type} graphs...")
-        for file in files:
-            try:
-                with open(file, 'rb') as f:
-                    data = pickle.load(f)
-                num_graphs = len(data)
-                print(f"  {file}: {num_graphs} graphs")
-                
-                for graph_idx in range(num_graphs):
-                    if args.index is not None and graph_idx != args.index:
-                        continue
-                    if is_already_processed(file, graph_idx, graph_type, algorithm="annealing"):
-                        print(f"  Skipping already processed graph {graph_idx} in {file}")
-                        continue
-                    all_tasks.append((file, graph_idx))
-            except Exception as e:
-                print(f"  Error loading {file}: {e}")
-                traceback.print_exc()
+    for graph_type, file in shard_cells(all_files, args.num_tasks, args.task_index):
+        try:
+            with open(file, 'rb') as f:
+                data = pickle.load(f)
+            num_graphs = len(data)
+            print(f"  {file}: {num_graphs} graphs")
+
+            for graph_idx in range(num_graphs):
+                if args.index is not None and graph_idx != args.index:
+                    continue
+                if is_already_processed(file, graph_idx, graph_type, algorithm="annealing"):
+                    print(f"  Skipping already processed graph {graph_idx} in {file}")
+                    continue
+                all_tasks.append((file, graph_idx))
+        except Exception as e:
+            print(f"  Error loading {file}: {e}")
+            traceback.print_exc()
     
     print(f"Scheduled {len(all_tasks)} total graph processing tasks")
     if not all_tasks:

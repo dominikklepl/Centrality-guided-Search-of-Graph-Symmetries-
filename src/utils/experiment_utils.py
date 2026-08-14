@@ -69,6 +69,54 @@ def get_all_test_files(specific_type=None):
     
     return all_files
 
+def add_shard_args(parser):
+    """Give a runner the two flags `pbs/run_method.pbs` forwards.
+
+    Every method takes them, so a method-targeted experiment can be fanned out
+    over the chunk budget without touching the runner it needs.
+    """
+    parser.add_argument("--num-tasks", type=int, default=1,
+                        help="Split the whole workload into this many shards (for PBS array jobs)")
+    parser.add_argument("--task-index", type=int, default=0,
+                        help="Which shard this process runs, 0-based (see --num-tasks)")
+    return parser
+
+
+def shard_cells(all_files, num_tasks=1, task_index=0):
+    """The (graph_type, file) cells this shard owns, in a deterministic order.
+
+    Sharding is by **cell** rather than by graph because
+    `collect_results_for_file` writes the cell's `{algo}_time_{stem}.csv` from
+    the graphs *this invocation* ran, and `collect_results.py` takes its rows
+    from that timing file -- so two shards splitting one cell would each write a
+    1/num_tasks timing file over the other's and the collected table would hold
+    a fraction of the cell.
+
+    Assignment is on the position in the sorted enumeration of *all* cells, not
+    on the position among the outstanding ones, so a cell belongs to the same
+    shard no matter how many graphs earlier jobs already finished.
+
+    It is a position in *this* enumeration, so `--graph-type` (or a different
+    `SYM_TEST_DIR`) redefines what shard k means. Fan out one method over one
+    corpus at a time and the shards partition it exactly; mixing scopes under
+    one method leaves cells unrun rather than double-run.
+    """
+    if num_tasks < 1:
+        raise ValueError(f"--num-tasks must be >= 1, got {num_tasks}")
+    if not 0 <= task_index < num_tasks:
+        raise ValueError(f"--task-index must be in [0, {num_tasks}) for --num-tasks {num_tasks}")
+
+    cells = [(graph_type, file)
+             for graph_type, files in sorted(all_files.items())
+             for file in sorted(files)]
+    if num_tasks == 1:
+        return cells
+
+    mine = [cell for pos, cell in enumerate(cells) if pos % num_tasks == task_index]
+    print(f"Shard {task_index}/{num_tasks} of {len(cells)} cells: {len(mine)} cells here")
+    return mine
+
+
 def is_already_processed(graph_file, graph_idx, graph_type, algorithm="random"):
     """Check if a graph has already been processed.
     

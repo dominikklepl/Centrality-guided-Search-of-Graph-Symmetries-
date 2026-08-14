@@ -19,9 +19,12 @@
 # The run scripts parallelise internally over graphs with available_cores(),
 # which reads $NCPUS, so one job fills the whole chunk.
 #
-# GA and SGGA are too slow for one chunk, so they are sharded over *cells* --
-# one shard owns a whole `{stem}.p` and nobody else touches it, so the shards can
-# run concurrently against the same OUTDIR. Sharding over graphs cannot: a cell's
+# A method too slow for one chunk is sharded over *cells* -- one shard owns a
+# whole `{stem}.p` and nobody else touches it, so the shards can run
+# concurrently against the same OUTDIR. **Every runner takes --num-tasks /
+# --task-index**, so any method can be fanned out over the chunk budget; GA,
+# SGGA, PSO and DE are simply the ones that need it. Sharding over graphs
+# cannot work: a cell's
 # `{algo}_time_{stem}.csv` is written from the graphs one invocation ran, and
 # `collect_results.py` takes its rows from that file, so two shards splitting a
 # cell would each overwrite the other with a 1/NUM_TASKS timing file.
@@ -75,8 +78,9 @@ echo "shard      : $TASK_INDEX / $NUM_TASKS"
 echo "extra      : ${EXTRA:-none}"
 echo "started    : $(date -Is)"
 
-# Only run_genetic*.py accept --num-tasks; the other runners would reject it,
-# so the flags are added only when sharding was actually asked for.
+# Every runner accepts the pair (src.utils.experiment_utils.add_shard_args), but
+# they are still passed only when sharding was asked for, so an unsharded log
+# line stays identical to the V2 runs already on disk.
 SHARD_ARGS=()
 if [[ "$NUM_TASKS" -gt 1 ]]; then
     SHARD_ARGS=(--num-tasks "$NUM_TASKS" --task-index "$TASK_INDEX")

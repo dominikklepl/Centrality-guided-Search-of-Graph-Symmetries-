@@ -39,12 +39,14 @@ sys.path.append(str(Path(__file__).resolve().parents[2]))
 
 from src.utils.cluster import available_cores  # noqa: E402
 from src.utils.experiment_utils import (  # noqa: E402
+    add_shard_args,
     collect_results_for_file,
     get_all_test_files,
     get_permutation_output_paths,
     hyperparams_path,
     is_already_processed,
     save_permutation_result,
+    shard_cells,
 )
 from src.utils.objective import mixture_weights  # noqa: E402
 
@@ -192,6 +194,7 @@ def build_parser(algorithm: str, guided: bool) -> argparse.ArgumentParser:
     p.add_argument("--index", type=int, help="only this graph index")
     p.add_argument("--no-parallel", action="store_true", help="run in a single process")
     p.add_argument("--all", action="store_true", help="process every test file")
+    add_shard_args(p)
     return p
 
 
@@ -226,20 +229,19 @@ def main(algorithm: str, optimize: Callable, param_method: Optional[str] = None,
     print(f"Found {n_files} test files across {len(all_files)} graph types")
 
     tasks = []
-    for graph_type, files in all_files.items():
-        for file in files:
-            try:
-                with open(file, "rb") as f:
-                    num_graphs = len(pickle.load(f))
-            except Exception as e:  # noqa: BLE001
-                print(f"  Error loading {file}: {e}")
+    for graph_type, file in shard_cells(all_files, args.num_tasks, args.task_index):
+        try:
+            with open(file, "rb") as f:
+                num_graphs = len(pickle.load(f))
+        except Exception as e:  # noqa: BLE001
+            print(f"  Error loading {file}: {e}")
+            continue
+        for idx in range(num_graphs):
+            if args.index is not None and idx != args.index:
                 continue
-            for idx in range(num_graphs):
-                if args.index is not None and idx != args.index:
-                    continue
-                if is_already_processed(file, idx, graph_type, algorithm=algorithm):
-                    continue
-                tasks.append((file, idx))
+            if is_already_processed(file, idx, graph_type, algorithm=algorithm):
+                continue
+            tasks.append((file, idx))
 
     print(f"Scheduled {len(tasks)} graph tasks")
     if not tasks:

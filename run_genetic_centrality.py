@@ -28,6 +28,8 @@ apply_tuned_ga_params("ga_cg")
 from src.genetic_algorithm.genetic import islands, k as NUM_ISLANDS  # noqa: E402
 from src.utils.cluster import available_cores  # noqa: E402
 from src.utils.experiment_utils import (  # noqa: E402
+    add_shard_args,
+    shard_cells,
     get_all_test_files,
     is_already_processed,
     collect_results_for_file,
@@ -254,18 +256,13 @@ def main():
     parser.add_argument("--graph-type", type=str, help="Only process specific graph type (BA, ER, LRM_ER_rewired)")
     parser.add_argument("--file", type=str, help="Only process specific file (full path)")
     parser.add_argument("--index", type=int, help="Only process specific graph index (within every file)")
-    parser.add_argument("--num-tasks", type=int, default=1,
-                        help="Split the whole workload into this many shards (for PBS array jobs)")
-    parser.add_argument("--task-index", type=int, default=0,
-                        help="Which shard this process runs, 0-based (see --num-tasks)")
+    add_shard_args(parser)
     parser.add_argument("--all", action="store_true", help="Process all files in data/test directory")
     parser.add_argument("--verbose", action="store_true", help="Display detailed output from the genetic algorithm")
     parser.add_argument("--restarts", type=int, default=3, help="Number of times to run the algorithm (default: 3)")
     parser.add_argument("--parallel", action="store_true", help="Enable parallel processing for multiple restarts")
     args = parser.parse_args()
 
-    if not 0 <= args.task_index < args.num_tasks:
-        parser.error(f"--task-index must be in [0, {args.num_tasks}) for --num-tasks {args.num_tasks}")
 
     # If no arguments are provided or --all is specified, process all files
     if args.all:
@@ -287,43 +284,23 @@ def main():
     all_tasks = []
     file_results = {}
 
-    # Global position of each *file* across all graph types. Sharding is by cell
-    # rather than by graph, and by this counter rather than by the position in
-    # all_tasks, so a cell always belongs to the same shard no matter how many
-    # graphs earlier jobs already finished.
-    #
-    # Cell, not graph, because `collect_results_for_file` writes the cell's
-    # `{algo}_time_{stem}.csv` from the graphs *this invocation* ran, and
-    # `collect_results.py` takes its rows from that timing file -- so two shards
-    # splitting one cell would each write a 1/NUM_TASKS timing file over the
-    # other's, and the collected table would hold a fraction of the cell.
-    global_pos = 0
+    for graph_type, file in shard_cells(all_files, args.num_tasks, args.task_index):
+        try:
+            with open(file, 'rb') as f:
+                data = pickle.load(f)
+            num_graphs = len(data)
+            print(f"  {file}: {num_graphs} graphs")
 
-    for graph_type, files in sorted(all_files.items()):
-        print(f"Scheduling {graph_type} graphs...")
-        for file in sorted(files):
-            pos, global_pos = global_pos, global_pos + 1
-            if args.num_tasks > 1 and pos % args.num_tasks != args.task_index:
-                continue
-            try:
-                with open(file, 'rb') as f:
-                    data = pickle.load(f)
-                num_graphs = len(data)
-                print(f"  {file}: {num_graphs} graphs")
-
-                for graph_idx in range(num_graphs):
-                    if args.index is not None and graph_idx != args.index:
-                        continue
-                    if is_already_processed(file, graph_idx, graph_type, algorithm="GA-CG"):
-                        print(f"  Skipping already processed graph {graph_idx} in {file}")
-                        continue
-                    all_tasks.append((file, graph_idx))
-            except Exception as e:
-                print(f"  Error loading {file}: {e}")
-                traceback.print_exc()
-
-    if args.num_tasks > 1:
-        print(f"Shard {args.task_index}/{args.num_tasks} of {global_pos} cells")
+            for graph_idx in range(num_graphs):
+                if args.index is not None and graph_idx != args.index:
+                    continue
+                if is_already_processed(file, graph_idx, graph_type, algorithm="GA-CG"):
+                    print(f"  Skipping already processed graph {graph_idx} in {file}")
+                    continue
+                all_tasks.append((file, graph_idx))
+        except Exception as e:
+            print(f"  Error loading {file}: {e}")
+            traceback.print_exc()
 
     print(f"Scheduled {len(all_tasks)} total graph processing tasks")
     if not all_tasks:
