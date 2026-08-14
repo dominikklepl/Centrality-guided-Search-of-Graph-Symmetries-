@@ -16,6 +16,8 @@ sys.path.append(PROJECT_ROOT)
 
 # Import utility functions
 from src.utils.experiment_utils import (  # noqa: E402
+    add_shard_args,
+    shard_cells,
     hyperparams_path,
     get_all_test_files,
     is_already_processed,
@@ -26,6 +28,8 @@ from src.utils.experiment_utils import (  # noqa: E402
 
 # Import QSA algorithm
 from src.qsa.opt import QSA  # noqa: E402
+from src.qsa.hybrid import DEFAULT_ARMS as QSA_DEFAULT_ARMS  # noqa: E402
+from src.qsa.hybrid import hybrid_qsa  # noqa: E402
 from src.qsa.qsa_centrality import CentralityQSA, restart_matrices  # noqa: E402
 from src.utils.cluster import available_cores
 from src.utils.objective import (  # noqa: E402
@@ -34,13 +38,16 @@ from src.utils.objective import (  # noqa: E402
     objective,
 )
 
-# Which arm this process evaluates. `run_qsa_centrality.py` sets the variable and
-# re-enters here, so both arms share one loop, one rounding and one best-of-k
-# rule -- the same switch name the tuner uses (see scripts/hyperopt_qsa.py).
+# Which arm this process evaluates. `run_qsa_centrality.py` and
+# `run_qsa_hybrid.py` set the variable and re-enter here, so all three arms share
+# one loop, one rounding and one best-of-k rule -- the same switch name the tuner
+# uses (see scripts/hyperopt_qsa.py).
 VARIANT = os.environ.get("SYM_QSA_VARIANT", "qsa").lower()
-if VARIANT not in ("qsa", "sgqsa"):
-    raise SystemExit(f"SYM_QSA_VARIANT must be 'qsa' or 'sgqsa', got {VARIANT!r}")
-ALGORITHM = "qsa" if VARIANT == "qsa" else "qsa_centrality"
+if VARIANT not in ("qsa", "sgqsa", "hybrid"):
+    raise SystemExit(
+        f"SYM_QSA_VARIANT must be 'qsa', 'sgqsa' or 'hybrid', got {VARIANT!r}"
+    )
+ALGORITHM = {"qsa": "qsa", "sgqsa": "qsa_centrality", "hybrid": "qsa_hybrid"}[VARIANT]
 
 # Load optimized hyperparameters
 HYPERPARAMS_PATH = hyperparams_path(ALGORITHM)
@@ -117,7 +124,44 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
 
             perm_vector, symmetry_score = None, float("inf")
             best_sprime = float("inf")
-            for inner in range(inner_runs):
+
+            if VARIANT == "hybrid":
+                # The bandit spends the same `inner_runs` restarts the other two
+                # arms get, and says so: `budget` is asserted inside, so this arm
+                # can never win by being handed more Frank-Wolfe iterations.
+                stats = {}
+                P, best_sprime = hybrid_qsa(
+                    A,
+                    c=c,
+                    max_iter=steps,
+                    tol=BEST_PARAMS.get("tol", 1e-8),
+                    runs=inner_runs,
+                    init_method=init_method,
+                    centrality_type=BEST_PARAMS.get("centrality_type", "eigenvector"),
+                    division_constant=BEST_PARAMS.get(
+                        "centrality_division_constant", 1.0),
+                    weights=mixture_weights(BEST_PARAMS),
+                    arms=BEST_PARAMS.get("arms", QSA_DEFAULT_ARMS),
+                    policy=BEST_PARAMS.get("policy", "racing"),
+                    r0_frac=BEST_PARAMS.get("r0_frac", 0.5),
+                    ucb_c=BEST_PARAMS.get("ucb_c", 1.0),
+                    budget=inner_runs * steps,
+                    seed=seed + run_idx * inner_runs,
+                    stats=stats,
+                )
+                PAP = P @ A @ P.T
+                symmetry_score = (
+                    np.linalg.norm(A - PAP, ord="fro") ** 2 / (n * (n - 1)))
+                perm_vector = np.argmax(P, axis=1)
+                # The selected arm is the evidence for the instance-dependence
+                # claim, so it is printed per run and not only aggregated.
+                print(f"    Run {run_idx + 1}: arm={stats.get('selected_arm')} "
+                      f"pulls={stats.get('arm_pulls')}")
+                inner_range = ()
+            else:
+                inner_range = range(inner_runs)
+
+            for inner in inner_range:
                 # Different seed for each recorded run and each inner restart
                 run_seed = seed + run_idx * inner_runs + inner
 
@@ -313,6 +357,7 @@ def main():
     parser.add_argument(
         "--all", action="store_true", help="Process all files in data/test directory"
     )
+    add_shard_args(parser)
     args = parser.parse_args()
 
     # Override hyperparameters if specified
@@ -358,29 +403,23 @@ def main():
     all_tasks = []
     file_results = {}
 
-    for graph_type, files in all_files.items():
-        print(f"Scheduling {graph_type} graphs...")
-        for file in files:
-            try:
-                with open(file, "rb") as f:
-                    data = pickle.load(f)
-                num_graphs = len(data)
-                print(f"  {file}: {num_graphs} graphs")
+    for graph_type, file in shard_cells(all_files, args.num_tasks, args.task_index):
+        try:
+            with open(file, "rb") as f:
+                data = pickle.load(f)
+            num_graphs = len(data)
+            print(f"  {file}: {num_graphs} graphs")
 
-                for graph_idx in range(num_graphs):
-                    if args.index is not None and graph_idx != args.index:
-                        continue
-                    if is_already_processed(
-                        file, graph_idx, graph_type, algorithm=ALGORITHM
-                    ):
-                        print(
-                            f"  Skipping already processed graph {graph_idx} in {file}"
-                        )
-                        continue
-                    all_tasks.append((file, graph_idx))
-            except Exception as e:
-                print(f"  Error loading {file}: {e}")
-                traceback.print_exc()
+            for graph_idx in range(num_graphs):
+                if args.index is not None and graph_idx != args.index:
+                    continue
+                if is_already_processed(file, graph_idx, graph_type, algorithm=ALGORITHM):
+                    print(f"  Skipping already processed graph {graph_idx} in {file}")
+                    continue
+                all_tasks.append((file, graph_idx))
+        except Exception as e:
+            print(f"  Error loading {file}: {e}")
+            traceback.print_exc()
 
     print(f"Scheduled {len(all_tasks)} total graph processing tasks")
     if not all_tasks:

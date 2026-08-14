@@ -17,6 +17,8 @@ sys.path.append(PROJECT_ROOT)
 
 # Import utility functions
 from src.utils.experiment_utils import (  # noqa: E402
+    add_shard_args,
+    shard_cells,
     hyperparams_path,
     get_all_test_files,
     is_already_processed,
@@ -27,17 +29,22 @@ from src.utils.experiment_utils import (  # noqa: E402
 
 # Import BASIN algorithm
 from src.basin.opt import BASIN, multi_restart  # noqa: E402
+from src.basin.hybrid import DEFAULT_ARMS as BASIN_DEFAULT_ARMS  # noqa: E402
+from src.basin.hybrid import hybrid_basin  # noqa: E402
 from src.utils.cluster import available_cores
 from src.utils.objective import guidance_matrices, mixture_weights  # noqa: E402
 
 # Which arm this run evaluates, mirroring scripts/hyperopt_basin.py. The guided
-# arm is the same solver under a centrality term, so it shares this runner and
-# differs only in the pickle it loads and the solutions directory it writes.
+# and guided-bandit arms are the same solver under a centrality term, so all
+# three share this runner and differ only in the pickle they load, the allocation
+# of the restarts and the solutions directory they write.
 VARIANT = os.environ.get("SYM_BASIN_VARIANT", "basin").lower()
-if VARIANT not in ("basin", "sgbasin"):
+if VARIANT not in ("basin", "sgbasin", "hybrid"):
     raise SystemExit(
-        f"SYM_BASIN_VARIANT must be 'basin' or 'sgbasin', got {VARIANT!r}")
-ALGORITHM = "basin" if VARIANT == "basin" else "basin_centrality"
+        f"SYM_BASIN_VARIANT must be 'basin', 'sgbasin' or 'hybrid', "
+        f"got {VARIANT!r}")
+ALGORITHM = {"basin": "basin", "sgbasin": "basin_centrality",
+             "hybrid": "basin_hybrid"}[VARIANT]
 
 # Load optimized hyperparameters
 HYPERPARAMS_PATH = hyperparams_path(ALGORITHM)
@@ -132,8 +139,14 @@ def process_graph(args_tuple):
         # uniform when the pickle says "mixture" and carries no weights, so a
         # truncated pickle fails here instead of quietly evaluating a
         # configuration nobody selected.
+        # On the hybrid arm the weight *is* the arm, set per pull by the bandit,
+        # so the schedule built here would be a second, conflicting source of
+        # guidance. The config weight is zeroed for the same reason.
+        if VARIANT == "hybrid":
+            config["centrality_loss_weight"] = 0.0
+
         guidance = None
-        if config["centrality_loss_weight"] > 0.0:
+        if VARIANT != "hybrid" and config["centrality_loss_weight"] > 0.0:
             guidance = [
                 torch.tensor(M, dtype=torch.float32)
                 for M in guidance_matrices(
@@ -191,13 +204,40 @@ def process_graph(args_tuple):
             # ranks a degenerate restart above a good one). The count comes from
             # the tuned pickle, so BASIN is evaluated with the budget it was
             # selected under, and matches the 4 the other families get.
-            permutation, value, _ = multi_restart(
-                optimizer=optimizer,
-                num_restarts=int(DEFAULT_PARAMS.get("n_runs", 1)),
-                centrality_matrix=guidance,
-                seed=int(run_seed),
-                verbose=False,
-            )
+            inner_runs = int(DEFAULT_PARAMS.get("n_runs", 1))
+            if VARIANT == "hybrid":
+                # Same restart count, same per-restart `max_iter`, asserted as
+                # `budget` inside: the bandit reallocates the plain arm's budget
+                # rather than being given more of it.
+                stats = {}
+                permutation, value, _ = hybrid_basin(
+                    optimizer,
+                    A=A,
+                    runs=inner_runs,
+                    centrality_type=params.get("centrality_type", "eigenvector"),
+                    division_constant=params.get(
+                        "centrality_division_constant", 1.0),
+                    weights=mixture_weights(params),
+                    arms=params.get("arms", BASIN_DEFAULT_ARMS),
+                    policy=params.get("policy", "racing"),
+                    r0_frac=params.get("r0_frac", 0.5),
+                    ucb_c=params.get("ucb_c", 1.0),
+                    budget=inner_runs * steps,
+                    seed=int(run_seed),
+                    stats=stats,
+                )
+                # Printed per run: which arm won is the direct evidence for the
+                # instance-dependence claim, independent of the S numbers.
+                print(f"    Run {i + 1}: arm={stats.get('selected_arm')} "
+                      f"pulls={stats.get('arm_pulls')}")
+            else:
+                permutation, value, _ = multi_restart(
+                    optimizer=optimizer,
+                    num_restarts=inner_runs,
+                    centrality_matrix=guidance,
+                    seed=int(run_seed),
+                    verbose=False,
+                )
             
             # Convert permutation matrix to vector
             perm_vector = np.argmax(permutation, axis=1)
@@ -313,6 +353,7 @@ def main():
     parser.add_argument("--rounding", choices=["standard", "wide"], default="standard",
                         help="Rounding candidate pool: the three published roundings, "
                              "or those plus the sharpened variants (default: standard)")
+    add_shard_args(parser)
     args = parser.parse_args()
     
     print(f"Using hyperparameters from: {HYPERPARAMS_PATH}")
@@ -345,25 +386,23 @@ def main():
     all_tasks = []
     file_results = {}
     
-    for graph_type, files in all_files.items():
-        print(f"Scheduling {graph_type} graphs...")
-        for file in files:
-            try:
-                with open(file, 'rb') as f:
-                    data = pickle.load(f)
-                num_graphs = len(data)
-                print(f"  {file}: {num_graphs} graphs")
-                
-                for graph_idx in range(num_graphs):
-                    if args.index is not None and graph_idx != args.index:
-                        continue
-                    if is_already_processed(file, graph_idx, graph_type, algorithm=ALGORITHM):
-                        print(f"  Skipping already processed graph {graph_idx} in {file}")
-                        continue
-                    all_tasks.append((file, graph_idx))
-            except Exception as e:
-                print(f"  Error loading {file}: {e}")
-                traceback.print_exc()
+    for graph_type, file in shard_cells(all_files, args.num_tasks, args.task_index):
+        try:
+            with open(file, 'rb') as f:
+                data = pickle.load(f)
+            num_graphs = len(data)
+            print(f"  {file}: {num_graphs} graphs")
+
+            for graph_idx in range(num_graphs):
+                if args.index is not None and graph_idx != args.index:
+                    continue
+                if is_already_processed(file, graph_idx, graph_type, algorithm=ALGORITHM):
+                    print(f"  Skipping already processed graph {graph_idx} in {file}")
+                    continue
+                all_tasks.append((file, graph_idx))
+        except Exception as e:
+            print(f"  Error loading {file}: {e}")
+            traceback.print_exc()
     
     print(f"Scheduled {len(all_tasks)} total graph processing tasks")
     if not all_tasks:

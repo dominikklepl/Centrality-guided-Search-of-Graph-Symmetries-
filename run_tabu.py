@@ -8,6 +8,7 @@ from it and the recorded fixed-point count.
 """
 
 import argparse
+import csv
 import multiprocessing
 import os
 import pickle
@@ -21,6 +22,8 @@ PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(PROJECT_ROOT)
 
 from src.utils.experiment_utils import (  # noqa: E402
+    add_shard_args,
+    shard_cells,
     hyperparams_path,
     get_all_test_files,
     is_already_processed,
@@ -63,9 +66,13 @@ def search(A, params, seed):
         iterations=int(params["iterations"]),
         tenure_lo=params["tenure_lo_ratio"],
         tenure_hi=params["tenure_lo_ratio"] + params["tenure_span"],
-        # Fixed at 4, not tuned: matches SA's hard-coded runs=4 so the per-run
-        # budget is comparable. Distinct from --restarts, the 5 recorded runs.
-        runs=4,
+        # 4 unless the pickle says otherwise, not tuned: matches SA's hard-coded
+        # runs=4 so the per-run budget is comparable. Distinct from --restarts,
+        # the 5 recorded runs. The adopted pickle carries no `runs` key, so the
+        # reported TS arm is 4 x 30000 exactly as before; the key exists so the
+        # schedule control (plain TS at SGTS-A's 12 x 10000 split) can be run
+        # through this same code path rather than a near-copy of it.
+        runs=int(params.get("runs", 4)),
         seed=seed,
         # Absent, the cap is the admissibility rule itself, 0.25n -- the same
         # one the search was tuned under, so evaluation cannot return a solution
@@ -81,6 +88,44 @@ def search(A, params, seed):
         # search was scored under.
         patience=params.get("patience"),
     )
+
+
+def save_arm_log(all_extras, graph_file, graph_idx, graph_type, algorithm):
+    """Write the per-run bandit diagnostics beside the permutations, or nothing.
+
+    One row per recorded run: the arm the selector settled on, how the pulls were
+    distributed, and the best S' each arm returned. Kept in its own file rather
+    than as extra columns on the permutation CSV because the column set is
+    arm-set-dependent and `scripts/collect_results.py` parses that CSV by
+    position.
+
+    Returns the path written, or None when the search returned no diagnostics --
+    which is the normal case for every arm except SGTS-A.
+    """
+    rows = [(i, e) for i, e in enumerate(all_extras) if e]
+    if not rows:
+        return None
+
+    # Union across runs, not the first run's keys: an arm that is never pulled in
+    # one run still has to keep its column, or the rows stop lining up.
+    arm_names = sorted({a for _, e in rows for a in e.get("arm_pulls", {})})
+    output_dir, _, _, pickle_base = get_permutation_output_paths(
+        graph_file, graph_idx, graph_type, algorithm)
+    path = os.path.join(output_dir, f"{pickle_base}_arms_sim{graph_idx}.csv")
+
+    header = (["Run", "Selected_Arm", "Restarts", "Iterations_Used"]
+              + [f"Pulls_{a}" for a in arm_names]
+              + [f"Best_SPrime_{a}" for a in arm_names])
+    with open(path, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        for i, e in rows:
+            pulls, best = e.get("arm_pulls", {}), e.get("arm_best", {})
+            w.writerow([i, e.get("selected_arm", ""), e.get("restarts", ""),
+                        e.get("iterations_used", "")]
+                       + [pulls.get(a, 0) for a in arm_names]
+                       + [best.get(a, "") for a in arm_names])
+    return path
 
 
 def process_graph(graph_file, graph_idx, num_restarts=5, seed=42, params=None,
@@ -103,9 +148,17 @@ def process_graph(graph_file, graph_idx, num_restarts=5, seed=42, params=None,
         total_start_time = time.time()
 
         all_permutations, all_values, all_fixed_points, all_run_times = [], [], [], []
+        # Per-run diagnostics a search may optionally hand back as a third
+        # return value. Only SGTS-A uses it, to record which guidance arm the
+        # bandit selected -- the direct evidence for the instance-dependence
+        # claim, which the S' numbers cannot supply. Left empty by the plain and
+        # guided arms, whose two-tuple return is unchanged.
+        all_extras = []
         for i in range(num_restarts):
             run_start_time = time.time()
-            permutation, _ = search_fn(A, params, seed + i)
+            outcome = search_fn(A, params, seed + i)
+            permutation = outcome[0]
+            all_extras.append(outcome[2] if len(outcome) > 2 else None)
             run_time = time.time() - run_start_time
 
             value = raw_score(A, permutation)
@@ -140,6 +193,11 @@ def process_graph(graph_file, graph_idx, num_restarts=5, seed=42, params=None,
             all_fixed_points=all_fixed_points,
         )
         print(f"  Saved all {num_restarts} permutations to {csv_file}")
+
+        arm_file = save_arm_log(all_extras, graph_file, graph_idx, graph_type,
+                                algorithm)
+        if arm_file is not None:
+            print(f"  Saved per-run arm selections to {arm_file}")
 
         return {
             "file": graph_file,
@@ -198,6 +256,7 @@ def build_parser(description):
                         help="Disable parallel processing")
     parser.add_argument("--all", action="store_true",
                         help="Process all files in the test directory")
+    add_shard_args(parser)
     return parser
 
 
@@ -222,22 +281,21 @@ def run(algorithm, search_fn, args, params):
           else "Running in single-process mode (no parallelism)")
 
     all_tasks = []
-    for graph_type, files in all_files.items():
-        for file in files:
-            try:
-                with open(file, "rb") as f:
-                    num_graphs = len(pickle.load(f))
-            except Exception as e:
-                print(f"  Error loading {file}: {e}")
-                traceback.print_exc()
+    for graph_type, file in shard_cells(all_files, args.num_tasks, args.task_index):
+        try:
+            with open(file, "rb") as f:
+                num_graphs = len(pickle.load(f))
+        except Exception as e:
+            print(f"  Error loading {file}: {e}")
+            traceback.print_exc()
+            continue
+        for graph_idx in range(num_graphs):
+            if args.index is not None and graph_idx != args.index:
                 continue
-            for graph_idx in range(num_graphs):
-                if args.index is not None and graph_idx != args.index:
-                    continue
-                if is_already_processed(file, graph_idx, graph_type, algorithm=algorithm):
-                    print(f"  Skipping already processed graph {graph_idx} in {file}")
-                    continue
-                all_tasks.append((file, graph_idx))
+            if is_already_processed(file, graph_idx, graph_type, algorithm=algorithm):
+                print(f"  Skipping already processed graph {graph_idx} in {file}")
+                continue
+            all_tasks.append((file, graph_idx))
 
     print(f"Scheduled {len(all_tasks)} total graph processing tasks")
     if not all_tasks:
