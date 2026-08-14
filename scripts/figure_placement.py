@@ -102,6 +102,11 @@ RULES: list[tuple[int, str, str]] = [
     (APPENDIX, r"^real_sc/supp_omst_sprime\.", "the OMST ladder beside the proportional one"),
     (APPENDIX, r"^real_sc/node_agreement\.", "which ROIs are mapped to their homologue"),
     (APPENDIX, r"^real_sc/homologue_spread\.", "per-subject spread of the homologue rate"),
+    # The magnitude behind the headline's panel (b), which reports how *often* pi_LR is
+    # beaten or tied. Median S'/S'(pi_LR) along the density ladder -- how much the win
+    # is worth, once the frequency question is answered.
+    (APPENDIX, r"^real/sprime_ratio_ladder\.",
+     "median S' relative to pi_LR along the density ladder"),
     (APPENDIX, r"^bench/bench_sprime\.", "S' over restarts per benchmark network"),
     # The graded companion to the headline's exact-hit rate: how far a miss landed,
     # in the network's own edges. Without it a 0% bar and a near miss look identical.

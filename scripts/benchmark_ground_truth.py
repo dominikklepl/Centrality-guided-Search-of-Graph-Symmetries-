@@ -174,6 +174,9 @@ def main():
                         "method": method,
                         "domain": record["domain"],
                         "n": record["n"],
+                        # Carried per row so a consumer can normalise `misplaced_edges`
+                        # by the network's own edge count without re-reading the JSON.
+                        "m": record["m"],
                         "density": record["density"],
                         "log10_aut_order": record["log10_aut_order"],
                         "run": int(run["Run"]),
@@ -193,7 +196,8 @@ def main():
     assert drift < 1e-9, f"stored Value drifts from recomputed S by {drift:.3g}"
 
     summary = (runs.groupby(["network", "method"])
-               .agg(runs_n=("run", "size"),
+               .agg(m=("m", "first"),
+                    runs_n=("run", "size"),
                     exact_runs=("exact", "sum"),
                     exact_rate=("exact", "mean"),
                     best_sprime=("S_prime", "min"),

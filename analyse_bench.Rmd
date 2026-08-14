@@ -211,24 +211,29 @@ summary_tbl %>%
 ```
 
 ```{r bench-distance-fig, eval = have_runs, fig.width=11, fig.height=5}
-# Per restart, not per cell: the spread is the point. The y quantity is the share of the
-# network's own edges the permutation is wrong about, so the four networks -- 2742 to
-# 6594 edges -- are on one comparable axis.
-edge_counts <- net_tbl %>% select(network, m)
+# Per restart, not per cell: the spread is the point. Scaled by the median distance the
+# **random** arm reaches on the same network, not by the network's edge count --
+# `misplaced_edges` counts disagreeing node *pairs*, so it can exceed m (random
+# permutations of jazz sit at 163% of its edges) and a share above 100% reads as an
+# error. Against random, 1 is "removed none of the error" and 0 is an exact
+# automorphism, which puts the four networks on one comparable axis.
+random_ref <- runs %>%
+  filter(method == "Random") %>%
+  group_by(network) %>%
+  summarise(ref = median(misplaced_edges), .groups = "drop")
 
 p_dist <- runs %>%
-  left_join(edge_counts, by = "network") %>%
-  mutate(wrong_share = misplaced_edges / m) %>%
-  ggplot(aes(x = fct_rev(method), y = wrong_share, colour = method)) +
-  geom_jitter(width = 0.18, height = 0, size = 1.4, alpha = 0.55) +
-  stat_summary(fun = median, geom = "crossbar", width = 0.5,
+  left_join(random_ref, by = "network") %>%
+  mutate(rel_error = misplaced_edges / ref) %>%
+  ggplot(aes(x = rel_error, y = fct_rev(method), colour = method)) +
+  geom_jitter(width = 0, height = 0.18, size = 1.4, alpha = 0.55) +
+  stat_summary(fun = median, geom = "crossbar", width = 0.5, orientation = "y",
                linewidth = 0.3, colour = "grey15", fatten = 0) +
-  facet_wrap(~ network, scales = "free_x", nrow = 1) +
+  facet_wrap(~ network, scales = "free_y", nrow = 1) +
   scale_colour_manual(values = METHOD_COLS, guide = "none") +
-  scale_y_continuous(labels = scales::percent_format(accuracy = 1)) +
-  coord_flip() +
-  labs(x = NULL,
-       y = "Edges the permutation is wrong about, as a share of the network's edges")
+  scale_x_continuous(labels = scales::percent_format(accuracy = 1)) +
+  labs(y = NULL,
+       x = "Distance from an exact automorphism (share of the random baseline's)")
 
 p_dist
 ggsave(fig("bench_distance.pdf"), p_dist, width = 11, height = 5)
@@ -263,20 +268,19 @@ hit_counts <- runs %>%
             .groups = "drop")
 
 p_bench <- misses %>%
-  ggplot(aes(x = fct_rev(method), y = S_prime, colour = method)) +
-  geom_jitter(width = 0.18, height = 0, size = 1.5, alpha = 0.6) +
-  stat_summary(fun = median, geom = "crossbar", width = 0.5,
+  ggplot(aes(x = S_prime, y = fct_rev(method), colour = method)) +
+  geom_jitter(width = 0, height = 0.18, size = 1.5, alpha = 0.6) +
+  stat_summary(fun = median, geom = "crossbar", width = 0.5, orientation = "y",
                linewidth = 0.3, colour = "grey15", fatten = 0) +
   geom_text(data = hit_counts, inherit.aes = FALSE,
-            aes(x = fct_rev(method), y = x,
+            aes(y = fct_rev(method), x = x,
                 label = ifelse(exact_n > 0,
                                sprintf("%d/%d exact", exact_n, total), "")),
             hjust = 0, vjust = -0.7, size = 2.9, colour = "grey30") +
-  facet_wrap(~ network, scales = "free_x", nrow = 1) +
+  facet_wrap(~ network, scales = "free_y", nrow = 1) +
   scale_colour_manual(values = METHOD_COLS, guide = "none") +
-  scale_y_log10(expand = expansion(mult = c(0.35, 0.08))) +
-  coord_flip() +
-  labs(x = NULL, y = "S' of the restarts that did NOT find an exact automorphism (log scale)")
+  scale_x_log10(expand = expansion(mult = c(0.35, 0.08))) +
+  labs(y = NULL, x = "S' of the restarts that did NOT find an exact automorphism (log scale)")
 
 p_bench
 ggsave(fig("bench_sprime.pdf"), p_bench, width = 11, height = 5.5)

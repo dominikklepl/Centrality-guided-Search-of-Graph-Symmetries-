@@ -284,18 +284,22 @@ Three panels, in the order the sentence is read:
   agreement rate and is the whole result at 10-15%. The two baselines bracket the
   panel: `Hemispheric` is all homologue by construction, `Random` is the chance
   composition (half the regions cross a midline for free).
-* **(b) What does it cost?** S' relative to pi_LR on the same subject, so 1 is the
-  anatomical mirror and below 1 beats it. Read against (a) this is the actual claim:
-  at 40% the methods that leave the mirror are exactly the methods that get under the
-  line, so the high-density win is a *trade*, not an improvement on the same object.
-* **(c) Where there is a right answer, is it found?** The benchmark networks have exact
-  automorphism groups, so the criterion is pass/fail and needs no reference
-  permutation: a non-identity P with S' = 0, re-verified as A = P A P^T. It is the only
-  criterion in the paper a reader can check without trusting our score. **A zero bar is
-  annotated, never left blank**: the number beside it is `min_misplaced_edges`, the
-  count of node pairs the *closest* restart got wrong, so a method that missed by 22 of
-  jazz's 2742 edges is not drawn as the same result as one that missed by 1668. The
-  full distance columns are in `analyse_bench.Rmd`.
+* **(b) How often is pi_LR reached, and is it beaten?** One subject is one observation:
+  the search either beats its own subject's pi_LR on S', ties it to the last digit, or
+  loses. The tie is a third category and not a rounding of "worse" -- 37 of 88 subjects
+  tie exactly at 10%, which is the search *finding* the anatomical mirror's score
+  without being told it exists. Read against (a): at 40% the methods that win are the
+  methods that have left the mirror, so the high-density win is a *trade*, not an
+  improvement on the same object. The magnitude of that trade -- median S'/S'(pi_LR)
+  along the ladder -- is `sprime_ratio_ladder.pdf` in the supplement.
+* **(c) Where there is a right answer, how close is it?** The benchmark networks have
+  exact automorphism groups, so this panel needs no reference permutation: the bar is
+  how far the *closest* restart landed from an exact automorphism, in node pairs the
+  permutation gets wrong, scaled by the same network's random baseline. Zero is an
+  exact automorphism -- re-verified as A = P A P^T, the only criterion in the paper a
+  reader can check without trusting our score -- and the exact-hit count is printed
+  beside the bars that reach it. The rate alone would collapse SGTS's 22-edge miss on
+  jazz and BASIN's 1668-edge miss to the same zero. Full columns in `analyse_bench.Rmd`.
 
 Panels (a) and (b) carry **one arm per method**, the static guided one. Panel (c)
 carries the same rule with **one declared exception**: on JAZZ it reports plain TS and
@@ -307,7 +311,7 @@ elsewhere.
 Panel (c) is drawn only if `results/bench_summary.csv` exists, so this renders while
 the benchmark sweep is still on the cluster.
 
-```{r real-data-headline, fig.width=12.5, fig.height=8.4}
+```{r real-data-headline, fig.width=12.5, fig.height=11.5}
 FIGDIR_REAL <- "figures/raw/real"
 dir.create(FIGDIR_REAL, recursive = TRUE, showWarnings = FALSE)
 
@@ -361,7 +365,7 @@ ratio <- reported %>%
   filter(method != LR_LABEL) %>%
   mutate(method = factor(as.character(method), levels = headline_levels))
 
-panel_b <- ratio %>%
+p_ratio <- ratio %>%
   ggplot(aes(x = density, y = ratio, colour = method, group = method)) +
   # The shaded floor is the half-plane that matters: anything inside it has found a
   # better approximate symmetry than the one anatomy supplies.
@@ -382,13 +386,57 @@ panel_b <- ratio %>%
   annotate("text", x = 0.55, y = 0.63, label = "better than pi_LR", hjust = 0,
            size = 3.2, colour = "grey30", fontface = "italic") +
   labs(x = "Edge density", y = "S' / S'(pi_LR)   (log scale)")
+ggsave(file.path(FIGDIR_REAL, "sprime_ratio_ladder.pdf"), p_ratio,
+       width = 7, height = 5)
+
+# The median ratio is a magnitude and hides two things the reviewer asks about directly:
+# how *often* the search reaches the anatomical mirror, and that reaching it exactly is
+# a third outcome rather than a rounding of "worse". 37 of 88 subjects tie pi_LR to the
+# last digit at d=10 -- a tie is the search *finding* pi_LR's score, not failing to beat
+# it -- so the panel is win / tie / loss per subject, not a two-way split.
+LR_TOL <- 1e-9
+outcome <- reported %>%
+  filter(method != LR_LABEL) %>%
+  mutate(outcome = case_when(
+           S_prime_ratio < 1 - LR_TOL ~ "Better than pi_LR",
+           S_prime_ratio > 1 + LR_TOL ~ "Worse than pi_LR",
+           TRUE                       ~ "Ties pi_LR exactly"),
+         outcome = factor(outcome, levels = c("Better than pi_LR",
+                                              "Ties pi_LR exactly",
+                                              "Worse than pi_LR"))) %>%
+  count(method, density, outcome, .drop = FALSE) %>%
+  group_by(method, density) %>%
+  mutate(share = n / sum(n)) %>%
+  ungroup() %>%
+  filter(!is.na(method)) %>%
+  # pi_LR is the reference, not a row: `filter` above drops its rows but not its factor
+  # level, and a surviving level renders as an empty facet.
+  mutate(method = factor(as.character(method),
+                         levels = setdiff(headline_levels, LR_LABEL))) %>%
+  filter(!is.na(method))
+
+panel_b <- outcome %>%
+  ggplot(aes(x = density, y = share, fill = outcome)) +
+  geom_col(width = 0.78, colour = "white", linewidth = 0.25,
+           position = position_stack(reverse = TRUE)) +
+  facet_wrap(~ method, nrow = 1) +
+  scale_fill_manual(values = c("Better than pi_LR" = "#1F4E79",
+                               "Ties pi_LR exactly" = "#9ECAE1",
+                               "Worse than pi_LR" = "grey80"),
+                    guide = guide_legend(nrow = 1)) +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1),
+                     breaks = c(0, 0.5, 1), expand = expansion(0)) +
+  labs(x = "Edge density", y = "Subjects", fill = NULL) +
+  theme(axis.text.x = element_text(size = 9),
+        panel.spacing = unit(0.6, "lines"))
 
 bench_path <- "results/bench_summary.csv"
 panel_c <- NULL
 if (file.exists(bench_path)) {
-  bench <- read_csv(bench_path, show_col_types = FALSE) %>%
+  bench_all <- read_csv(bench_path, show_col_types = FALSE) %>%
     mutate(method = recode(method, !!!method_labels),
-           network = factor(network, levels = c("JAZZ", "PDZ", "NETSCIENCE", "POWER"))) %>%
+           network = factor(network, levels = c("JAZZ", "PDZ", "NETSCIENCE", "POWER")))
+  bench <- bench_all %>%
     # One arm per method here too, but selected **per network**, because JAZZ is the
     # declared exception: plain TS and plain SA are the only arms that ever return an
     # exact automorphism there, so the global guided rule would report a zero where the
@@ -399,46 +447,61 @@ if (file.exists(bench_path)) {
       exceptions = if (identical(as.character(dplyr::first(network)), "JAZZ"))
         JAZZ_EXCEPTIONS else character())) %>%
     ungroup() %>%
-    # Ranked by the mean over networks, not by the paper's display order: this panel is
-    # the one place where the answer is a scalar and the ordering is the message.
-    mutate(method = fct_reorder(method, exact_rate, .fun = mean))
-  # An absent cell and a 0% cell are different claims -- one method was never run on that
-  # network (cost exclusion, or its tuning search had not finished), the other ran 20
-  # restarts and found nothing. Complete the grid so the figure says which is which
-  # instead of leaving the reader to infer it from a blank row.
+    # The quantity is the **distance from an exact automorphism**, not the hit rate: the
+    # rate is a threshold on this distance and collapses everything short of the
+    # threshold to one zero, which is most of the grid.
+    #
+    # Scaled against the same network's Random row rather than against its edge count.
+    # `misplaced_edges` counts disagreeing node *pairs*, so it can exceed m -- random
+    # permutations of jazz sit at 163% of its edges -- and a percentage above 100 reads
+    # as an error. Against Random the axis is the same shape as panel (b)'s: 1 is the
+    # baseline, 0 is an exact automorphism, and the reader is told what fraction of the
+    # error a search actually removed.
+    group_by(network) %>%
+    mutate(rel_error = min_misplaced_edges /
+             min_misplaced_edges[match("Random", as.character(method))]) %>%
+    ungroup() %>%
+    mutate(method = fct_reorder(method, rel_error, .fun = mean, .desc = TRUE))
+  # A cell that was never run and a cell that ran and found nothing are different claims,
+  # so the grid is completed and the first is labelled. The anti-join is against
+  # `bench_all`, not against the arm-selected frame: a row that exists but is not this
+  # network's reported arm was run, and calling it "not run" would be a false statement
+  # about the compute. Those cells stay blank.
   missing_cells <- tidyr::expand_grid(network = unique(bench$network),
                                       method  = unique(bench$method)) %>%
-    anti_join(bench, by = c("network", "method"))
+    anti_join(bench_all, by = c("network", "method"))
   panel_c <- bench %>%
-    ggplot(aes(x = exact_rate, y = method, fill = method)) +
+    ggplot(aes(x = rel_error, y = method, fill = method)) +
     geom_col(width = 0.7) +
-    # A 0% bar is not a null result and must not read as one: `min_misplaced_edges` is
-    # how far the *closest* restart was from an exact automorphism, in edges, and it
-    # separates a method that missed by 22 edges from one that missed by 1668. It is
-    # printed instead of the percentage exactly where the percentage is zero, so the
-    # panel never shows an empty bar with nothing beside it.
-    geom_text(aes(label = ifelse(exact_rate > 0,
-                                 sprintf("%.0f%%", 100 * exact_rate),
-                                 sprintf("0%% · %d edges off",
-                                         min_misplaced_edges))),
+    # The exact-hit count is the annotation now, not the bar. A zero-length bar is the
+    # strongest result in the panel -- an exact automorphism -- and a long one is a
+    # method that removed none of the error, so the count only has to say how *often*
+    # the zero was reached. Where it was never reached the label gives the raw distance
+    # in edges, which is what separates a miss by 22 from a miss by 1668.
+    geom_text(aes(label = ifelse(exact_runs > 0,
+                                 sprintf("%d/%d exact", exact_runs, runs_n),
+                                 sprintf("%d edges off", min_misplaced_edges))),
               hjust = -0.1, size = 2.7, colour = "grey25") +
     geom_text(data = missing_cells, inherit.aes = FALSE,
               aes(x = 0.02, y = method), label = "not run",
               hjust = 0, size = 2.9, colour = "grey55", fontface = "italic") +
     facet_wrap(~ network, nrow = 1) +
     fill_method(guide = "none") +
-    scale_x_continuous(limits = c(0, 1.9), breaks = c(0, 0.5, 1),
+    scale_x_continuous(limits = c(0, 1.75), breaks = c(0, 0.5, 1),
                        labels = scales::percent_format(accuracy = 1)) +
-    labs(x = "Restarts returning an exact automorphism", y = NULL)
+    labs(x = "Distance from an exact automorphism (share of random's)", y = NULL)
 }
 
-bottom <- if (is.null(panel_c)) panel_b else panel_b | panel_c
-p_real <- panel_a / bottom +
-  patchwork::plot_layout(heights = c(1, 1.15)) +
+# Stacked, not 2x2: (a) and (b) are the same grid -- one column per method, one bar per
+# density -- so they only read as a pair when their columns line up, and a half-width
+# (b) breaks that alignment.
+p_real <- if (is.null(panel_c)) panel_a / panel_b else panel_a / panel_b / panel_c
+p_real <- p_real +
+  patchwork::plot_layout(heights = if (is.null(panel_c)) c(1, 1) else c(1, 1, 0.95)) +
   patchwork::plot_annotation(tag_levels = "a")
 p_real
 ggsave(file.path(FIGDIR_REAL, "real_data_headline.pdf"), p_real,
-       width = 12.5, height = 8.4)
+       width = 12.5, height = 11.5)
 ```
 
 # Which method wins
@@ -461,21 +524,20 @@ p_head <- reported %>%
   # support, and would move a method between panels.
   mutate(method = factor(as.character(method), levels = rev(headline_levels))) %>%
   droplevels() %>%
-  ggplot(aes(x = method, y = S_prime)) +
-  geom_hline(data = refs, aes(yintercept = S_prime, linetype = method),
+  ggplot(aes(x = S_prime, y = method)) +
+  geom_vline(data = refs, aes(xintercept = S_prime, linetype = method),
              colour = "grey25") +
-  geom_violin(aes(fill = method), colour = NA, alpha = 0.55,
+  geom_violin(aes(fill = method), colour = NA, alpha = 0.55, orientation = "y",
               scale = "width", width = 0.85) +
-  geom_boxplot(width = 0.16, outlier.size = 0.3, fill = "white") +
-  facet_wrap(~ density, scales = "free_x", nrow = 1) +
-  coord_flip() +
+  geom_boxplot(width = 0.16, outlier.size = 0.3, fill = "white", orientation = "y") +
+  facet_wrap(~ density, scales = "free_y", nrow = 1) +
   fill_method(guide = "none") +
   scale_linetype_manual(values = c(Hemispheric = "dashed", Random = "dotted")) +
   # Log axis, because `Random` is 3-4x the methods and on a linear scale it pushes every
   # distribution into the left fifth of the panel -- the baseline then costs the figure
   # the resolution it was included to provide.
-  scale_y_log10() +
-  labs(x = NULL, y = "S' (log scale)", linetype = "Baseline")
+  scale_x_log10() +
+  labs(y = NULL, x = "S' (log scale)", linetype = "Baseline")
 
 p_head
 ggsave(fig("headline_sprime.pdf"), p_head, width = 11, height = 6)
@@ -656,15 +718,14 @@ spread <- main %>%
   droplevels()
 
 p_spread <- spread %>%
-  ggplot(aes(x = method, y = homologue_rate, colour = method)) +
-  geom_hline(yintercept = 1 / 89, linetype = "dotted", colour = "grey30") +
-  geom_jitter(width = 0.22, height = 0, size = 0.7, alpha = 0.45) +
-  stat_summary(fun = median, geom = "crossbar", width = 0.55,
+  ggplot(aes(x = homologue_rate, y = method, colour = method)) +
+  geom_vline(xintercept = 1 / 89, linetype = "dotted", colour = "grey30") +
+  geom_jitter(width = 0, height = 0.22, size = 0.7, alpha = 0.45) +
+  stat_summary(fun = median, geom = "crossbar", width = 0.55, orientation = "y",
                linewidth = 0.3, colour = "grey15", fatten = 0) +
   facet_wrap(~ density, nrow = 1) +
-  coord_flip() +
   scale_method(guide = "none") +
-  scale_y_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
+  scale_x_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
   labs(x = NULL, y = "Agreement with pi_LR (one point per subject; dotted = chance)")
 
 p_spread
@@ -695,10 +756,10 @@ p_fp <- fp_cmp %>%
   pivot_longer(c(S_prime, homologue_rate), names_to = "metric") %>%
   mutate(metric = recode(metric, S_prime = "S'",
                          homologue_rate = "Agreement with pi_LR")) %>%
-  ggplot(aes(x = method, y = value, fill = arm)) +
-  geom_boxplot(position = position_dodge(width = 0.8), outlier.size = 0.3) +
-  facet_grid(metric ~ density, scales = "free_y") +
-  coord_flip() +
+  ggplot(aes(x = value, y = method, fill = arm)) +
+  geom_boxplot(position = position_dodge(width = 0.8), outlier.size = 0.3,
+               orientation = "y") +
+  facet_grid(metric ~ density, scales = "free_x") +
   scale_fill_tableau() +
   labs(x = NULL, y = NULL, fill = "Fixed-point arm")
 
@@ -798,17 +859,16 @@ p_supp <- supp %>%
   filter(!method %in% BASELINES) %>%
   mutate(method = factor(as.character(method), levels = rev(story_levels))) %>%
   droplevels() %>%
-  ggplot(aes(x = method, y = S_prime)) +
-  geom_hline(data = refs_supp, aes(yintercept = S_prime, linetype = method),
+  ggplot(aes(x = S_prime, y = method)) +
+  geom_vline(data = refs_supp, aes(xintercept = S_prime, linetype = method),
              colour = "grey25") +
-  geom_violin(aes(fill = method), colour = NA, alpha = 0.55,
+  geom_violin(aes(fill = method), colour = NA, alpha = 0.55, orientation = "y",
               scale = "width", width = 0.85) +
-  geom_boxplot(width = 0.16, outlier.size = 0.3, fill = "white") +
-  facet_wrap(~ density, scales = "free_x", nrow = 1) +
-  coord_flip() +
+  geom_boxplot(width = 0.16, outlier.size = 0.3, fill = "white", orientation = "y") +
+  facet_wrap(~ density, scales = "free_y", nrow = 1) +
   fill_method(guide = "none") +
   scale_linetype_manual(values = c(Hemispheric = "dashed", Random = "dotted")) +
-  scale_y_log10() +
+  scale_x_log10() +
   labs(x = NULL, y = "S' (log scale)", linetype = "Baseline")
 
 p_supp

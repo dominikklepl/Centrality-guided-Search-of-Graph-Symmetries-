@@ -69,10 +69,17 @@ fig_file <- function(name, ext = "pdf") {
 # reads top-down) rather than a per-panel median rank, because a method that sits
 # at the same height in every panel can be compared across panels by eye and one
 # that moves cannot.
+#
+# The mapping is horizontal *directly* -- `aes(x = score, y = method)` with
+# `orientation = "y"` -- rather than a vertical plot under `coord_flip()`. The two
+# render the same, but under a flip every scale, facet and annotation still names the
+# pre-flip axis, so `scales = "free_x"` frees the axis the reader sees as vertical and
+# a label written for `y` lands underneath. That is a real defect and not a stylistic
+# one: `bench_distance` shipped with per-panel quantity ranges nobody asked for because
+# of exactly this.
 flip_methods <- function(p) {
   p +
-    coord_flip() +
-    scale_x_discrete(limits = rev) +
+    scale_y_discrete(limits = rev) +
     theme(axis.text.x = element_text(angle = 0, hjust = 0.5),
           axis.text.y = element_text(size = rel(0.85)))
 }
@@ -1117,11 +1124,12 @@ for (fam in box_families) {
         d <- d %>% dplyr::mutate(method = droplevels(method))
         if (nrow(d) == 0) next
 
-        p <- ggboxplot(d, x = "method", y = metric, fill = "method") +
+        p <- ggplot(d, aes(x = .data[[metric]], y = method, fill = method)) +
+          geom_boxplot(orientation = "y", outlier.size = 0.4) +
           scale_fill_tableau() +
           scale_color_tableau() +
           theme_get() +
-          labs(x = NULL, y = lab, fill = NULL, colour = NULL) +
+          labs(y = NULL, x = lab, fill = NULL, colour = NULL) +
           theme(legend.position = "none")
 
         p <- if (is.na(dens)) {
@@ -1204,13 +1212,14 @@ fp_by_method <- results %>%
                   TRUE                     ~ as.character(type)))
 
 fig_fp <- flip_methods(
-  ggboxplot(fp_by_method, x = "method", y = "FP_ratio", fill = "method") +
-    geom_hline(yintercept = COLLAPSE_FRACTION, linetype = "dashed",
+  ggplot(fp_by_method, aes(x = FP_ratio, y = method, fill = method)) +
+    geom_boxplot(orientation = "y", outlier.size = 0.4) +
+    geom_vline(xintercept = COLLAPSE_FRACTION, linetype = "dashed",
                colour = "grey30", linewidth = 0.4) +
     facet_wrap(~ family, nrow = 1, axes = "all") +
     scale_fill_tableau() +
     theme_get() +
-    labs(x = NULL, y = "F / n", fill = NULL) +
+    labs(y = NULL, x = "F / n", fill = NULL) +
     theme(legend.position = "none"))
 fig_fp
 ggsave(fig_file("fixed_points_by_method"), fig_fp, width = 11,
@@ -1242,10 +1251,11 @@ stability = results %>%
   
 
 fig_stable = flip_methods(
-  ggboxplot(stability, x = "method", y = "stability", fill = "method")+
-  facet_wrap(density ~ rewired, axes="all", labeller = label_both, scales="free_y", nrow=2)+
+  ggplot(stability, aes(x = stability, y = method, fill = method))+
+  geom_boxplot(orientation = "y", outlier.size = 0.4)+
+  facet_wrap(density ~ rewired, axes="all", labeller = label_both, scales="free_x", nrow=2)+
   scale_fill_tableau()+
-  labs(x = NULL, y = latex2exp::TeX("$S'(A,P)_{\\max} - S'(A,P)_{\\min}$"))+
+  labs(y = NULL, x = latex2exp::TeX("$S'(A,P)_{\\max} - S'(A,P)_{\\min}$"))+
   theme_get()+
   theme(legend.position = "none"))
 fig_stable
@@ -1286,20 +1296,24 @@ fig_time <- flip_methods(
   results %>%
   filter(type == "LRM_ER_rewired") %>%
   mutate(Total_Time = Total_Time / Restarts) %>%
-  ggboxplot(x = "method", y = "Total_Time", fill = "method") +
-  facet_grid(~rewired, labeller = label_both, scales = "free_y", axes="all") +
-  scale_y_continuous(
+  ggplot(aes(x = Total_Time, y = method, fill = method)) +
+  geom_boxplot(orientation = "y", outlier.size = 0.4) +
+  # Shared x, and few breaks: on the horizontal axis each facet is ~2.5 in wide, so the
+  # ten breaks this carried under `coord_flip()` overprint into a black band. Cost is
+  # zero -- the four rewiring rungs cover the same time range, and a shared axis is what
+  # makes them comparable at a glance.
+  facet_grid(~rewired, labeller = label_both, axes = "all") +
+  scale_x_continuous(
     trans = 'log10',
-    breaks = log_breaks(n = 10),
+    breaks = log_breaks(n = 4),
     labels = time_labels
   ) +
   scale_fill_tableau()+
-  # annotation_logticks() draws on the panel's x/y in *data* space, and after
-  # coord_flip() the log axis is the horizontal one -- hence "b", not "l".
+  # The log axis is the horizontal one -- hence "b", not "l".
   annotation_logticks(sides = "b") +
   labs(
-    x = NULL,
-    y = "Average Execution Time",
+    y = NULL,
+    x = "Average Execution Time",
     fill = NULL
   ) +
   theme_get()+
