@@ -1,0 +1,144 @@
+"""Rebuild the per-cell timing CSV of a cell that was solved but never collected.
+
+`scripts/audit_solutions.py` finds the cells: a runner collects from the
+`file_results` of *that invocation*, so a resumed job never writes the two
+per-cell artifacts for a cell whose graphs an earlier job had already solved.
+`scripts/collect_results.py` takes its **rows** from the timing CSV and merges S'
+onto them, so such a cell is absent from `combined_results.csv` entirely -- not
+merely missing a timing column.
+
+Everything that file carries except the clock is recoverable from
+`Permutations/{method}_permutations_{stem}_sim{index}.csv`, which stores one row
+per restart with `Run, Value, Fixed_Points, Node_*`:
+
+    Min/Median/Max_Value        order statistics of the restarts' raw S
+    *_Fixed_Points              the fixed-point count of those same restarts
+    Restarts                    the row count
+
+The three time columns and `Iterations` are written empty and are NaN
+downstream, and every reconstructed row carries `Timing_Reconstructed = 1`, so a
+table that reports execution time can exclude them explicitly rather than
+averaging over a silently smaller sample. That flag is the reason this is a
+repair and not a forgery: the S' numbers are exactly the ones the runner
+produced, and no time is invented.
+
+The combined `{method}_{stem}.p` is *not* rebuilt -- nothing reads it (every
+consumer walks `Permutations/`), and it would be a second copy of data already
+on disk.
+
+    python scripts/repair_timing.py --solutions-dir solutions_v2 --dry-run
+    python scripts/repair_timing.py --solutions-dir solutions_v2 --go
+"""
+
+import argparse
+import csv
+import os
+import pickle
+import re
+import sys
+
+import pandas as pd
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(PROJECT_ROOT)
+
+SIM_RE = re.compile(r"_sim(\d+)\.csv$")
+
+HEADER = [
+    "Graph_Index", "Total_Time", "Solution_Time", "Time_Per_Iteration",
+    "Min_Value", "Median_Value", "Max_Value",
+    "Iterations", "Min_Fixed_Points", "Median_Fixed_Points", "Max_Fixed_Points",
+    "Restarts", "Timing_Reconstructed",
+]
+
+
+def cells(test_dir):
+    """`{(graph_type, stem): n_graphs}` for every graph pickle in the tree."""
+    out = {}
+    for graph_type in sorted(os.listdir(test_dir)):
+        d = os.path.join(test_dir, graph_type)
+        if not os.path.isdir(d):
+            continue
+        for name in sorted(os.listdir(d)):
+            if name.endswith(".p"):
+                with open(os.path.join(d, name), "rb") as f:
+                    out[(graph_type, name[:-2])] = len(pickle.load(f))
+    return out
+
+
+def cell_rows(perm_dir, method, stem):
+    """One timing row per graph, read back from that graph's restart file.
+
+    Ordering is on raw S, matching what the runner wrote: the fixed-point count
+    reported beside a value is the count of the restart that produced it, never
+    an independent order statistic. collect_results.py recomputes the S' order
+    separately, so the two rankings stay each other's check.
+    """
+    rows, index = [], 0
+    while True:
+        path = os.path.join(perm_dir, f"{method}_permutations_{stem}_sim{index}.csv")
+        if not os.path.exists(path):
+            break
+        runs = pd.read_csv(path)
+        if not {"Value", "Fixed_Points"}.issubset(runs.columns):
+            return None, index
+        runs = runs.sort_values("Value", kind="stable").reset_index(drop=True)
+        mid = (len(runs) - 1) // 2
+        rows.append([
+            index, "", "", "",
+            runs.loc[0, "Value"], runs.loc[mid, "Value"], runs.loc[len(runs) - 1, "Value"],
+            "",
+            runs.loc[0, "Fixed_Points"], runs.loc[mid, "Fixed_Points"],
+            runs.loc[len(runs) - 1, "Fixed_Points"],
+            len(runs), 1,
+        ])
+        index += 1
+    return rows, index
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--solutions-dir", default=os.environ.get("SOLUTIONS_DIR", "solutions_v2"))
+    ap.add_argument("--test-dir", default=os.environ.get("SYM_TEST_DIR", "data/test"))
+    ap.add_argument("--method", action="append",
+                    help="restrict to these methods (repeatable); default all")
+    ap.add_argument("--go", action="store_true", help="write the files (default: dry run)")
+    args = ap.parse_args()
+
+    expected = cells(args.test_dir)
+    written = skipped = 0
+    for method in sorted(os.listdir(args.solutions_dir)):
+        mdir = os.path.join(args.solutions_dir, method)
+        if not os.path.isdir(mdir) or (args.method and method not in args.method):
+            continue
+        for (graph_type, stem), n in sorted(expected.items()):
+            gdir = os.path.join(mdir, graph_type)
+            perm_dir = os.path.join(gdir, "Permutations")
+            timing = os.path.join(gdir, f"{method}_time_{stem}.csv")
+            if not os.path.isdir(perm_dir) or os.path.exists(timing):
+                continue
+            rows, solved = cell_rows(perm_dir, method, stem)
+            if rows is None:
+                print(f"  unparseable restart file in {method}/{graph_type}/{stem}, skipped")
+                skipped += 1
+                continue
+            if not rows:
+                continue
+            print(f"{'write' if args.go else 'would write'} {timing}  "
+                  f"{solved}/{n} graphs")
+            if args.go:
+                with open(timing, "w", newline="") as f:
+                    w = csv.writer(f)
+                    w.writerow(HEADER)
+                    w.writerows(rows)
+            written += 1
+
+    print(f"\n{written} timing file(s) {'written' if args.go else 'to write'}, "
+          f"{skipped} skipped")
+    if not args.go and written:
+        print("Re-run with --go to write them.")
+
+
+if __name__ == "__main__":
+    main()
