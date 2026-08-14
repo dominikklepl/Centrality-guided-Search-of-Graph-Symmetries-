@@ -284,31 +284,31 @@ Three panels, in the order the sentence is read:
   agreement rate and is the whole result at 10-15%. The two baselines bracket the
   panel: `Hemispheric` is all homologue by construction, `Random` is the chance
   composition (half the regions cross a midline for free).
-* **(b) How often is pi_LR reached, and is it beaten?** One subject is one observation:
-  the search either beats its own subject's pi_LR on S', ties it to the last digit, or
-  loses. The tie is a third category and not a rounding of "worse" -- 37 of 88 subjects
-  tie exactly at 10%, which is the search *finding* the anatomical mirror's score
-  without being told it exists. Read against (a): at 40% the methods that win are the
-  methods that have left the mirror, so the high-density win is a *trade*, not an
-  improvement on the same object. The magnitude of that trade -- median S'/S'(pi_LR)
-  along the ladder -- is `sprime_ratio_ladder.pdf` in the supplement.
+* **(b) How good is the solution, on the metric the rest of the paper reports?** One
+  box per method per density, S' on a log axis, with pi_LR carried as a row rather than
+  as a reference line -- it is scored on the same 88 subjects by the same code, so it
+  belongs in the same visual channel, and its box is what puts the methods on a scale.
+  Read against (a): at 40% the methods that sit below pi_LR are the methods that have
+  left the mirror, so the high-density win is a *trade*, not an improvement on the same
+  object. The per-subject win/tie/loss decomposition against pi_LR -- the tie being a
+  third category, 37 of 88 subjects tying exactly at 10% -- is `sprime_ratio_ladder.pdf`
+  in the supplement.
 * **(c) Where there is a right answer, how close is it?** The benchmark networks have
-  exact automorphism groups, so this panel needs no reference permutation: the bar is
-  how far the *closest* restart landed from an exact automorphism, in node pairs the
-  permutation gets wrong, scaled by the same network's random baseline. Zero is an
-  exact automorphism -- re-verified as A = P A P^T, the only criterion in the paper a
-  reader can check without trusting our score -- and the exact-hit count is printed
-  beside the bars that reach it. The rate alone would collapse SGTS's 22-edge miss on
-  jazz and BASIN's 1668-edge miss to the same zero. Full columns in `analyse_bench.Rmd`.
+  exact automorphism groups, so this panel needs no reference permutation: one point per
+  restart, S' on a linear axis, and an exact automorphism sits at exactly zero --
+  re-verified as A = P A P^T, the only criterion in the paper a reader can check without
+  trusting our score. The spread is the point: JAZZ is bimodal, TS either landing on an
+  automorphism or missing badly, and a per-cell summary hides that. Full columns in
+  `analyse_bench.Rmd`.
 
 Panels (a) and (b) carry **one arm per method**, the static guided one. Panel (c)
-carries the same rule with **one declared exception**: on JAZZ it reports plain TS and
-plain SA, because they are the only arms that ever return an exact automorphism there
-(16/20 and 14/20 against 0/20 for every guided arm). The exception is fixed by that
-measurement and stated in the caption; it is not applied per panel or per network
-elsewhere.
+carries **every measured arm**, because on the benchmarks the arms rank in the opposite
+direction to everywhere else: plain TS and plain SA are the only methods that ever
+return an exact automorphism on JAZZ (16/20 and 14/20 against 0/20 for every guided
+arm), so selecting one arm per method there would delete the finding rather than
+summarise it.
 
-Panel (c) is drawn only if `results/bench_summary.csv` exists, so this renders while
+Panel (c) is drawn only if `results/bench_runs.csv` exists, so this renders while
 the benchmark sweep is still on the cluster.
 
 ```{r real-data-headline, fig.width=12.5, fig.height=11.5}
@@ -389,46 +389,26 @@ p_ratio <- ratio %>%
 ggsave(file.path(FIGDIR_REAL, "sprime_ratio_ladder.pdf"), p_ratio,
        width = 7, height = 5)
 
-# The median ratio is a magnitude and hides two things the reviewer asks about directly:
-# how *often* the search reaches the anatomical mirror, and that reaching it exactly is
-# a third outcome rather than a rounding of "worse". 37 of 88 subjects tie pi_LR to the
-# last digit at d=10 -- a tie is the search *finding* pi_LR's score, not failing to beat
-# it -- so the panel is win / tie / loss per subject, not a two-way split.
-LR_TOL <- 1e-9
-outcome <- reported %>%
-  filter(method != LR_LABEL) %>%
-  mutate(outcome = case_when(
-           S_prime_ratio < 1 - LR_TOL ~ "Better than pi_LR",
-           S_prime_ratio > 1 + LR_TOL ~ "Worse than pi_LR",
-           TRUE                       ~ "Ties pi_LR exactly"),
-         outcome = factor(outcome, levels = c("Better than pi_LR",
-                                              "Ties pi_LR exactly",
-                                              "Worse than pi_LR"))) %>%
-  count(method, density, outcome, .drop = FALSE) %>%
-  group_by(method, density) %>%
-  mutate(share = n / sum(n)) %>%
-  ungroup() %>%
-  filter(!is.na(method)) %>%
-  # pi_LR is the reference, not a row: `filter` above drops its rows but not its factor
-  # level, and a surviving level renders as an empty facet.
-  mutate(method = factor(as.character(method),
-                         levels = setdiff(headline_levels, LR_LABEL))) %>%
+# Panel (b) is the score itself, one box per method per density, with pi_LR carried as a
+# row rather than as a reference line -- it is scored on the same 88 subjects by the same
+# code, so it belongs in the same visual channel, and its box is what puts the methods on
+# a scale. The per-subject win/tie/loss decomposition against it is `sprime_ratio_ladder`
+# in the supplement.
+#
+# Log axis for the reason the SC headline uses one: Random is 3-4x the methods, and on a
+# linear scale it pushes every distribution into the left fifth of the panel, costing the
+# figure exactly the resolution the baseline was included to provide.
+scores_b <- reported %>%
+  mutate(method = factor(as.character(method), levels = rev(headline_levels))) %>%
   filter(!is.na(method))
 
-panel_b <- outcome %>%
-  ggplot(aes(x = density, y = share, fill = outcome)) +
-  geom_col(width = 0.78, colour = "white", linewidth = 0.25,
-           position = position_stack(reverse = TRUE)) +
-  facet_wrap(~ method, nrow = 1) +
-  scale_fill_manual(values = c("Better than pi_LR" = "#1F4E79",
-                               "Ties pi_LR exactly" = "#9ECAE1",
-                               "Worse than pi_LR" = "grey80"),
-                    guide = guide_legend(nrow = 1)) +
-  scale_y_continuous(labels = scales::percent_format(accuracy = 1),
-                     breaks = c(0, 0.5, 1), expand = expansion(0)) +
-  labs(x = "Edge density", y = "Subjects", fill = NULL) +
-  theme(axis.text.x = element_text(size = 9),
-        panel.spacing = unit(0.6, "lines"))
+panel_b <- scores_b %>%
+  ggplot(aes(x = S_prime, y = method, fill = method)) +
+  geom_boxplot(orientation = "y", outlier.size = 0.4, linewidth = 0.35) +
+  facet_wrap(~ density, nrow = 1) +
+  fill_method(guide = "none") +
+  scale_x_log10() +
+  labs(x = "S'(A,P)   (log scale)", y = NULL)
 
 # Panel (c) is `bench_distance` itself, not a summary of it: one point per restart, the
 # spread being the point. A per-cell bar hides that JAZZ is bimodal -- TS either lands
@@ -452,26 +432,22 @@ if (file.exists(bench_runs_path)) {
   # that ever return an exact automorphism on JAZZ, and every guided arm is 0/20 -- so
   # selecting one arm per method here would delete the finding rather than summarise it.
   #
-  # The exact-hit count stays as an annotation: a cloud sitting *on* zero and one sitting
-  # just above it are a pixel apart and are the difference between "found an
-  # automorphism" and "did not".
-  bench_hits <- bench_runs %>%
-    group_by(network, method) %>%
-    summarise(exact_runs = sum(exact), runs_n = n(), .groups = "drop") %>%
-    filter(exact_runs > 0)
+  # Random is the top row rather than the last: it is the scale the rest of the panel is
+  # read against, and on the sparse networks it is the only cloud that is obviously
+  # different from the methods.
+  bench_levels <- c("Random",
+                    setdiff(intersect(STORY_ORDER, unique(bench_runs$method)), "Random"),
+                    setdiff(unique(bench_runs$method), STORY_ORDER))
   panel_c <- bench_runs %>%
-    ggplot(aes(x = S_prime, y = fct_rev(method), colour = method)) +
+    mutate(method = factor(method, levels = rev(bench_levels))) %>%
+    ggplot(aes(x = S_prime, y = method, colour = method)) +
     geom_jitter(width = 0, height = 0.18, size = 1.4, alpha = 0.55) +
     stat_summary(fun = median, geom = "crossbar", width = 0.5, orientation = "y",
                  linewidth = 0.45, colour = "grey15", fatten = 2) +
-    geom_text(data = bench_hits, inherit.aes = FALSE,
-              aes(x = Inf, y = fct_rev(method),
-                  label = sprintf("%d/%d exact", exact_runs, runs_n)),
-              hjust = 1.05, size = 2.7, colour = "grey25") +
     facet_wrap(~ network, scales = "free", nrow = 1) +
     scale_method(guide = "none") +
-    scale_x_continuous(limits = c(0, NA), expand = expansion(mult = c(0.02, 0.22))) +
-    labs(y = NULL, x = "S'(A,P) -- zero is an exact automorphism")
+    scale_x_continuous(limits = c(0, NA), expand = expansion(mult = c(0.02, 0.08))) +
+    labs(y = NULL, x = "S'(A,P)")
 }
 
 # Stacked, not 2x2: (a) and (b) are the same grid -- one column per method, one bar per
@@ -480,7 +456,7 @@ if (file.exists(bench_runs_path)) {
 p_real <- if (is.null(panel_c)) panel_a / panel_b else panel_a / panel_b / panel_c
 p_real <- p_real +
   patchwork::plot_layout(heights = if (is.null(panel_c)) c(1, 1) else c(1, 1, 0.95)) +
-  patchwork::plot_annotation(tag_levels = "a")
+  patchwork::plot_annotation(tag_levels = "A")
 p_real
 ggsave(file.path(FIGDIR_REAL, "real_data_headline.pdf"), p_real,
        width = 12.5, height = 11.5)
@@ -945,7 +921,7 @@ if (length(SEARCH) >= 3) {
     merged <- patchwork::wrap_plots(
       map(prop, ~ .x$plot + labs(title = paste0(.x$density, " density"))),
       ncol = 1
-    ) + patchwork::plot_annotation(tag_levels = "a")
+    ) + patchwork::plot_annotation(tag_levels = "A")
     ggsave(fig("supp_cd_all_densities.pdf"), merged,
            width = 11, height = 3.2 * length(prop), limitsize = FALSE)
   }

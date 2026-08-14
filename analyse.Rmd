@@ -1062,7 +1062,7 @@ for (lad in cd_ladders) {
   }
   if (length(panels) == 0) next
   fig <- patchwork::wrap_plots(panels, ncol = 1) +
-    patchwork::plot_annotation(tag_levels = "a")
+    patchwork::plot_annotation(tag_levels = "A")
   print(fig)
   # Each CD panel needs its own vertical room for the method names, so the height
   # grows with the number of rungs rather than compressing them.
