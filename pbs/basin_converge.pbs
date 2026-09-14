@@ -10,9 +10,9 @@
 #
 # Every other method's budget now has a justification: SA and SGSA run the
 # shipped step count, tabu is pinned at 5000 iterations by measured wall-time
-# parity with SA, and pso/aco/de share SYM_POP_MAX_ITER across both arms.
-# BASIN's 2000 is the one that is only asserted -- and compute-09 recorded that
-# the search ran at 1000 while production ran at 2000, so the configuration was
+# parity with SA, and pso/de share SYM_POP_MAX_ITER across both arms.
+# BASIN's 2000 is the one that is only asserted: the search ran at 1000 while
+# production ran at 2000, so the configuration was
 # selected under half the budget it is deployed with, with the fixed-point
 # collapse developing in exactly that interval.
 #

@@ -23,7 +23,7 @@ does, beside the two centrality quantities:
 Reported per (graph, state, centrality):
 
 * `rho_gain`, `rho_pairsim` -- Spearman correlation with the *improvement*
-  (`-cand`), so **positive means the theory holds**: the moves that lower S'
+  (`-cand`), so positive means the theory holds: the moves that lower S'
   most are the centrality-favoured ones.
 * `rho_gain_partial_degree` -- the same, with degree gain partialled out of both
   sides on ranks. Degree is the near-tautological channel (swapping two nodes of
@@ -37,7 +37,7 @@ Reported per (graph, state, centrality):
   separates "the single best move happens to be centrality-similar" from "the
   good end of the neighbourhood is".
 
-Each row is also computed against **shuffled centralities** (the same values on
+Each row is also computed against shuffled centralities (the same values on
 the wrong nodes, one permutation per graph and measure), which is the null: it
 holds the marginal distribution of M fixed and destroys only the association
 with structure. A `rho` that survives shuffling is an artifact of the matrix's

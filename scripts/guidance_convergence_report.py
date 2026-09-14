@@ -3,7 +3,7 @@
 
 Three blocks, in the order the question was asked:
 
-1. **Faster?** Per family and configuration, the median `iters_to_target` --
+1. Faster? Per family and configuration, the median `iters_to_target` --
    iterations to first reach the common target, the worst final score among that
    (graph, seed)'s configurations. Every arm clears that bar by construction, so
    this comparison is not decided by who finished lowest. `auc` and
@@ -11,14 +11,14 @@ Three blocks, in the order the question was asked:
    can see the arms end within a percent or two of each other, which is the
    premise of asking about the path at all.
 
-2. **Different path?** `diverge_iter` (first iteration whose state differs from
+2. Different path? `diverge_iter` (first iteration whose state differs from
    the reference run), `path_dist_mean` (mean per-position disagreement over the
    subsampled walk) and `best_dist_to_ref` (distance between final best states).
    The two questions are separable and the split is the point: a configuration
    with `best_dist_to_ref == 0` walked a different route to the *same*
    permutation, which is a statement about the trajectory and not about quality.
 
-3. **Is the short tenure guidance-enabled?** The 2x2 of guidance x tenure, per
+3. Is the short tenure guidance-enabled? The 2x2 of guidance x tenure, per
    family, as medians and as the interaction contrast
 
        (plain@sgts - plain@ts) - (guided@sgts - guided@ts)

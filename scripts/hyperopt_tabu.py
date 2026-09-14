@@ -6,13 +6,9 @@ One script, two arms, switched by `SYM_TABU_VARIANT`:
     SYM_TABU_VARIANT=tabu   (default)  plain TS      -> hyperparameters/tabu_hyperopt*/
     SYM_TABU_VARIANT=sgts              guided SGTS   -> hyperparameters/tabu_centrality_hyperopt*/
 
-exactly the way `pbs/hyperopt_ga.pbs` switches the GA arms. Everything else --
-batching, pruning, weighting, storage, the `--metric` choice between S and S' --
-comes from `hyperopt_common`, so this search enumerates the training graphs in
-the same order as the other four.
-
-The iteration budget is a fixed constant here, identical in both arms; see
-`ITERATIONS` below for why tabu neither tunes it nor stops on stagnation.
+Batching, pruning, weighting, storage and the `--metric` choice between S and S'
+come from `hyperopt_common`. The iteration budget is a fixed constant, identical
+in both arms; see `ITERATIONS`.
 """
 
 import os
@@ -24,26 +20,18 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
+from src.tabu.hybrid import POLICIES, hybrid_tabu  # noqa: E402
 from src.tabu.tabu import robust_tabu  # noqa: E402
-from src.tabu.tabu_centrality import guided_tabu  # noqa: E402
+from src.tabu.tabu_centrality import CENTRALITIES, guided_tabu  # noqa: E402
 
 import hyperopt_common as hc  # noqa: E402
-# Imported rather than re-declared so every guided arm searches identical
-# guidance bounds; a second copy of these lines is how two arms drift.
 from hyperopt_population import guidance_space  # noqa: E402
 
-# Pin how the guidance acts, instead of searching it. Searching the categorical
-# splits the trial budget across three disjoint sub-spaces and is what the first
-# SGTS search did: 179 trials went to `bias`, 29 to `mask` and 2 to `both`, so
-# a fifth of the budget was spent on modes the mechanism already rules out and
-# TPE had to model a categorical whose branches share no parameters.
-#
-# `both` is the adopted default (decision: Dominik, 2026-08-01). It is the only
-# mode that keeps `candidate_fraction` and `bias_strength` both live, so the
-# tuner chooses how much of each channel to use rather than being told; the
-# pure modes are its boundary cases (fraction -> 1 is `bias`, strength -> 0 is
-# `mask`), which means this space strictly contains them rather than competing
-# with them.
+# Pin how the guidance acts, instead of searching it: a searched categorical
+# splits the trial budget across three disjoint sub-spaces whose branches share
+# no parameters. `both` is the default and the only mode that keeps
+# `candidate_fraction` and `bias_strength` both live; the pure modes are its
+# boundary cases (fraction -> 1 is `bias`, strength -> 0 is `mask`).
 GUIDANCE_MODE = (os.environ.get("SYM_TABU_GUIDANCE_MODE", "").lower()
                  or "both")
 if GUIDANCE_MODE not in (None, "mask", "bias", "both"):
@@ -51,87 +39,61 @@ if GUIDANCE_MODE not in (None, "mask", "bias", "both"):
         f"SYM_TABU_GUIDANCE_MODE must be mask|bias|both, got {GUIDANCE_MODE!r}")
 
 VARIANT = os.environ.get("SYM_TABU_VARIANT", "tabu").lower()
-if VARIANT not in ("tabu", "sgts"):
-    # `sgts_mix` is retired: the blend mode is a searched conditional parameter
-    # now, so "best-of-four" and "weighted mixture" are two corners of one space
-    # rather than two studies competing for the same trial budget.
+if VARIANT not in ("tabu", "sgts", "hybrid"):
     raise SystemExit(
-        f"SYM_TABU_VARIANT must be 'tabu' or 'sgts', got {VARIANT!r}")
-METHOD = "tabu" if VARIANT == "tabu" else "tabu_centrality"
+        f"SYM_TABU_VARIANT must be 'tabu', 'sgts' or 'hybrid', got {VARIANT!r}")
+METHOD = {"tabu": "tabu", "sgts": "tabu_centrality",
+          "hybrid": "tabu_hybrid"}[VARIANT]
 
-# Cap on tr(P). `None` -- the default -- now means `max_fixed_points(n)`, the
-# same 0.25n every method is judged against, derived per graph rather than
-# fixed here because it depends on n. An integer in SYM_TABU_MAX_FP still
-# overrides it for one-off probes.
-#
-# This was 0 -- fixed points banned outright during the search -- because taboo
-# search tuned without the ban reaches mean F = 14.8 at n <= 100 on the test set
-# (2026-07-31) while every other method sits at 0.6-3.9, so part of its advantage
-# came from a regime none of the others occupy. But banning them made the search
-# and the evaluation disagree, and held TS to a constraint SA does not face, so
-# the ablation was no longer measuring the same thing across methods. The
-# decision (Dominik, 2026-08-01) is to give TS exactly SA's cap in both stages
-# and to report mean F alongside S' so the reader can see the regime each method
-# occupies. That is still the rule; what changed on 2026-08-04 is the cap
-# itself. n-2 turned out to be no constraint at all on this method -- TS was the
-# only arm producing solutions above 0.25n, and under the old n/2 trial
+# Cap on tr(P). `None` -- the default -- means `max_fixed_points(n)`, the same
+# 0.25n every method is judged against, derived per graph because it depends on
+# n. An integer in SYM_TABU_MAX_FP overrides it for one-off probes. TS is the
+# only arm that produces solutions above 0.25n, and under an n/2 trial
 # constraint it produced no feasible trial at all across a whole search, because
 # the collapse was in the space it was searching rather than in a corner of it.
-# Capping the search at 0.25n makes the two stages agree by construction and
-# leaves the trial constraint as a backstop that should never fire.
+# Capping the search at 0.25n makes search and evaluation agree by construction
+# and leaves the trial constraint as a backstop that should never fire.
 _MAX_FP_ENV = os.environ.get("SYM_TABU_MAX_FP", "").strip()
 MAX_FIXED_POINTS = int(_MAX_FP_ENV) if _MAX_FP_ENV else None
 
 # Independent random starts inside one search call, fixed rather than tuned so
-# the per-run budget matches SA, which hard-codes runs=4 in both its arms
-# (`run_annealing.py:83`, `scripts/hyperopt_sa.py:56`). Not to be confused with
-# the 5 recorded runs per test graph that every method gets.
+# the per-run budget matches SA. Not the 5 recorded runs per test graph.
 RUNS = 4
 
-# Iteration budget: fixed, identical in both arms, and neither tuned nor cut
-# short by a stagnation stop. Both of the alternatives were tried and both fail
-# on this method specifically.
+#: The total iteration budget one search call may spend on one graph, equal
+#: across the three arms. Plain TS and SGTS spend it as `RUNS` restarts of
+#: `ITERATIONS`; the hybrid searches how to *split* it, never how much there is.
+def budget():
+    return RUNS * ITERATIONS
+
+# Iteration budget: fixed, identical in both arms, neither tuned nor cut short
+# by a stagnation stop.
 #
-# *Not tuned*, because the budget is the one lever that moves tabu's answer
-# qualitatively rather than quantitatively, so a tuner handed it does not
-# choose a hyperparameter -- it chooses how much compute the method gets. The
-# two searches that were allowed to do so picked 4112 iterations for TS against
-# 6915 for SGTS, and the matched-budget rerun of 2026-08-01 showed that the
-# 4112 -> 6915 difference alone accounts for about half the arms' S' gap
-# (0.09243 -> 0.09092, against SGTS's 0.08932). An ablation whose guided arm
-# also buys 68% more compute cannot attribute anything to guidance. Pinning the
-# same value in both arms is the only version of this comparison that measures
-# guidance, and it lets the two searches run concurrently rather than forcing
-# SGTS to wait on TS's selection.
+# Not tuned, because the budget decides how much compute the method gets rather
+# than how it behaves: searches allowed to tune it picked 4112 iterations for TS
+# against 6915 for SGTS, and that difference alone accounts for about half the
+# arms' S' gap.
 #
-# *No stagnation stop*, unlike SA, BASIN, PSO and DE, because tabu has not
-# converged when patience fires. `results/sweeps_20260801/tabu_patience_sweep*`
-# is unambiguous on this: `cap_bound` is 0 in all 360 rows, `iterations_used`
-# grows in proportion to patience at every rung, and at n=100 the largest
-# setting tried (25600, spending 273663 iterations and 51 s per run) still has
-# S' falling, 0.1167 -> 0.0936. There is no patience at which tabu is flat and
-# affordable, so "a cap high enough never to bind" has no value to take here.
-# The honest description is a fixed budget, reported as such.
+# No stagnation stop, unlike SA, BASIN, PSO and DE, because tabu has not
+# converged when patience fires: in the patience sweep `cap_bound` is 0 in all
+# 360 rows, `iterations_used` grows in proportion to patience at every rung, and
+# at n=100 the largest setting tried (25600, spending 273663 iterations) still
+# has S' falling, 0.1167 -> 0.0936.
 #
-# 30000 sits between the sweep's measured rungs of 23406 iterations (S' 0.1220
-# at n=100) and 44474 (S' 0.1021), and costs roughly 6 s per run at n=100 --
-# about 4 h for a 500-trial search on 32 cores. It is comfortably above the
-# collapse onset of ~7758 iterations per run at n=100, which is deliberate: the
-# degeneracy is now policed by the feasibility constraint on the sampler, not by
-# starving the method of iterations until it cannot reach the near-identity. A
-# budget chosen to hide the regime would make TS the one method whose feasible
-# set is enforced by its stopping rule.
+# 30000 sits between the sweep's rungs of 23406 iterations (S' 0.1220 at n=100)
+# and 44474 (S' 0.1021), at roughly 6 s per run at n=100. It is above the
+# collapse onset of ~7758 iterations per run at n=100, deliberately: the
+# degeneracy is policed by the feasibility constraint on the sampler, not by
+# starving the method of iterations.
 _PIN_ENV = os.environ.get("SYM_TABU_ITERATIONS", "").strip()
 ITERATIONS = int(_PIN_ENV) if _PIN_ENV else 30000
 
 # Ceiling on the guidance bias, in standard deviations of the candidate S'. The
-# sweep of 2026-08-01 (`results/bias_sweep.csv`, `scripts/bias_sweep.py`) put
-# every value above ~0.05 firmly inside the collapse: mean S' falls from 0.0948
-# at bias 0 to 0.0677 at bias 1.0 while max F rises from 50 to 98 = n-2, so the
-# apparent gain is the degeneracy rather than better symmetry. The old ceiling
-# of 3.0 spent trials in a region that is now excluded by the constraint anyway;
-# 1.0 keeps the interesting range with room past where the sweep found the
-# optimum, without handing TPE a wide band it can only be punished for entering.
+# bias sweep puts every value above ~0.05 firmly inside the collapse: mean S'
+# falls from 0.0948 at bias 0 to 0.0677 at bias 1.0 while max F rises from 50 to
+# 98 = n-2, so the apparent gain is the degeneracy. 1.0 keeps room past the
+# sweep's optimum without handing TPE a band it can only be punished for
+# entering.
 BIAS_MAX = float(os.environ.get("SYM_TABU_BIAS_MAX", 1.0))
 
 # Feasibility treatment, overwritten from the CLI in __main__. Module level so
@@ -158,13 +120,27 @@ def evaluate_graph(A, params, metric):
         iterations=int(params["iterations"]),
         tenure_lo=params["tenure_lo_ratio"],
         tenure_hi=params["tenure_lo_ratio"] + params["tenure_span"],
-        runs=RUNS,
+        runs=int(params.get("runs", RUNS)),
         seed=params["seed"],
         fp=MAX_FIXED_POINTS if MAX_FIXED_POINTS is not None
         else hc.max_fixed_points(A.shape[0]),
         patience=params.get("patience"),
     )
-    if "candidate_fraction" in params:
+    if "policy" in params:
+        # Checked before `candidate_fraction`, which the hybrid also carries.
+        best_state, _ = hybrid_tabu(
+            A,
+            centrality_type=params["centrality_type"],
+            beta=params["beta"],
+            weights=params.get("weights"),
+            arms=params["arms"],
+            policy=params["policy"],
+            r0_frac=params.get("r0_frac", 0.5),
+            ucb_c=params.get("ucb_c", 1.0),
+            budget=budget(),
+            **common,
+        )
+    elif "candidate_fraction" in params:
         best_state, _ = guided_tabu(
             A,
             centrality_type=params["centrality_type"],
@@ -179,16 +155,14 @@ def evaluate_graph(A, params, metric):
         best_state, _ = robust_tabu(A, **common)
 
     # `(value, collapse violation)`. The value is the honest metric even when
-    # the solution collapsed; keeping the collapse out of the search is the
-    # constraint's job, not the score's. Evaluation applies neither.
+    # the solution collapsed; excluding the collapse is the constraint's job.
     return hc.score_and_violation_from_perm(A, best_state, metric=metric)
 
 
 def suggest(trial):
     """The search space. The budget is not in it -- see ITERATIONS."""
     params = {
-        # Not a suggestion. The dimension is absent from the space rather than
-        # given collapsed bounds, so TPE never models a constant.
+        # Not a suggestion: absent from the space, not given collapsed bounds.
         "iterations": ITERATIONS,
         # Taillard's tenure is uniform on [0.9n, 1.1n]; both ends are searched
         # here as multiples of n, parameterised as a floor plus a span so the
@@ -207,26 +181,17 @@ def _guidance_params(trial, params):
     """Add the guidance parameters of the arm being searched, if any."""
     if VARIANT == "sgts":
         # The blend mode, its conditional weights and `beta` -- tabu's name for
-        # the division constant every other arm calls
-        # `centrality_division_constant`. Shared verbatim with SGSA, SGQSA,
-        # SGPSO and SGDE, so no two guided arms can be handed different guidance
-        # bounds. `beta` keeps its own 1e-3..1 ceiling, the range this working
-        # arm was tuned over. No `centrality_weight`: tabu's guidance strength is
-        # `candidate_fraction` and `bias_strength` below, and a third scale
-        # factor would be a dimension that changes nothing.
+        # the division constant the other arms call
+        # `centrality_division_constant`. No `centrality_weight`: tabu's
+        # guidance strength is `candidate_fraction` and `bias_strength` below.
         params.update(
             guidance_space(
                 trial, dc_key="beta", with_weight=False, dc_bounds=(1e-3, 1.0)
             )
         )
-        # How the guidance acts. The first search of this space offered only the
-        # candidate-list restriction and converged to candidate_fraction=0.998,
-        # i.e. it turned the guidance off, and the resulting arm tied plain TS on
-        # 73% of the test graphs. A restriction can only remove moves from view,
-        # which duplicates what the tabu memory already does; the bias mode lets
-        # the same centrality gain reorder the moves that were scanned, which the
-        # memory does not cover. Both are offered so the search, not the author,
-        # decides which channel the information should use.
+        # How the guidance acts. A candidate-list restriction can only remove
+        # moves from view, duplicating what the tabu memory already does; the
+        # bias mode reorders the moves that were scanned, which it does not.
         params["guidance_mode"] = GUIDANCE_MODE or trial.suggest_categorical(
             "guidance_mode", ["mask", "bias", "both"])
         if params["guidance_mode"] in ("mask", "both"):
@@ -236,30 +201,77 @@ def _guidance_params(trial, params):
             # Scanned in full; recorded so best_params.pkl is self-describing.
             params["candidate_fraction"] = 1.0
         if params["guidance_mode"] in ("bias", "both"):
-            # In standard deviations of the candidate S' within an iteration, so
-            # the same value means the same thing at every n. A pilot on ten
-            # n=50 d=40% graphs put the useful range around 0.1-0.5 and flat
-            # above it; the ceiling is set well past that so a flat optimum is
-            # visible as one rather than clipped into a boundary artefact.
-            # Log scale, floored at 0.01 rather than 1e-3: the floor is already
-            # indistinguishable from no guidance at all, and dropping it three
-            # decades lower only moves the sampler's median below the band the
-            # pilot found useful, spending trials to re-measure "off".
+            # In standard deviations of the candidate S' within an iteration,
+            # so the same value means the same thing at every n. Useful range
+            # measured around 0.1-0.5 and flat above it. Log scale, floored at
+            # 0.01, which is already indistinguishable from no guidance.
             params["bias_strength"] = trial.suggest_float(
                 "bias_strength", 0.01, BIAS_MAX, log=True)
         else:
             params["bias_strength"] = 0.0
+    elif VARIANT == "hybrid":
+        params.update(_hybrid_params(trial))
+    return params
+
+
+#: How the shared budget may be split. Four arms make `runs=4` one pull each
+#: and no pull left to exploit with, so 8 is the floor; every value divides
+#: `budget()` exactly.
+HYBRID_RUNS = (8, 10, 12, 16, 20, 24)
+
+
+def _hybrid_params(trial):
+    """The hybrid's own space: how to split the budget, and what to choose among.
+
+    Three groups: the budget split (`runs`), the arm definitions (two bias
+    strengths and a mask fraction), and the one policy hyperparameter.
+    `iterations` is derived, never suggested.
+
+    `centrality_type` is pinned to `"mixture"` because `hybrid_tabu` refuses
+    `"all"`, which cycles the four measures across restarts: a matrix that
+    changes per pull is a second per-pull axis the selector cannot separate from
+    the arm. A mixture at a simplex vertex is single-centrality guidance.
+    """
+    runs = trial.suggest_categorical("runs", list(HYBRID_RUNS))
+    b = budget()
+    if b % runs:
+        raise SystemExit(
+            f"budget {b} is not divisible by runs={runs}; adjust HYBRID_RUNS or "
+            "the iteration budget rather than letting a trial run short")
+
+    # Ordered by construction, so the two bias arms are never swapped.
+    bias_lo = trial.suggest_float("bias_lo", 0.01, 0.3, log=True)
+    bias_hi = bias_lo * trial.suggest_float("bias_ratio", 2.0, 100.0, log=True)
+    mask_fraction = trial.suggest_float("mask_fraction", 0.05, 0.5)
+
+    policy = trial.suggest_categorical("policy", ["racing", "ucb1"])
+    params = {
+        "runs": runs,
+        "iterations": b // runs,
+        "policy": policy,
+        "arms": (
+            ("plain", None, 1.0, 0.0),
+            ("bias_lo", "bias", 1.0, bias_lo),
+            ("bias_hi", "bias", 1.0, min(bias_hi, BIAS_MAX)),
+            ("mask", "mask", mask_fraction, 0.0),
+        ),
+        "beta": trial.suggest_float("beta", 1e-3, 1.0, log=True),
+        "centrality_type": "mixture",
+        "weights": {c: trial.suggest_float(f"w_{c}", 0.0, 1.0)
+                    for c in CENTRALITIES},
+    }
+    if policy == "racing":
+        params["r0_frac"] = trial.suggest_float("r0_frac", 0.2, 0.8)
+    else:
+        params["ucb_c"] = trial.suggest_float("ucb_c", 0.1, 2.0, log=True)
     return params
 
 
 def objective(trial):
     params = suggest(trial)
-    # `centrality_type` is pinned rather than suggested and `weights` is a dict
-    # assembled from four separate suggestions, so neither appears in
-    # `study.best_params` -- which is what `save_best` pickles when this attribute
-    # is missing. Without it the guided arms would write a pickle the runner
-    # cannot load (no `centrality_type`) or, worse for the mixture arm, one that
-    # loads and silently falls back to uniform weights.
+    # `centrality_type` is pinned and `weights` is assembled from four separate
+    # suggestions, so neither appears in `study.best_params`, which is what
+    # `save_best` pickles without this attribute.
     trial.set_user_attr("resolved_params", params)
 
     res, seen = [], []
@@ -269,8 +281,7 @@ def objective(trial):
         seen.extend(batch)
 
         value, constraint, cstats = hc.fold_results(res, seen, WEIGHTING, FEASIBILITY)
-        # Recorded every batch, not only at the end, so a pruned trial still
-        # tells the sampler whether it was collapsing.
+        # Recorded every batch so a pruned trial still reports collapse.
         hc.record_constraint(trial, constraint, cstats)
 
         if step < len(BATCHES):
@@ -294,10 +305,17 @@ if __name__ == "__main__":
     print(f"  objective : {cfg.metric}")
     print(f"  weighting : {cfg.weighting}")
     print(f"  collapse  : {cfg.feasibility}")
-    print(f"  iterations: {ITERATIONS} fixed, patience {PATIENCE or 'off'}")
-    if VARIANT != "tabu":
-        print(f"  guidance  : mode {GUIDANCE_MODE or 'tuned'}, "
-              f"bias <= {BIAS_MAX}")
+    if VARIANT == "hybrid":
+        print(f"  budget    : {budget()} = {RUNS} x {ITERATIONS}, split over "
+              f"runs in {list(HYBRID_RUNS)}")
+        print(f"  arms      : plain, bias_lo, bias_hi, mask; "
+              f"bias <= {BIAS_MAX}; policies {list(POLICIES)}")
+        print(f"  patience  : {PATIENCE or 'off'}")
+    else:
+        print(f"  iterations: {ITERATIONS} fixed, patience {PATIENCE or 'off'}")
+        if VARIANT != "tabu":
+            print(f"  guidance  : mode {GUIDANCE_MODE or 'tuned'}, "
+                  f"bias <= {BIAS_MAX}")
     print(f"  trials    : {cfg.trials}")
     print(f"  storage   : {cfg.storage or 'in-memory'}")
     print(f"  output    : {cfg.output_dir}")

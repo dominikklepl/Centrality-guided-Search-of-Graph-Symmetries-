@@ -19,29 +19,22 @@ LARGE_NUMBER = 1000000
 _MFP_OVERRIDE = os.environ.get("SYM_GA_MFP", "")
 _MFP_OVERRIDE = int(_MFP_OVERRIDE) if _MFP_OVERRIDE.lstrip("-").isdigit() else None
 
-# Sensitivity knobs for the two halves of the guided objective. Both default to
-# the published behaviour and are read once at import, for the same reason as
-# SYM_GA_MFP above and by the same mechanism -- the islands model starts its
+# Sensitivity knobs for the two halves of the guided objective, read once at
+# import for the same reason as SYM_GA_MFP above: the islands model starts its
 # workers with spawn/forkserver, which re-import this module and inherit the
-# environment, so an env var reaches every worker where a constructor argument
-# would have to be threaded through islands() and every run_genetic*.py.
+# environment.
 #
 # SYM_GA_GUIDANCE_WEIGHT replaces the hardcoded 10 on the centrality term.
 #
 # SYM_GA_MISMATCH_NORM selects how the mismatch count enters the objective:
-#   "published" -- mdiff / n * (n-1) / 2, i.e. (mdiff/n)(n-1)/2 ~ mdiff/2, which
-#                  is what the submitted code computes. Note this is *not*
-#                  mdiff / (n(n-1)/2): the expression has no parentheses around
-#                  the denominator, so it does not normalise by the pair count.
-#   "pairs"     -- mdiff / (n(n-1)/2), the per-pair normalisation the expression
-#                  reads as if it intended.
-# The choice is invisible to a within-graph ranking of the mismatch term alone
-# (it is a positive constant factor), but it sets the *relative* weight of
-# mismatch against guidance, and that ratio is strongly size-dependent: measured
-# over random permutations, the centrality term is 17.2% of the objective at
-# n=20, 4.5% at n=50 and 1.8% at n=100 under "published". Sweeping these two is
-# how the GA/SGGA sensitivity analysis stands in for the hyperparameter search
-# that the method is far too slow to admit.
+#   "published" -- mdiff / n * (n-1) / 2 ~ mdiff/2. Not mdiff / (n(n-1)/2): the
+#                  expression has no parentheses around the denominator.
+#   "pairs"     -- mdiff / (n(n-1)/2), the per-pair normalisation.
+# A positive constant factor within a graph, so it does not change the ranking
+# of the mismatch term alone, but it sets the relative weight of mismatch
+# against guidance, which is size-dependent: over random permutations the
+# centrality term is 17.2% of the objective at n=20, 4.5% at n=50, 1.8% at
+# n=100 under "published".
 _GUIDANCE_WEIGHT = os.environ.get("SYM_GA_GUIDANCE_WEIGHT", "")
 try:
     _GUIDANCE_WEIGHT = float(_GUIDANCE_WEIGHT)
@@ -58,24 +51,16 @@ if _MISMATCH_NORM not in ("published", "pairs"):
 def max_fixed_points(n):
     """Largest number of fixed points a candidate may have.
 
-    ``COLLAPSE_FRACTION * n`` -- a candidate fixing more than a quarter of the
-    nodes is rejected outright rather than penalised smoothly. The submitted
-    code hard-coded ``n / 2`` here; deferring to the shared constant is what
-    keeps the GA family under the same admissibility rule as every other method
-    after that constant was lowered to 0.25 on 2026-08-04. It is deliberately
-    *not* the S' normalisation: the GA family optimises the raw mismatch count
-    and refuses degenerate solutions, in the same way BASIN and QSA optimise
-    relaxations of the raw score with their own fixed-point handling.
-
-    The point of routing both variants through one function is that GA and SGGA
-    demonstrably share the bound, so "GA vs SGGA" isolates the guidance. They
-    already did in V1 -- both fitnesses carried an identical ``fix_points > n/2``
-    test -- and this keeps that checkable in one place instead of two.
+    ``COLLAPSE_FRACTION * n`` -- a candidate fixing more than that many nodes is
+    rejected outright rather than penalised smoothly. This is not the S'
+    normalisation: the GA family optimises the raw mismatch count and refuses
+    degenerate solutions. Both GA and SGGA route through here, so "GA vs SGGA"
+    isolates the guidance.
 
     ``SYM_GA_MFP`` overrides the bound for both variants -- set it to 0 to
-    restrict the search to derangements. Overriding via the environment rather
-    than a lambda is deliberate: the islands model starts its workers with the
-    forkserver method, which has to pickle whatever it is handed.
+    restrict the search to derangements. Via the environment rather than a
+    lambda because the islands model's forkserver workers must pickle whatever
+    they are handed.
     """
     return _shared_max_fixed_points(n) if _MFP_OVERRIDE is None else _MFP_OVERRIDE
 

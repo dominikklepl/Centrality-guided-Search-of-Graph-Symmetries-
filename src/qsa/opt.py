@@ -154,6 +154,12 @@ class QSA:
         # Frank-Wolfe iterations
         pbar = tqdm(range(self.max_iter), disable=(self.verbose < 1))
         start_time = time.time()
+        # Counted, and returned, because `max_iter` is a cap Frank-Wolfe reaches
+        # only in pathological cases -- the stop is on `tol`. Any statement about
+        # the compute a restart cost therefore has to come from here rather than
+        # from the cap; `src/qsa/hybrid.py` uses it to hold its total spend to the
+        # plain arm's.
+        iteration = -1
         for iteration in pbar:
             # Store previous P for convergence check
             P_prev = P.copy()
@@ -228,4 +234,4 @@ class QSA:
 
         solve_time = time.time() - start_time
 
-        return {"P": P, "time": solve_time}
+        return {"P": P, "time": solve_time, "iterations": iteration + 1}

@@ -10,7 +10,7 @@ free to observe because every restart ends with one.
 
 What an arm *is* differs from the tabu case, because the two methods inject
 guidance in different places. SGTS reranks or masks the swap scan; SGSA biases
-the **proposal distribution** -- `move` picks the first node uniformly and the
+the proposal distribution -- `move` picks the first node uniformly and the
 second from a distribution built out of the similarity matrix, floored at
 `probability_constant`. So this family has two knobs and they are not
 interchangeable:

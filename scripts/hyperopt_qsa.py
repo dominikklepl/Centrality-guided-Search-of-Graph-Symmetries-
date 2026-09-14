@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """Optuna search for the QSA arms.
 
-One script, two arms, switched by `SYM_QSA_VARIANT`, exactly as
-`scripts/hyperopt_tabu.py` switches TS and SGTS:
+One script, three arms, switched by `SYM_QSA_VARIANT`:
 
     SYM_QSA_VARIANT=qsa    (default)  plain QSA     -> hyperparameters/qsa_hyperopt*/
     SYM_QSA_VARIANT=sgqsa            guided SGQSA  -> hyperparameters/qsa_centrality_hyperopt*/
+    SYM_QSA_VARIANT=hybrid           SGQSA-A       -> hyperparameters/qsa_hybrid_hyperopt*/
 
-The guided space is the unguided space plus exactly the three knobs of
+The guided space is the unguided space plus the three knobs of
 `hyperopt_population.guidance_space`, under the same budget, batching, pruning,
-weighting and feasibility handling -- so the arms differ in the guidance and in
-nothing else.
+weighting and feasibility handling, so the arms differ only in the guidance.
 """
 import os
 import sys
@@ -23,27 +22,28 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 # Import the QSA algorithm
 from src.qsa.opt import QSA  # noqa: E402
+from src.qsa.hybrid import POLICIES, STOCHASTIC_INITS, hybrid_qsa  # noqa: E402
 from src.qsa.qsa_centrality import CentralityQSA, restart_matrices  # noqa: E402
+from src.tabu.tabu_centrality import CENTRALITIES  # noqa: E402
 from src.utils.objective import hungarian_decode_feasible  # noqa: E402
 
 import hyperopt_common as hc  # noqa: E402
-# Imported rather than re-declared so every guided arm searches identical
-# guidance bounds; a second copy of these three lines is how two arms drift.
+# Imported rather than re-declared so every guided arm searches identical bounds.
 from hyperopt_population import guidance_space  # noqa: E402
 
 VARIANT = os.environ.get("SYM_QSA_VARIANT", "qsa").lower()
-if VARIANT not in ("qsa", "sgqsa"):
-    raise SystemExit(f"SYM_QSA_VARIANT must be 'qsa' or 'sgqsa', got {VARIANT!r}")
-METHOD = "qsa" if VARIANT == "qsa" else "qsa_centrality"
+if VARIANT not in ("qsa", "sgqsa", "hybrid"):
+    raise SystemExit(
+        f"SYM_QSA_VARIANT must be 'qsa', 'sgqsa' or 'hybrid', got {VARIANT!r}")
+METHOD = {"qsa": "qsa", "sgqsa": "qsa_centrality",
+          "hybrid": "qsa_hybrid"}[VARIANT]
 GUIDED = VARIANT == "sgqsa"
 
 # Set from the CLI in __main__; module level so objective() can read them.
-# The default is the adopted V2 objective S'; --metric s is the V1 variant.
 METRIC = "sprime"
 DATA_DIR = "data/training/"
 
-# get_all_files lives in hyperopt_common so all four searches enumerate the
-# training graphs in the same deterministic order.
+# In hyperopt_common so every search enumerates the graphs in the same order.
 get_all_files = hc.get_all_files
 
 
@@ -51,24 +51,52 @@ get_all_files = hc.get_all_files
 N_TRIALS = 500
 SEED = 42
 
-# A cap high enough never to bind, so QSA stops on its own convergence test
-# rather than on a budget granted by whoever wrote the search space. Frank-Wolfe
-# is a descent method with a relative-change stopping test, so its convergence
-# axis is `tol`, not the iteration count -- which is why `tol` is tuned below and
-# this is merely a backstop. Persisted into the pickle and read by run_qsa.py, so
-# tuning and evaluation cannot disagree.
+# A cap high enough never to bind, so QSA stops on its own convergence test.
+# Frank-Wolfe's convergence axis is `tol`, tuned below; this is a backstop.
+# Persisted into the pickle and read by run_qsa.py.
 MAX_ITER = 100_000
 
 # Independent restarts inside one evaluation, best-of-``RUNS`` on the objective.
-# 4, matching the annealing, tabu and population families: the inner restart
-# count is compute handed to a method, and QSA's used to be 1 in both tuning and
-# evaluation -- self-consistent, but a quarter of the budget SA was given.
 # Persisted into the pickle and read by run_qsa.py.
-RUNS = 4
+#
+# 12, not the 4 the annealing, tabu and population families use: a QSA restart
+# is two orders of magnitude cheaper than an SA one (~0.02s against 1-3s), so 12
+# restarts still leaves QSA the cheapest method in the set. The binding reason is
+# the bandit -- `iter_budget` is `RUNS * ITER_PER_RESTART`, and SGQSA-A splits
+# that ceiling over four arms plus pulls to exploit with. At RUNS = 4 the ceiling
+# was 100 iterations, below what a restart needs to converge (~19); at 12 it is
+# 300 and `runs=12` funds each pull to 25.
+RUNS = 12
 
-# Set in __main__ from the CLI: the stratified graph batches and the size of the
-# pool that evaluates one batch. See hyperopt_common's module docstring for why
-# the cores go here rather than into concurrent trials.
+#: Frank-Wolfe iterations one plain-QSA restart actually spends at the adopted
+#: tuned configuration (c = 1.597, tol = 1.23e-9): measured 13-34, mean 19, and
+#: flat in n -- 0.28/node at n=50 against 0.20/node at n=100 -- so a per-node
+#: constant would hand the hybrid 5x more compute at n=100 than the plain arm.
+#:
+#: QSA stops on `tol`, decades below `MAX_ITER`, so `runs * max_iter` bounds
+#: nothing and a bandit given more restarts would simply be given more compute.
+#: The ceiling is `RUNS * ITER_PER_RESTART` iterations actually spent, enforced
+#: inside `hybrid_qsa` via `iter_budget`. 25 rather than the mean 19 is the top
+#: of the measured band, so a restart that runs long is still fully funded.
+ITER_PER_RESTART = int(os.environ.get("SYM_QSA_ITER_PER_RESTART", 25))
+
+
+def iter_budget(n):
+    """The hybrid's hard ceiling on Frank-Wolfe iterations.
+
+    `n` is accepted and ignored: the measured spend is flat in it.
+    """
+    return RUNS * ITER_PER_RESTART
+
+
+#: How the ceiling may be split. Four arms make `runs=4` one pull each with none
+#: left to exploit with, so the floor is above that; every value divides
+#: `iter_budget()` exactly, and a split finer than 30 puts a pull under 10
+#: iterations, which is not a solve.
+HYBRID_RUNS = (10, 12, 15, 20, 25, 30)
+
+# Set in __main__ from the CLI: the stratified graph batches and the pool size
+# that evaluates one batch.
 BATCHES = []
 GRAPH_WORKERS = 1
 # Aggregation convention for the per-graph objective values; see hc.graph_weight.
@@ -86,6 +114,9 @@ def evaluate_graph(A, params, metric, seed):
     The seed is passed explicitly for the same reason -- it used to be read from
     the module-level SEED, which a spawned worker would not have seen.
     """
+    if "policy" in params:
+        return _evaluate_hybrid(A, params, metric, seed)
+
     # The guidance each restart gets. `None` for the unguided arm; otherwise one
     # matrix per restart, which under "all" is a different centrality measure each
     # time and under "mixture" is the same blended matrix every time.
@@ -94,34 +125,16 @@ def evaluate_graph(A, params, metric, seed):
         matrices = restart_matrices(A, params, params["n_runs"])
 
     # Barycenter initialisation is deterministic, so its restarts return the
-    # identical answer and only the random initialisations can use the budget.
-    # Collapsing them is not a budget advantage -- there is nothing to be best of.
-    #
-    # The rule keys off the guidance as well as the init, because a deterministic
-    # init does not make the restarts identical if their guidance differs: under
-    # "all" the four barycenter solves differ in their similarity matrix and are
-    # four genuinely different solves. Under "mixture", and in the unguided arm,
-    # they are one solve repeated and are collapsed.
+    # identical answer unless the guidance varies between them: under "all" the
+    # matrix differs per restart and the solves are genuinely different, under
+    # "mixture" and in the unguided arm they are one solve repeated.
     varies = matrices is not None and params["centrality_type"] == "all"
     runs = 1 if params["init_method"] == "barycenter" and not varies else params["n_runs"]
 
-    # Best of the restarts on the objective, carrying that run's collapse
-    # violation with it -- the violation of the run that was *selected*, not the
-    # best violation seen, or a configuration could be credited with the score
-    # of one restart and the feasibility of another.
-    #
-    # Non-degenerate restarts come first and only then does the score decide,
-    # which is the inner selection of docs/selection_protocol.md section 2. The
-    # predicate is `violation > 0` rather than a call to restart_key, and the two
-    # are the same test: collapse_violation is positive exactly when F > n/2 and
-    # D > 0, including the D = 0 exemption for the exact automorphisms six of the
-    # training graphs admit. Selecting on the score alone here would be actively
-    # harmful, because a collapsed restart has a spuriously *low* S'.
-    #
-    # This matters only for the random initialisations. Barycenter collapses to
-    # runs = 1 above, which is the sense in which QSA is the deterministic
-    # exception -- init_method is a tuned categorical, so the random arms really
-    # do run four restarts and really do need the ordering.
+    # Best of the restarts, carrying the selected run's own collapse violation
+    # rather than the best violation seen. Non-degenerate restarts come first and
+    # only then does the score decide: a collapsed restart has a spuriously low
+    # S', so selecting on the score alone would prefer it.
     best = (float("inf"), 0.0)
     best_key = None
     for run in range(runs):
@@ -131,8 +144,8 @@ def evaluate_graph(A, params, metric, seed):
             rng=seed + run,
             verbose=0,
         )
-        # The guided arm instantiates the class the guided runner instantiates,
-        # so tuning and evaluation cannot diverge in anything but the seed.
+        # The class the guided runner instantiates, so tuning and evaluation
+        # differ only in the seed.
         M = None if matrices is None else matrices[run]
         if matrices is None:
             qsa = QSA(**common)
@@ -154,9 +167,7 @@ def evaluate_graph(A, params, metric, seed):
         # is the global optimum of the unbounded objective, not a rare accident.
         P = hungarian_decode_feasible(P_ds)
 
-        # Score against the configured objective (S or S') and record how far
-        # this rounding fell into the collapse; the constraint, not the score,
-        # is what drives tuning away from it.
+        # Score, and how far this rounding fell into the collapse.
         candidate = hc.score_and_violation(A, P, metric=metric)
         key = (1 if candidate[1] > 0.0 else 0, candidate[0])
         if best_key is None or key < best_key:
@@ -165,17 +176,112 @@ def evaluate_graph(A, params, metric, seed):
     return best
 
 
+def _evaluate_hybrid(A, params, metric, seed):
+    """The guided-bandit arm on one graph, at the plain arm's own spend."""
+    n = A.shape[0]
+    b = iter_budget(n)
+    runs = int(params["runs"])
+    P, _ = hybrid_qsa(
+        A,
+        c=params["c"],
+        # Per-restart cap, derived from the ceiling rather than searched, and
+        # unlike the plain arm's `MAX_ITER` it binds: it stops the first pull
+        # from spending the whole budget.
+        max_iter=b // runs,
+        tol=params["tol"],
+        runs=runs,
+        init_method=params["init_method"],
+        centrality_type=params["centrality_type"],
+        division_constant=params["centrality_division_constant"],
+        weights=params["weights"],
+        arms=params["arms"],
+        policy=params["policy"],
+        r0_frac=params.get("r0_frac", 0.5),
+        ucb_c=params.get("ucb_c", 1.0),
+        budget=runs * (b // runs),
+        # The binding one: iterations spent, not offered.
+        iter_budget=b,
+        seed=seed,
+    )
+    return hc.score_and_violation(A, P, metric=metric)
+
+
+def _hybrid_params(trial):
+    """The hybrid's own space: how to split the spend, and what to choose among.
+
+    Three groups: the split (`runs`), the arm definitions, and one policy
+    hyperparameter. The total spend is absent by construction.
+
+    The arms differ along QSA's two guidance axes: `centrality_weight` and
+    `centrality_division_constant`. `guide_lo`/`guide_hi` search the first at a
+    shared matrix; `peaked` holds the weight at `guide_hi` and sharpens the
+    matrix instead. `plain` is `centrality_weight = 0`, the unguided solver, and
+    is listed first because ties go to the lowest index.
+
+    `init_method` offers only the stochastic inits: barycenter is deterministic,
+    so every pull of an arm would return the identical answer and `hybrid_qsa`
+    refuses it. `centrality_type` is pinned to `"mixture"` because `hybrid_qsa`
+    refuses a matrix that changes per pull, and a mixture at a simplex vertex is
+    single-centrality guidance.
+    """
+    runs = trial.suggest_categorical("runs", list(HYBRID_RUNS))
+    b = iter_budget(0)
+    if b % runs:
+        raise SystemExit(
+            f"iteration ceiling {b} is not divisible by runs={runs}; adjust "
+            "HYBRID_RUNS or ITER_PER_RESTART rather than letting a trial run "
+            "short")
+
+    c_min = float(os.environ.get("SYM_QSA_C_MIN", 1.0))
+    c_max = float(os.environ.get("SYM_QSA_C_MAX", 30.0))
+
+    # Ordered by construction, so TPE never spends trials on the half of the
+    # space where the two guided arms are swapped and therefore identical.
+    w_lo = trial.suggest_float("w_lo", 0.01, 0.5, log=True)
+    w_hi = w_lo * trial.suggest_float("w_ratio", 2.0, 100.0, log=True)
+    peak_scale = trial.suggest_float("peak_scale", 0.02, 0.5, log=True)
+
+    policy = trial.suggest_categorical("policy", ["racing", "ucb1"])
+    params = {
+        "c": trial.suggest_float("c", c_min, c_max, log=c_min < 1.0),
+        "tol": trial.suggest_float("tol", 1e-10, 1e-4, log=True),
+        "init_method": trial.suggest_categorical(
+            "init_method", list(STOCHASTIC_INITS)),
+        "runs": runs,
+        "n_runs": runs,
+        "max_iter": b // runs,
+        "policy": policy,
+        "arms": (
+            ("plain", 0.0, 1.0),
+            ("guide_lo", w_lo, 1.0),
+            ("guide_hi", w_hi, 1.0),
+            ("peaked", w_hi, peak_scale),
+        ),
+        "centrality_division_constant": trial.suggest_float(
+            "centrality_division_constant", 1e-3, 1.0, log=True),
+        "centrality_type": "mixture",
+        "weights": {c: trial.suggest_float(f"w_{c}", 0.0, 1.0)
+                    for c in CENTRALITIES},
+        # Recorded so best_params.pkl is self-describing; the runner reads them.
+        "iter_per_restart": ITER_PER_RESTART,
+        "plain_runs": RUNS,
+    }
+    if policy == "racing":
+        params["r0_frac"] = trial.suggest_float("r0_frac", 0.2, 0.8)
+    else:
+        params["ucb_c"] = trial.suggest_float("ucb_c", 0.1, 2.0, log=True)
+    return params
+
+
 def objective(trial):
     """Objective function for hyperparameter optimization."""
-    # Define the hyperparameters to optimize
+    if VARIANT == "hybrid":
+        return _run_batches(trial, _hybrid_params(trial))
     # `c` is the diagonal penalty added to the Frank-Wolfe gradient
-    # (grad = -2 A P A + diag(c)), so it is what discourages P from placing mass
-    # on the diagonal, i.e. from fixing points. The submitted search bounded it
-    # at [1, 30] and the S'-tuned rerun settled at c = 1.0044 -- flat against the
-    # floor, which means the bound chose the value rather than the data.
-    # Overridable so the floor can be pushed toward the c -> 0 limit (no diagonal
-    # penalty at all); below 1 the interesting variation is in orders of
-    # magnitude, so the scale switches to logarithmic there.
+    # (grad = -2 A P A + diag(c)), so it discourages P from placing mass on the
+    # diagonal, i.e. from fixing points. The default bound [1, 30] is overridable
+    # so the floor can be pushed toward the c -> 0 limit; below 1 the variation
+    # is in orders of magnitude, so the scale switches to logarithmic.
     c_min = float(os.environ.get("SYM_QSA_C_MIN", 1.0))
     c_max = float(os.environ.get("SYM_QSA_C_MAX", 30.0))
     params = {
@@ -185,42 +291,39 @@ def objective(trial):
             ["barycenter", "random_permutation", "random_doubly_stochastic"],
         ),
         # Frank-Wolfe stops when the relative change falls below `tol`, so this
-        # is QSA's convergence axis -- the analogue of the iteration budget the
-        # tabu search tunes. Fixing it at 1e-8, as V1 did, fixes how hard QSA is
-        # allowed to try; tuning it lets the search decide, which is what every
-        # other method's budget parameter now does.
+        # is QSA's convergence axis -- the analogue of an iteration budget.
         "tol": trial.suggest_float("tol", 1e-10, 1e-4, log=True),
         "max_iter": MAX_ITER,
         "n_runs": RUNS,
     }
     if GUIDED:
         params.update(guidance_space(trial))
+    return _run_batches(trial, params)
 
-    # Everything the runner needs, budget included, so the pickle and the search
-    # cannot disagree about what was tuned.
+
+def _run_batches(trial, params):
+    """Evaluate one configuration over the stratified batches, with pruning.
+
+    Shared by all three arms, which differ only in what `evaluate_graph` does
+    with `params`.
+    """
+    # Everything the runner needs, budget included.
     trial.set_user_attr("resolved_params", params)
 
-    # One stratified batch at a time, each batch evaluated across GRAPH_WORKERS
+    # One stratified batch at a time, each evaluated across GRAPH_WORKERS
     # processes. Pruning is checked between batches, so a hopeless configuration
-    # still dies early -- but on a balanced sample of every graph family rather
-    # than on whichever family happens to come first in the enumeration. The old
-    # loop reported every 5 graphs, which with Hyperband meant most trials were
-    # judged on the smallest BA graphs alone: 65 of 512 trials completed.
+    # dies early but on a balanced sample of every graph family.
     res = []
     # The graphs behind `res`, in the same order, so the trial value can weight
-    # them. Kept explicitly rather than re-deriving from BATCHES because a
-    # pruned trial has seen only a prefix of the batches.
+    # them; a pruned trial has seen only a prefix of BATCHES.
     seen = []
     for step, batch in enumerate(BATCHES, start=1):
         tasks = [(A, params, METRIC, SEED) for A in batch]
         res.extend(hc.map_graphs(evaluate_graph, tasks, GRAPH_WORKERS))
         seen.extend(batch)
 
-        # No prune check after the final batch: the trial is finished, and
-        # pruning it there would discard a complete observation.
         value, constraint, cstats = hc.fold_results(res, seen, WEIGHTING, FEASIBILITY)
-        # Recorded every batch, not only at the end, so a pruned trial still
-        # tells the sampler whether it was collapsing.
+        # Every batch, so a pruned trial still reports whether it was collapsing.
         hc.record_constraint(trial, constraint, cstats)
 
         if step < len(BATCHES):
@@ -241,6 +344,13 @@ if __name__ == "__main__":
     SEED = cfg.seed
 
     print(f"==== {cfg.method} hyperparameter search ====")
+    print(f"  variant   : {VARIANT}")
+    if VARIANT == "hybrid":
+        # The spend, not the per-restart cap, is what is held fixed here.
+        print(f"  spend     : {iter_budget(0)} FW iterations = {RUNS} x "
+              f"{ITER_PER_RESTART}, split over runs in {list(HYBRID_RUNS)}")
+        print(f"  arms      : plain, guide_lo, guide_hi, peaked; "
+              f"policies {list(POLICIES)}; inits {list(STOCHASTIC_INITS)}")
     print(f"  objective : {cfg.metric}")
     print(f"  weighting : {cfg.weighting}")
     print(f"  trials    : {cfg.trials}")
@@ -256,9 +366,8 @@ if __name__ == "__main__":
 
     study = hc.build_study(cfg)
 
-    # cfg.trials is a total, not an increment: this search may be a
-    # continuation resubmission into an existing journal. See
-    # hyperopt_common.remaining_trials.
+    # cfg.trials is a total, not an increment: this may be a continuation
+    # resubmission into an existing journal.
     todo = hc.remaining_trials(cfg, study)
     print(f"  trials    : {todo} remaining of {cfg.trials} target")
 

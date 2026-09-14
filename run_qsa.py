@@ -57,7 +57,123 @@ with open(HYPERPARAMS_PATH, "rb") as f:
 print(f"Loaded optimized hyperparameters for {ALGORITHM}: {BEST_PARAMS}")
 
 
-def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
+def _qsa_restart(
+    A, n, c, steps, init_method, matrices, inner_runs, seed, run_idx, num_restarts
+):
+    """One recorded restart, as a top-level callable so a Pool can own it.
+
+    Split out of ``process_graph`` unchanged. The restart body was always a pure
+    function of ``run_idx`` -- its seed is ``seed + run_idx * inner_runs + inner``
+    -- so pooling over restarts returns bit-identical results to the sequential
+    loop, which is the property that lets a benchmark network be parallelised at
+    all. The runners' own pool is over *graphs*, and a benchmark network is one
+    graph, so without this a 20-restart run at n=379 is 159 h of wall time that
+    no queue walltime can hold.
+    """
+    method_start_time = time.time()
+
+    perm_vector, symmetry_score = None, float("inf")
+    best_sprime = float("inf")
+
+    if VARIANT == "hybrid":
+        # The bandit spends the same `inner_runs` restarts the other two
+        # arms get, and says so: `budget` is asserted inside, so this arm
+        # can never win by being handed more Frank-Wolfe iterations.
+        stats = {}
+        P, best_sprime = hybrid_qsa(
+            A,
+            c=c,
+            max_iter=steps,
+            tol=BEST_PARAMS.get("tol", 1e-8),
+            runs=inner_runs,
+            init_method=init_method,
+            centrality_type=BEST_PARAMS.get("centrality_type", "eigenvector"),
+            division_constant=BEST_PARAMS.get(
+                "centrality_division_constant", 1.0),
+            weights=mixture_weights(BEST_PARAMS),
+            arms=BEST_PARAMS.get("arms", QSA_DEFAULT_ARMS),
+            policy=BEST_PARAMS.get("policy", "racing"),
+            r0_frac=BEST_PARAMS.get("r0_frac", 0.5),
+            ucb_c=BEST_PARAMS.get("ucb_c", 1.0),
+            budget=inner_runs * steps,
+            seed=seed + run_idx * inner_runs,
+            stats=stats,
+        )
+        PAP = P @ A @ P.T
+        symmetry_score = (
+            np.linalg.norm(A - PAP, ord="fro") ** 2 / (n * (n - 1)))
+        perm_vector = np.argmax(P, axis=1)
+        # The selected arm is the evidence for the instance-dependence
+        # claim, so it is printed per run and not only aggregated.
+        print(f"    Run {run_idx + 1}: arm={stats.get('selected_arm')} "
+              f"pulls={stats.get('arm_pulls')}")
+        inner_range = ()
+    else:
+        inner_range = range(inner_runs)
+
+    for inner in inner_range:
+        # Different seed for each recorded run and each inner restart
+        run_seed = seed + run_idx * inner_runs + inner
+
+        # Initialize the QSA solver
+        common = dict(
+            max_iter=steps,  # Maximum number of Frank-Wolfe iterations
+            tol=BEST_PARAMS.get("tol", 1e-8),  # Convergence tolerance
+            rng=run_seed,  # Random seed for reproducibility
+            verbose=False,  # Don't show progress bar
+        )
+        M = None if matrices is None else matrices[inner]
+        if matrices is None:
+            qsa = QSA(**common)
+        else:
+            qsa = CentralityQSA(
+                centrality_weight=BEST_PARAMS["centrality_weight"],
+                centrality_type=BEST_PARAMS["centrality_type"],
+                centrality_division_constant=BEST_PARAMS[
+                    "centrality_division_constant"
+                ],
+                **common,
+            )
+
+        # Solve the approximate symmetry problem
+        result = qsa.solve(A=A, c=c, P0=init_method, M=M)
+
+        # Extract the doubly stochastic matrix P
+        P_ds = result["P"]
+
+        # Round to a permutation, falling back to a diagonal-forbidden
+        # assignment if the relaxation has collapsed onto the identity --
+        # which under B = A is the global optimum of the unbounded
+        # objective, not a rare accident. Same helper the search uses, so
+        # tuning and evaluation round the same way.
+        P = hungarian_decode_feasible(P_ds)
+
+        # Calculate symmetry score. The stored value stays S, as every
+        # other runner stores it, but the best-of-k choice is made on
+        # S' -- the quantity the search selected configurations on, and
+        # the one reported.
+        PAP = P @ A @ P.T
+        score = np.linalg.norm(A - PAP, ord="fro") ** 2 / (n * (n - 1))
+        if objective(A, P, "sprime") < best_sprime:
+            best_sprime = objective(A, P, "sprime")
+            perm_vector, symmetry_score = np.argmax(P, axis=1), score
+
+    method_time = time.time() - method_start_time
+
+    # Count fixed points
+    num_fixed_points = sum(i == p for i, p in enumerate(perm_vector))
+
+
+    print(
+        f"    Run {run_idx + 1}/{num_restarts}: score={symmetry_score:.6f}, fixed_points={num_fixed_points}, time={method_time:.2f}s"
+    )
+
+    return perm_vector, symmetry_score, num_fixed_points, method_time
+
+
+def process_graph(
+    graph_file, graph_idx, steps, num_restarts=5, seed=42, restart_workers=1
+):
     """Process a single graph using QSA with the optimized initialization method.
 
     Run the algorithm multiple times to get more robust results.
@@ -119,109 +235,25 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42):
             else BEST_PARAMS.get("n_runs", 1)
         )
 
-        for run_idx in range(num_restarts):
-            method_start_time = time.time()
+        restart_args = [
+            (A, n, c, steps, init_method, matrices, inner_runs, seed, r, num_restarts)
+            for r in range(num_restarts)
+        ]
+        # starmap preserves order, so `Run` in the CSV still numbers the restarts
+        # in the order their seeds were derived, pooled or not.
+        if restart_workers > 1 and num_restarts > 1:
+            with multiprocessing.Pool(
+                processes=min(restart_workers, num_restarts)
+            ) as pool:
+                restart_results = pool.starmap(_qsa_restart, restart_args)
+        else:
+            restart_results = [_qsa_restart(*a) for a in restart_args]
 
-            perm_vector, symmetry_score = None, float("inf")
-            best_sprime = float("inf")
-
-            if VARIANT == "hybrid":
-                # The bandit spends the same `inner_runs` restarts the other two
-                # arms get, and says so: `budget` is asserted inside, so this arm
-                # can never win by being handed more Frank-Wolfe iterations.
-                stats = {}
-                P, best_sprime = hybrid_qsa(
-                    A,
-                    c=c,
-                    max_iter=steps,
-                    tol=BEST_PARAMS.get("tol", 1e-8),
-                    runs=inner_runs,
-                    init_method=init_method,
-                    centrality_type=BEST_PARAMS.get("centrality_type", "eigenvector"),
-                    division_constant=BEST_PARAMS.get(
-                        "centrality_division_constant", 1.0),
-                    weights=mixture_weights(BEST_PARAMS),
-                    arms=BEST_PARAMS.get("arms", QSA_DEFAULT_ARMS),
-                    policy=BEST_PARAMS.get("policy", "racing"),
-                    r0_frac=BEST_PARAMS.get("r0_frac", 0.5),
-                    ucb_c=BEST_PARAMS.get("ucb_c", 1.0),
-                    budget=inner_runs * steps,
-                    seed=seed + run_idx * inner_runs,
-                    stats=stats,
-                )
-                PAP = P @ A @ P.T
-                symmetry_score = (
-                    np.linalg.norm(A - PAP, ord="fro") ** 2 / (n * (n - 1)))
-                perm_vector = np.argmax(P, axis=1)
-                # The selected arm is the evidence for the instance-dependence
-                # claim, so it is printed per run and not only aggregated.
-                print(f"    Run {run_idx + 1}: arm={stats.get('selected_arm')} "
-                      f"pulls={stats.get('arm_pulls')}")
-                inner_range = ()
-            else:
-                inner_range = range(inner_runs)
-
-            for inner in inner_range:
-                # Different seed for each recorded run and each inner restart
-                run_seed = seed + run_idx * inner_runs + inner
-
-                # Initialize the QSA solver
-                common = dict(
-                    max_iter=steps,  # Maximum number of Frank-Wolfe iterations
-                    tol=BEST_PARAMS.get("tol", 1e-8),  # Convergence tolerance
-                    rng=run_seed,  # Random seed for reproducibility
-                    verbose=False,  # Don't show progress bar
-                )
-                M = None if matrices is None else matrices[inner]
-                if matrices is None:
-                    qsa = QSA(**common)
-                else:
-                    qsa = CentralityQSA(
-                        centrality_weight=BEST_PARAMS["centrality_weight"],
-                        centrality_type=BEST_PARAMS["centrality_type"],
-                        centrality_division_constant=BEST_PARAMS[
-                            "centrality_division_constant"
-                        ],
-                        **common,
-                    )
-
-                # Solve the approximate symmetry problem
-                result = qsa.solve(A=A, c=c, P0=init_method, M=M)
-
-                # Extract the doubly stochastic matrix P
-                P_ds = result["P"]
-
-                # Round to a permutation, falling back to a diagonal-forbidden
-                # assignment if the relaxation has collapsed onto the identity --
-                # which under B = A is the global optimum of the unbounded
-                # objective, not a rare accident. Same helper the search uses, so
-                # tuning and evaluation round the same way.
-                P = hungarian_decode_feasible(P_ds)
-
-                # Calculate symmetry score. The stored value stays S, as every
-                # other runner stores it, but the best-of-k choice is made on
-                # S' -- the quantity the search selected configurations on, and
-                # the one reported.
-                PAP = P @ A @ P.T
-                score = np.linalg.norm(A - PAP, ord="fro") ** 2 / (n * (n - 1))
-                if objective(A, P, "sprime") < best_sprime:
-                    best_sprime = objective(A, P, "sprime")
-                    perm_vector, symmetry_score = np.argmax(P, axis=1), score
-
-            method_time = time.time() - method_start_time
-
-            # Count fixed points
-            num_fixed_points = sum(i == p for i, p in enumerate(perm_vector))
-
-            # Store results
+        for perm_vector, symmetry_score, num_fixed_points, method_time in restart_results:
             all_permutations.append(perm_vector)
             all_values.append(symmetry_score)
             all_fixed_points.append(num_fixed_points)
             all_run_times.append(method_time)
-
-            print(
-                f"    Run {run_idx + 1}/{num_restarts}: score={symmetry_score:.6f}, fixed_points={num_fixed_points}, time={method_time:.2f}s"
-            )
 
         # Find the best, median, and worst results
         min_idx = np.argmin(all_values)
@@ -355,6 +387,18 @@ def main():
         "--no-parallel", action="store_true", help="Disable parallel processing"
     )
     parser.add_argument(
+        "--restart-workers",
+        type=int,
+        default=1,
+        help=(
+            "Processes to spread one graph's recorded restarts over. Default 1, "
+            "i.e. the sequential loop every collected result was produced by. "
+            "Raise it only for a single-graph run -- a benchmark network -- where "
+            "the graph-level pool has nothing to spread; set OMP_NUM_THREADS=1 "
+            "alongside it or the workers oversubscribe through BLAS."
+        ),
+    )
+    parser.add_argument(
         "--all", action="store_true", help="Process all files in data/test directory"
     )
     add_shard_args(parser)
@@ -433,7 +477,7 @@ def main():
     if use_parallel and len(all_tasks) > 1:
         with multiprocessing.Pool(processes=num_cpus) as pool:
             process_args = [
-                (file, idx, args.steps, args.restarts, 42 + idx)
+                (file, idx, args.steps, args.restarts, 42 + idx, args.restart_workers)
                 for file, idx in all_tasks
             ]
 
@@ -451,7 +495,9 @@ def main():
     else:
         # Create a progress bar for sequential processing
         for file, idx in tqdm(all_tasks, desc="Processing graphs", unit="graph"):
-            result = process_graph(file, idx, args.steps, args.restarts, 42 + idx)
+            result = process_graph(
+                file, idx, args.steps, args.restarts, 42 + idx, args.restart_workers
+            )
             if result:
                 results.append(result)
                 if result["file"] not in file_results:

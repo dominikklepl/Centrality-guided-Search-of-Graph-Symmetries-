@@ -40,7 +40,7 @@ WEIGHTING = "graph"
 FEASIBILITY = "constraint"
 
 
-# SA's stopping protocol (adopted 2026-08-01): a cap high enough never to bind
+# SA's stopping protocol: a cap high enough never to bind
 # plus a stagnation stop, so runtime is a reported property of the method rather
 # than a budget granted by whoever wrote the search space.
 #

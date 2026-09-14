@@ -11,9 +11,25 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 # Import the annealing algorithm and utilities
 from src.annealing.sa_eigenvector_two_step import annealing  # noqa: E402
+from src.annealing.hybrid import POLICIES, hybrid_annealing  # noqa: E402
+# The one list of measures, so no two guided arms can blend different ones.
+from src.tabu.tabu_centrality import CENTRALITIES  # noqa: E402
 
 import hyperopt_common as hc  # noqa: E402
 from hyperopt_population import guidance_space  # noqa: E402
+
+# One script, two arms, switched the way `scripts/hyperopt_tabu.py` switches its
+# three:
+#
+#   SYM_SA_VARIANT=sgsa   (default)  guided SGSA   -> hyperparameters/sa_centrality_hyperopt*/
+#   SYM_SA_VARIANT=hybrid            SGSA-A        -> hyperparameters/sa_hybrid_hyperopt*/
+#
+# Plain SA keeps its own script, as it did before, because it shares no guidance
+# parameters with either.
+VARIANT = os.environ.get("SYM_SA_VARIANT", "sgsa").lower()
+if VARIANT not in ("sgsa", "hybrid"):
+    raise SystemExit(f"SYM_SA_VARIANT must be 'sgsa' or 'hybrid', got {VARIANT!r}")
+METHOD = "sa_centrality" if VARIANT == "sgsa" else "sa_hybrid"
 
 # Set from the CLI in __main__; module level so objective() can read them.
 # The default is the adopted V2 objective S'; --metric s is the V1 variant.
@@ -41,7 +57,7 @@ WEIGHTING = "graph"
 FEASIBILITY = "constraint"
 
 
-# SA's stopping protocol (adopted 2026-08-01): a cap high enough never to bind
+# SA's stopping protocol: a cap high enough never to bind
 # plus a stagnation stop, so runtime is a reported property of the method rather
 # than a budget granted by whoever wrote the search space.
 #
@@ -62,12 +78,42 @@ PATIENCE = 40_000
 # `runs` anneals whatever the blend, so the count has to be stated.
 RUNS = 4
 
+#: Steps one plain-SA restart actually spends, per node, at the tuned
+#: temperature. Measured on training BA graphs at the adopted
+#: `sa_hyperopt` configuration (temp 2.15e-3, patience 40000): 94707 and 76629
+#: steps at n=50, 207683 and 227859 at n=100, i.e. 1533-2279 steps per node.
+#:
+#: It exists because annealing's budget is *data-dependent*: the stagnation stop
+#: fires long before the nominal 1e6 cap, so `runs * steps` bounds nothing and a
+#: bandit given more restarts would simply be given more compute. The hybrid's
+#: hard ceiling is therefore `RUNS * SPEND_PER_NODE * n` steps actually spent --
+#: what the plain arm spends on the same graph -- enforced inside
+#: `hybrid_annealing` via `step_budget`, and 2000 is the middle of the measured
+#: band. The probe reports both arms' `steps_used` so the equalisation is
+#: checked rather than assumed.
+SPEND_PER_NODE = int(os.environ.get("SYM_SA_SPEND_PER_NODE", 2000))
+
+
+def step_budget(n):
+    """The hybrid's hard ceiling on steps spent, for a graph of `n` nodes."""
+    return RUNS * SPEND_PER_NODE * n
+
+
+#: How the ceiling may be split. As in `scripts/hyperopt_tabu.py`, four arms
+#: make `runs=4` one pull each and no pull left to exploit with, so 8 is the
+#: floor; every value divides a `step_budget` that is a multiple of 8000n.
+HYBRID_RUNS = (8, 10, 16, 20, 25, 32, 40, 50)
+
+
 def evaluate_graph(A, params, metric):
     """One graph, one configuration -- the unit of work handed to a worker.
 
     Pure by construction: every input is an argument rather than a module global,
     so the function behaves identically in-process and under any start method.
     """
+    if "policy" in params:
+        return _evaluate_hybrid(A, params, metric)
+
     best_state, _ = annealing(
         a=A,
         b=None,
@@ -90,6 +136,93 @@ def evaluate_graph(A, params, metric):
     return hc.score_and_violation_from_perm(A, best_state, metric=metric)
 
 
+def _evaluate_hybrid(A, params, metric):
+    """The guided-bandit arm on one graph, at the plain arm's own spend."""
+    n = A.shape[0]
+    b = step_budget(n)
+    runs = int(params["runs"])
+    best_state, _ = hybrid_annealing(
+        A,
+        temp=params["temp"],
+        # Per-restart cap, derived from the ceiling rather than searched: the
+        # split is the hybrid's question, the total is not its to choose.
+        steps=b // runs,
+        runs=runs,
+        patience=PATIENCE,
+        fp=hc.max_fixed_points(n),
+        division_constant=params["division_constant"],
+        centrality_type=params["centrality_type"],
+        weights=params["weights"],
+        arms=params["arms"],
+        policy=params["policy"],
+        r0_frac=params.get("r0_frac", 0.5),
+        ucb_c=params.get("ucb_c", 1.0),
+        budget=runs * (b // runs),
+        # The binding one: steps *spent*, not steps offered. See SPEND_PER_NODE.
+        step_budget=b,
+    )
+    return hc.score_and_violation_from_perm(A, best_state, metric=metric)
+
+
+def _hybrid_params(trial):
+    """The hybrid's own space: how to split the spend, and what to choose among.
+
+    Three groups and no more, matching `scripts/hyperopt_tabu.py`: the split
+    (`runs`), the arm definitions, and one policy hyperparameter. The total spend
+    is absent from the space by construction -- it is the dimension along which
+    this arm could otherwise buy compute.
+
+    The arms differ along annealing's two guidance axes, which are not
+    interchangeable: `probability_constant` is the floor of the proposal
+    distribution (larger is flatter, i.e. weaker) and `division_constant` its
+    peakedness. `guide_lo`/`guide_hi` search the first at a shared matrix;
+    `peaked` holds the strength at `guide_hi` and sharpens the matrix instead, so
+    the second mechanism is reachable. `plain` is the unguided annealer, listed
+    first because ties go to the lowest index.
+
+    `centrality_type` is pinned to `"mixture"` rather than taken from the shared
+    `guidance_space`: the alternative there is `"all"`, which cycles the four
+    measures across restarts, and `hybrid_annealing` refuses it -- a matrix that
+    changes per pull is a second per-pull axis the selector cannot separate from
+    the arm. Nothing is lost, since a mixture at a simplex vertex is
+    single-centrality guidance.
+    """
+    runs = trial.suggest_categorical("runs", list(HYBRID_RUNS))
+
+    # Ordered by construction, so TPE never spends trials on the half of the
+    # space where the two guided arms are swapped and therefore identical.
+    pc_hi = trial.suggest_float("pc_hi", 1e-3, 1.0, log=True)   # stronger
+    pc_lo = pc_hi * trial.suggest_float("pc_ratio", 2.0, 100.0, log=True)
+    dc = trial.suggest_float("division_constant", 1e-3, 1.0, log=True)
+    peak_scale = trial.suggest_float("peak_scale", 0.02, 0.5, log=True)
+
+    policy = trial.suggest_categorical("policy", ["racing", "ucb1"])
+    params = {
+        "runs": runs,
+        "policy": policy,
+        "arms": (
+            ("plain", None, 1.0, 0.0),
+            ("guide_lo", "guided", 1.0, min(pc_lo, 10.0)),
+            ("guide_hi", "guided", 1.0, pc_hi),
+            ("peaked", "guided", peak_scale, pc_hi),
+        ),
+        "division_constant": dc,
+        "centrality_type": "mixture",
+        "weights": {c: trial.suggest_float(f"w_{c}", 0.0, 1.0)
+                    for c in CENTRALITIES},
+        # Recorded so best_params.pkl is self-describing; the runner reads them.
+        "steps": None,
+        "patience": PATIENCE,
+        "spend_per_node": SPEND_PER_NODE,
+        "plain_runs": RUNS,
+    }
+    if policy == "racing":
+        params["r0_frac"] = trial.suggest_float("r0_frac", 0.2, 0.8)
+    else:
+        params["ucb_c"] = trial.suggest_float("ucb_c", 0.1, 2.0, log=True)
+    return params
+
+
 def objective(trial):
     """Objective function for hyperparameter optimization."""
     # Define the hyperparameters to optimize
@@ -99,6 +232,15 @@ def objective(trial):
     # is attributable to the corrected acceptance rule rather than to a
     # different search space.
     t_lo, t_hi = hc.temp_range()
+    if VARIANT == "hybrid":
+        # Temperature is shared by every arm -- it is the annealer, not the
+        # guidance, so racing over it would be per-instance hyperparameter
+        # search rather than per-instance guidance selection.
+        params = {"temp": trial.suggest_float("temp", t_lo, t_hi, log=True)}
+        params.update(_hybrid_params(trial))
+        trial.set_user_attr("resolved_params", params)
+        return _run_batches(trial, params)
+
     params = {
         "temp": trial.suggest_float("temp", t_lo, t_hi, log=True),
         "probability_constant": trial.suggest_float("probability_constant", 0.001, 10.0, log=True),
@@ -120,7 +262,15 @@ def objective(trial):
     params["patience"] = PATIENCE
     params["runs"] = RUNS
     trial.set_user_attr("resolved_params", params)
+    return _run_batches(trial, params)
 
+
+def _run_batches(trial, params):
+    """Evaluate one configuration over the stratified batches, with pruning.
+
+    Shared by both arms so they cannot differ in how a trial is scored, reported
+    or pruned -- the only thing that may differ between them is `evaluate_graph`.
+    """
     # One stratified batch at a time, each batch evaluated across GRAPH_WORKERS
     # processes. Pruning is checked between batches, so a hopeless configuration
     # still dies early -- but on a balanced sample of every graph family rather
@@ -154,7 +304,7 @@ def objective(trial):
 
 # Main execution when script is run directly
 if __name__ == "__main__":
-    cfg = hc.parse_args("sa_centrality", default_trials=N_TRIALS, default_seed=SEED)
+    cfg = hc.parse_args(METHOD, default_trials=N_TRIALS, default_seed=SEED)
     METRIC = cfg.metric
     WEIGHTING = cfg.weighting
     FEASIBILITY = cfg.feasibility
@@ -162,8 +312,17 @@ if __name__ == "__main__":
     SEED = cfg.seed
 
     print(f"==== {cfg.method} hyperparameter search ====")
+    print(f"  variant   : {VARIANT}")
     print(f"  objective : {cfg.metric}")
     print(f"  weighting : {cfg.weighting}")
+    if VARIANT == "hybrid":
+        # The spend is what is held fixed here, not the nominal cap: printing
+        # STEPS would misreport what this search does.
+        print(f"  spend     : {RUNS} x {SPEND_PER_NODE} x n steps, split over "
+              f"runs in {list(HYBRID_RUNS)} (n=100 -> {step_budget(100)})")
+        print(f"  arms      : plain, guide_lo, guide_hi, peaked; "
+              f"policies {list(POLICIES)}")
+    print(f"  steps     : {STEPS} cap, patience {PATIENCE}")
     print(f"  trials    : {cfg.trials}")
     print(f"  storage   : {cfg.storage or 'in-memory'}")
     print(f"  output    : {cfg.output_dir}")
@@ -190,5 +349,7 @@ if __name__ == "__main__":
         show_progress_bar=cfg.n_jobs == 1,
     )
 
-    hc.save_best(cfg, study, notes="Run with `--metric sprime` to tune against the fixed-point-normalised score.")
+    hc.save_best(cfg, study,
+                 notes=f"Annealing, variant {VARIANT}. Run with `--metric sprime` "
+                       f"to tune against the fixed-point-normalised score.")
     print("Optimization complete!")

@@ -1,79 +1,60 @@
 #!/usr/bin/env python3
 """Optuna search over the GA / SGGA islands model, on the training set.
 
-Every other method in the study was tuned; GA and SGGA never were, and the
-submitted values (population 90, 10 islands, pcx 0.1, pmut 0.15, 100 generations
-per migration, elite 30, tournament 3, and for SGGA a centrality term weighted
-10 against a mismatch that is misnormalised by a factor of n) are simply what
-the original implementation shipped with. This script closes that gap, using the
-same objective, the same training graphs and the same one-run-per-graph protocol
-as the SA, SGSA, QSA and BASIN searches: ``--metric sprime --weighting pairs``.
+Uses the same objective, training graphs and one-run-per-graph protocol as the
+other searches: ``--metric sprime --weighting pairs``.
 
-**Why this is not just another hyperopt_*.py.** Two structural differences from
-the other searches force a separate runner rather than a call into
-``hc.map_graphs``:
+Two structural differences from the other searches force a separate runner
+rather than a call into ``hc.map_graphs``:
 
 * ``islands()`` opens its own ``multiprocessing.Pool`` of 10 island workers. A
   ``multiprocessing.Pool`` worker is daemonic and may not have children, so the
-  graph-level parallelism has to come from a ``ProcessPoolExecutor``, whose
-  workers are not daemonic. It also means the graph-level concurrency is
-  ``cores // 10``, not ``cores``: three graphs at a time on a 32-core node.
+  graph-level parallelism comes from a ``ProcessPoolExecutor``, whose workers are
+  not daemonic. It also means the graph-level concurrency is ``cores // 10``, not
+  ``cores``: three graphs at a time on a 32-core node.
 * The parameters reach the algorithm through the environment (see
   ``src/genetic_algorithm/params.py``), read once at import. A worker process
   that has already imported the GA modules for trial k cannot be reused for
   trial k+1, so each trial gets a fresh executor whose initialiser sets the
   environment before any GA import happens.
 
-**Search space.** ``ISLANDS`` is held at 10 throughout. It is simultaneously an
-algorithm parameter and the size of the worker pool, so varying it would change
-the search behaviour and the job's core footprint together, and no measurement
-afterwards could separate the two. The budget knobs (``stagnation_limit``,
-``restart_period``) and ``cx_order_p`` are held at their shipped values as well,
-and what remains is searched over ranges about a factor of two either side of
-the shipped configuration -- the space has to be small because a GA trial costs
-hours, so this search gets 60 trials where BASIN got 500. That configuration is
-itself enqueued as the first trial, which floors the outcome: the best trial can
-only be at least as good as what is already published. Searched knobs are the
-two operator probabilities, the elite fraction and the tournament size, plus,
-for SGGA only, the two guided-fitness knobs. The population size and the
-generations per migration are *not* searched -- they are the run's compute
-budget, and are held with the other budget knobs in ``FIXED``:
+Search space. ``ISLANDS`` is held at 10: it is simultaneously an algorithm
+parameter and the size of the worker pool, so varying it would change the search
+behaviour and the job's core footprint together. The budget knobs
+(``stagnation_limit``, ``restart_period``), ``cx_order_p``, the population size
+and the generations per migration are held in ``FIXED``. What remains is
+searched about a factor of two either side of the shipped configuration, which
+is itself enqueued as the first trial. Searched: the two operator probabilities,
+the elite fraction, the tournament size, and for SGGA the two guided-fitness
+knobs.
 
 ``mismatch_norm``
-    ``published`` reproduces the submitted expression ``mdiff / n*(n-1)/2``,
-    whose missing parentheses make the mismatch grow like n^2 and the centrality
-    term's share of the objective collapse with graph size -- 21.9% at n=20
-    against 1.3% at n=100. ``pairs`` divides by the true pair count, which makes
-    that share essentially flat in n. Which is better is an empirical question,
-    so both are in the space rather than one being fixed by assumption.
+    ``published`` reproduces the shipped expression ``mdiff / n*(n-1)/2``, whose
+    missing parentheses make the mismatch grow like n^2 and the centrality term's
+    share of the objective collapse with graph size -- 21.9% at n=20 against 1.3%
+    at n=100. ``pairs`` divides by the true pair count, making that share flat
+    in n. Both are in the space.
 ``guidance_weight``
     The weight on the centrality term, searched log-scaled because the two
     normalisations put the interesting range three orders of magnitude apart.
 
-``random_mutation_p`` is searched for SGGA only. It is the probability that a
-mutation is an unbiased random swap rather than the centrality-guided operator,
-so it is SGGA's second guidance channel; under the unguided variant both
-branches are plain random swaps and the parameter is inert.
+``random_mutation_p`` is searched for SGGA only: the probability that a mutation
+is an unbiased random swap rather than the centrality-guided operator. Under the
+unguided variant both branches are plain random swaps and it is inert.
 
-**Where the parallelism is.** In the trial, never across trials -- the same
-choice the other four searches make, and for the same reason: concurrent trials
-let cheap configurations finish first and seed the sampler while expensive ones
-are still running, which fits TPE to a fast-and-cheap subsample. The difference
-here is only that one trial's 60 graphs do not fit on one node: three at a time
-is twenty waves. So the evaluations of a single configuration are spread over
-the chunks of a multi-node job through ``scripts/dist_pool.py``, while the
-Optuna loop stays one sequential process on the leader chunk. Set
-``SYM_GA_DIST_PORT`` to turn that on; without it the trial falls back to a local
-process pool, which is what a laptop run or a smoke test wants.
+Parallelism is inside the trial, never across trials -- concurrent trials let
+cheap configurations finish first and fit TPE to a fast-and-cheap subsample. One
+trial's 60 graphs do not fit on one node, so the evaluations of a single
+configuration are spread over the chunks of a multi-node job through
+``scripts/dist_pool.py`` while the Optuna loop stays one sequential process on
+the leader chunk. Set ``SYM_GA_DIST_PORT`` to turn that on; without it the trial
+falls back to a local process pool.
 
-The variant is selected by ``SYM_GA_VARIANT`` rather than by a flag, because it
-also has to reach the worker processes, where it decides which ``islands()`` is
-imported. It rides on the same mechanism as every other GA parameter instead of
-being a special case in the CLI that ``hyperopt_common.parse_args`` would have
-to learn about for one method.
+The variant is selected by ``SYM_GA_VARIANT`` rather than a flag because it also
+has to reach the worker processes, where it decides which ``islands()`` is
+imported.
 
-Usage -- one process, sequential in trials, evaluating each configuration on
-whatever workers have attached:
+Usage:
 
     SYM_GA_VARIANT=sgga python scripts/hyperopt_ga.py --metric sprime \\
         --weighting pairs --trials 60 \\
@@ -123,10 +104,8 @@ def _init_worker(env):
     """Set the GA parameters in the child, before any GA module is imported.
 
     ``params.py`` reads the environment at import time, so this has to run
-    before the first task lands. That is exactly what a ProcessPoolExecutor
-    initialiser guarantees, provided the task function does its GA imports
-    locally rather than at module scope -- which is why the imports in
-    ``evaluate_graph`` are where they are.
+    before the first task lands, and ``evaluate_graph`` must do its GA imports
+    locally rather than at module scope.
     """
     os.environ.update(env)
     try:
@@ -141,9 +120,8 @@ def evaluate_graph(path, index, seed, metric):
     """One training graph, one run, under whatever the environment says.
 
     Returns a record rather than a bare number so a failed graph can be
-    distinguished from a graph that legitimately scored badly. A trial that
-    loses graphs to errors is not comparable with one that did not, and the
-    caller checks for that instead of silently averaging the survivors.
+    distinguished from one that legitimately scored badly; the caller checks
+    rather than averaging the survivors.
     """
     import pickle
 
@@ -186,8 +164,8 @@ def evaluate_graph(path, index, seed, metric):
 
 
 #: The configuration the implementation shipped with, in the coordinates of the
-#: search space below. Seeded as the first trial (see `enqueue_baseline`) and
-#: used as the centre the ranges are drawn around.
+#: search space below. Seeded as the first trial and used as the centre of the
+#: ranges.
 BASELINE = {
     "N": 90,
     "pcx": 0.1,
@@ -200,24 +178,13 @@ BASELINE = {
     "guidance_weight": 10.0,
 }
 
-#: Held at the shipped value rather than searched. `stagnation_limit` and
-#: `restart_period` are the stopping and restart rules, i.e. the run's compute
-#: budget: letting the search shrink them would buy a cheap trial a better score
-#: per unit of work, and letting it grow them would let the GA buy accuracy with
-#: compute no other method in the study was given. `cx_order_p` mixes the two
+#: Held at the shipped value rather than searched. `stagnation_limit`,
+#: `restart_period`, `N` and `steps` are the run's compute budget -- the work one
+#: run does is roughly `N * steps * islands`, so a search free to move them buys
+#: accuracy with compute no other method was given. `cx_order_p` mixes the two
 #: crossover operators and is the least consequential knob the model exposes.
-#:
-#: `N` and `steps` joined them on 2026-08-01. They are budget by the same
-#: argument -- the work one run does is roughly `N * steps * islands`, so a
-#: search free to raise either buys accuracy with compute -- and the ranges they
-#: had (50-120 and 50-150) spanned a 3.6-fold difference in total work between
-#: the cheapest and most expensive configuration. Holding them makes the GA
-#: consistent with SA and SGSA, whose step count is hard-coded, with QSA and
-#: BASIN, whose `max_iter` is fixed, with pso/aco/de, which share
-#: SYM_POP_MAX_ITER across both arms, and with tabu, whose iteration count was
-#: pinned for the same reason. It also drops the space from six dimensions to
-#: four (nine to seven for SGGA), which matters more here than anywhere else:
-#: this search gets 60 trials, not 500.
+#: Holding them drops the space to four dimensions (seven for SGGA), which
+#: matters because this search gets 60 trials, not 500.
 FIXED = {
     "stagnation_limit": 50,
     "restart_period": 10,
@@ -230,17 +197,14 @@ FIXED = {
 def suggest_params(trial):
     """The search space: narrow, centred on the shipped configuration.
 
-    Sixty trials is an order of magnitude fewer than the SA, QSA and BASIN
-    searches got, because a GA trial costs hours where theirs cost seconds. A
-    space wide enough to be worth 500 trials would simply be undersampled at 60,
-    so the ranges span roughly a factor of two either side of the shipped values
-    instead of the whole plausible domain, and the three least informative
-    parameters are fixed outright (see FIXED).
+    A GA trial costs hours, so the search gets 60 trials and the ranges span
+    roughly a factor of two either side of the shipped values rather than the
+    whole plausible domain.
 
-    ``elite_size`` is searched as a fraction of ``N`` rather than as a count.
-    The two are not independent -- an elite of 30 means something different in a
-    population of 40 than in one of 120 -- and the fraction is the coordinate in
-    which the shipped value is a single point rather than a diagonal.
+    ``elite_size`` is searched as a fraction of ``N`` rather than as a count: an
+    elite of 30 means something different in a population of 40 than in one of
+    120, and the fraction is the coordinate in which the shipped value is a
+    single point rather than a diagonal.
     """
     params = {
         "pcx": trial.suggest_float("pcx", 0.05, 0.4),
@@ -267,27 +231,18 @@ def suggest_params(trial):
 def enqueue_baseline(study):
     """Make the shipped configuration the first trial, once per study.
 
-    Not a warm start in the sense that would leak anything: these values were
-    never fitted to any of our data -- tuned or untuned, they are what the
-    original implementation shipped with, and the test set has no part in them.
-    What seeding them buys is a floor. The search reports the best trial it saw,
-    so including the incumbent guarantees the tuned parameters cannot be worse
-    than the published ones on the training objective, which is the one property
-    a retune of already-published results has to have.
-
-    It is a deviation from the other four searches, which started cold, and the
-    Methods should say so.
+    The values were never fitted to any of our data, and the test set has no
+    part in them. Seeding them buys a floor: the search reports the best trial
+    it saw, so the tuned parameters cannot be worse than the shipped ones on the
+    training objective. The other searches start cold.
     """
     point = dict(BASELINE)
-    # `N` and `steps` are held in FIXED rather than searched, so the objective
-    # never asks for them; enqueueing them would leave them dangling in the trial
-    # record. Their BASELINE entries stay because FIXED takes its values from
-    # them -- the baseline is still the point the space is centred on.
+    # Held in FIXED rather than searched, so the objective never asks for them
+    # and enqueueing them would leave them dangling in the trial record.
     for key in ("N", "steps"):
         point.pop(key)
     if VARIANT != "sgga":
-        # The unguided arm does not sample these, and enqueueing a parameter the
-        # objective never asks for would leave it dangling in the trial record.
+        # Not sampled by the unguided arm.
         for key in ("random_mutation_p", "mismatch_norm", "guidance_weight"):
             point.pop(key)
     # skip_if_exists keeps a resumed job from re-running the baseline it already
@@ -360,13 +315,10 @@ def evaluate_batch(tasks, env):
     """One batch of graphs, everywhere at once.
 
     With DIST set, the batch goes to the workers spread over the job's chunks;
-    without it, to a local pool. The local pool is created per batch and torn
-    down after, because params.py reads the environment at import time, so a
-    worker that has imported the GA modules is pinned to one configuration and
-    cannot be reused by the next trial. `spawn` for the same reason -- a forked
-    worker would inherit whatever the parent has already imported, and the
-    guarantee that the environment is read before the first GA import is the
-    whole mechanism here.
+    without it, to a local pool. That pool is created per batch and torn down
+    after, because params.py reads the environment at import time, so a worker
+    that has imported the GA modules is pinned to one configuration. `spawn` for
+    the same reason: a forked worker would inherit the parent's imports.
     """
     if DIST is not None:
         return DIST.map(tasks)
@@ -452,8 +404,8 @@ def stratified_batches(data_dir, n_batches):
 if __name__ == "__main__":
     cfg = hc.parse_args("ga", default_trials=N_TRIALS, default_seed=SEED)
 
-    # --variant is GA-specific, so it rides on the environment rather than
-    # forcing a variant argument into every other search's CLI.
+    # GA-specific, so it rides on the environment rather than forcing a variant
+    # argument into every other search's CLI.
     VARIANT = os.environ.get("SYM_GA_VARIANT", "sgga")
     if VARIANT not in ("sgga", "ga"):
         raise SystemExit(f"SYM_GA_VARIANT must be 'sgga' or 'ga', got {VARIANT!r}")
@@ -462,16 +414,13 @@ if __name__ == "__main__":
     WEIGHTING = cfg.weighting
     SEED = cfg.seed
 
-    # The two variants are separate studies and separate artefacts: they share
-    # the search space but not the optimum, and ga_cg's published parameters
-    # must never be overwritten by an unguided search.
+    # Separate studies and artefacts: they share the search space but not the
+    # optimum. parse_args builds both names from the method string "ga", so
+    # without this the two variants would share one output directory.
     cfg.method = "ga_cg" if VARIANT == "sgga" else "ga"
     cfg.output_dir = cfg.output_dir.replace(
         os.sep + "ga_hyperopt", os.sep + f"{cfg.method}_hyperopt"
     )
-    # parse_args builds both names from the method string "ga", so without this
-    # the two variants would share one study and one output directory and the
-    # second search would silently overwrite the first.
     cfg.study_name = cfg.study_name.replace("ga_optimization", f"{cfg.method}_optimization")
 
     BATCHES = stratified_batches(cfg.data_dir, cfg.prune_batches)

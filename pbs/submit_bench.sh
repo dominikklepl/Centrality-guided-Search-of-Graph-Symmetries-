@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Submit every reported method over the four public benchmark networks (task card
-# compute-02, reviewers R2.4 / R4.1 / R4.2).
+# Submit every reported method over the four public benchmark networks.
 #
 # Why these graphs get their own submit script rather than a row in the SC one:
 #
@@ -36,7 +35,7 @@
 #   bash pbs/submit_bench.sh --go --methods "run_tabu.py run_qsa.py"
 #   bash pbs/submit_bench.sh --force-untuned   # include methods with no tuned pickle
 #
-# A method whose adopted V2 best_params.pkl does not exist yet is SKIPPED and counted,
+# A method whose adopted best_params.pkl does not exist yet is SKIPPED and counted,
 # because run_basin.py falls back to its defaults with only a warning. POWER additionally
 # runs at a reduced uniform iteration budget; both are explained where they are set.
 
@@ -76,14 +75,14 @@ POWER_EXCLUDE=(run_qsa.py run_qsa_centrality.py run_basin.py run_basin_centralit
 # BA/ER regime (no planted mirror, near-identity exact automorphisms), where guidance
 # and the bandit are measurably *worse* than plain TS -- SGTS-A vs TS is Delta median
 # +0.0014 on BA+ER and +0.0015 on LRM, both p < 1e-4 over 1200/1600 paired graphs
-# (results/combined_results_v2.csv, 2026-08-10). Guidance pays only where an orbit is
+# (results/combined_results_v2.csv). Guidance pays only where an orbit is
 # planted (MMM: SGTS-A 0.0130 vs TS 0.0293), which POWER is not. The three small
 # networks keep all arms, so the guided/unguided ablation is still reported on
 # benchmark data -- just not at n=4941.
 POWER_EXCLUDE_BUDGET=(run_tabu_centrality.py run_tabu_hybrid.py run_genetic.py run_genetic_centrality.py)
 
 # POWER's own iteration budget, and the flag each method spells it with. Measured
-# (see the plan): plain TS on n=4941 costs a stable 1.12 s/iteration after an 88 s
+: plain TS on n=4941 costs a stable 1.12 s/iteration after an 88 s
 # setup, and `run_tabu` runs four internal runs per recorded restart, so the tuned
 # 30000 iterations would be ~70 h per restart -- no margin inside a 72 h qlong job.
 # 8000 iterations is ~19 h per restart, and every method on POWER gets the same
@@ -100,7 +99,7 @@ declare -A ITER_FLAG=(
     [run_qsa.py]=--steps [run_qsa_centrality.py]=--steps [run_basin.py]=--steps
     [run_basin_centrality.py]=--steps
 )
-# The two arms added on 2026-08-14 are delegating runners -- run_annealing_hybrid
+# The hybrid arms are delegating runners -- run_annealing_hybrid
 # re-enters run_annealing_centrality and run_basin_centrality re-enters run_basin,
 # each after setting one env switch -- so they take the parent's flags, and --steps
 # is the parent's budget flag in both cases.
@@ -135,10 +134,9 @@ submit() {
     fi
 }
 
-# Refuse a method whose adopted V2 pickle does not exist yet. PSO, SGPSO, DE, SGDE and
-# BASIN were still being tuned when this script was written, and run_basin.py *warns and
-# falls back to its defaults* rather than failing, so without this gate an early
-# submission would quietly produce untuned numbers that look like reported ones.
+# Refuse a method whose adopted pickle does not exist yet. run_basin.py warns and falls
+# back to its defaults rather than failing, so without this gate a submission made while
+# a search is still running would quietly produce untuned numbers.
 # --force-untuned overrides it, for a deliberate defaults-only probe.
 #
 # The key is the hyperparameter directory stem, which is NOT the runner's name:
@@ -157,7 +155,7 @@ declare -A PARAM_KEY=(
     [run_genetic.py]=ga             [run_genetic_centrality.py]=ga_cg
 )
 # Only run_random.py loads no pickle -- the random baseline has nothing to tune -- so it is
-# always ready. The GA arms do load one, since 2026-08-07: they go through
+# always ready. The GA arms do load one: they go through
 # src/utils/ga_params.py, which puts the tuned values in the environment before the GA is
 # imported (params.py and fitness.py read SYM_GA_* once, at import). They warn and fall back
 # to the shipped defaults on a missing pickle rather than failing, which is exactly the
@@ -172,13 +170,18 @@ n=0
 skipped=0
 for network in "${NETWORKS[@]}"; do
     # The power grid is 13x the largest tuned size, so it gets the long queue and
-    # a full walltime; the three small networks are minutes per restart.
+    # a full walltime; the three small networks are minutes per restart -- except
+    # the QSA arms, whose tuned max_iter is 100000. Pooling their restarts brought
+    # NETSCIENCE from 159 h of cpu-time to ~8 h of wall-clock, which is exactly the
+    # old 08:00:00 ceiling: 47083/47084 were killed at 08:01 with 7 of 20 restarts
+    # printed and nothing written, because the runner saves once at the end. 24 h
+    # is the same margin the other methods already had.
     if [[ "$network" == "POWER" ]]; then
         queue=qlong
         walltime=72:00:00
     else
         queue=qprodu
-        walltime=08:00:00
+        walltime=24:00:00
     fi
     for method in "${METHODS[@]}"; do
         if [[ "$network" == "POWER" ]] && [[ " ${POWER_EXCLUDE[*]} " == *" $method "* ]]; then
@@ -198,13 +201,23 @@ for network in "${NETWORKS[@]}"; do
         fi
         # The BASIN family is the only one whose pool is opt-in (`--parallel`); every other
         # runner takes `--no-parallel` to turn it off. Submitted without it, BASIN runs on 1
-        # of the 32 cores it asked for -- measured on the synthetic test set on
-        # 2026-08-10, where the same job went from a projected ~59 h to 02:05:44 once the
-        # flag was added. run_basin_centrality.py delegates into run_basin.main(), so it
+        # of the 32 cores it asked for -- the same job went from a projected ~59 h to
+        # 02:05:44 once the flag was added. run_basin_centrality.py delegates into run_basin.main(), so it
         # inherits the same opt-in and must be matched here too.
         extra=""
         if [[ "$method" == "run_basin.py" || "$method" == "run_basin_centrality.py" ]]; then
             extra="--parallel"
+        fi
+        # The QSA arms spread one graph's restarts over the allocation. Every runner's
+        # own pool is over *graphs*, and a benchmark network is one graph, so QSA ran
+        # its 20 restarts serially -- 28,603 s each on NETSCIENCE, i.e. 159 h, which is
+        # why QSA/JAZZ, QSA/NETSCIENCE and SGQSA/NETSCIENCE were walltime kills rather
+        # than results. Restart `r` is seeded `seed + r * inner_runs + inner`, a pure
+        # function of r, so pooling is bit-identical to the sequential loop.
+        # OMP_NUM_THREADS=1 comes from pbs/env.sh, so the workers do not
+        # oversubscribe through BLAS.
+        if [[ "$method" == "run_qsa.py" || "$method" == "run_qsa_centrality.py" ]]; then
+            extra="${extra:+$extra }--restart-workers $RESTARTS"
         fi
         # POWER only: the reduced uniform budget. Every method that survives the two
         # exclusion lists has a flag for it; a missing entry is a bug, not a default.

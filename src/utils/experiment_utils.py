@@ -1,5 +1,6 @@
 """Utility functions for running graph symmetry experiments."""
 
+import hashlib
 import os
 import pickle
 import csv
@@ -15,13 +16,51 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_
 SOLUTIONS_DIR = os.environ.get("SOLUTIONS_DIR", "solutions")
 
 # Which tree of graph pickles the run scripts enumerate. The synthetic test set
-# stays the default; the real-connectome case study (task card compute-02) points
+# stays the default; the real-connectome case study points
 # this at its own tree so the two never mix in one --all sweep:
 #   SYM_TEST_DIR=data/real/graphs python run_basin.py --all --graph-type SC
 TEST_DIR = os.environ.get("SYM_TEST_DIR", "data/test")
 
+# Whether restart seeds are derived from (file, graph index, restart) rather than
+# taken as `42 + graph_index + restart`. See restart_seed() below. Off by default
+# so every synthetic result already on disk stays reproducible byte-for-byte.
+DERIVED_SEEDS = os.environ.get("SYM_DERIVED_SEEDS", "") not in ("", "0")
+
+
+def restart_seed(graph_file, graph_idx, restart, base):
+    """The seed for one recorded restart of one graph.
+
+    The historical scheme is ``base + restart`` with ``base = 42 + graph_idx``,
+    which collides across graphs: restart *i* of graph *k* starts from the
+    same initial permutation as restart *i-1* of graph *k+1*, so at R restarts
+    two neighbouring graphs share R-1 of their R initialisations.
+
+    On the synthetic test set that is harmless -- the graphs are different, and
+    nothing downstream is a per-graph quantity. On a real cohort it is not: the
+    graph index is a *subject*, the files are enumerated in a fixed order that
+    blocks by site, and the per-subject quantities the analysis is built on
+    (which nodes the search freezes, how the restarts spread) are then correlated
+    between adjacent subjects for a reason that has nothing to do with their
+    brains.
+
+    With ``SYM_DERIVED_SEEDS=1`` the seed is BLAKE2b over the identifying tuple
+    instead, so every (graph, restart) draws an independent stream and no two
+    share one. ``hash()`` is salted per process and unusable for this. The graph
+    *file* is part of the key, so the same subject at two densities is also
+    independent.
+
+    Off by default, deliberately: turning it on globally would silently make
+    every run already in ``solutions_v2/`` irreproducible. Real-cohort runs set
+    it explicitly.
+    """
+    if not DERIVED_SEEDS:
+        return base + restart
+    key = f"{os.path.basename(str(graph_file))}|{graph_idx}|{restart}"
+    digest = hashlib.blake2b(key.encode(), digest_size=4).digest()
+    return int.from_bytes(digest, "big")
+
 # Which hyperparameter search a run script should load. The default, empty, is
-# hyperparameters/{method}_hyperopt/, which since 2026-07-31 holds the adopted V2
+# hyperparameters/{method}_hyperopt/, which holds the adopted
 # configurations: tuned against the reported metric S', averaged one vote per
 # graph. The V1 parameters that produced the published results are archived
 # byte-identically in hyperparameters/superseded/{method}_hyperopt_v1/.
@@ -85,7 +124,7 @@ def add_shard_args(parser):
 def shard_cells(all_files, num_tasks=1, task_index=0):
     """The (graph_type, file) cells this shard owns, in a deterministic order.
 
-    Sharding is by **cell** rather than by graph because
+    Sharding is by cell rather than by graph because
     `collect_results_for_file` writes the cell's `{algo}_time_{stem}.csv` from
     the graphs *this invocation* ran, and `collect_results.py` takes its rows
     from that timing file -- so two shards splitting one cell would each write a

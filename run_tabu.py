@@ -23,6 +23,7 @@ sys.path.append(PROJECT_ROOT)
 
 from src.utils.experiment_utils import (  # noqa: E402
     add_shard_args,
+    restart_seed,
     shard_cells,
     hyperparams_path,
     get_all_test_files,
@@ -156,7 +157,8 @@ def process_graph(graph_file, graph_idx, num_restarts=5, seed=42, params=None,
         all_extras = []
         for i in range(num_restarts):
             run_start_time = time.time()
-            outcome = search_fn(A, params, seed + i)
+            outcome = search_fn(
+                A, params, restart_seed(graph_file, graph_idx, i, seed))
             permutation = outcome[0]
             all_extras.append(outcome[2] if len(outcome) > 2 else None)
             run_time = time.time() - run_start_time
@@ -252,6 +254,26 @@ def build_parser(description):
                         help="Only process one graph type (BA, ER, LRM_ER_rewired)")
     parser.add_argument("--file", type=str, help="Only process this file (full path)")
     parser.add_argument("--index", type=int, help="Only process this graph index")
+    # Graph-level sharding, for a corpus that is ONE cell per job. --num-tasks
+    # shards by cell, which is right for the synthetic set (44 cells) and useless
+    # for a cohort: ESO is four pickles, so --num-tasks 12 hands every subject to
+    # shard 0 and idles eleven jobs. These two split the graphs *inside* the cell
+    # instead, by `graph_idx % shards`, so the split is a residue class and
+    # survives a resume the same way cell sharding does.
+    #
+    # The cost is the cell's timing CSV: collect_results_for_file opens
+    # `{algo}_time_{stem}.csv` with mode 'w' and writes only the graphs this
+    # invocation ran, so N shards of one cell each overwrite the others and the
+    # file ends up holding 1/N of the cell. That is why this is NOT the way to
+    # shard the synthetic set -- collect_results.py takes a cell's rows from that
+    # file. It is safe on the connectomes, which are scored by
+    # scripts/hemispheric_alignment.py off Permutations/ and never read the
+    # timing CSV. Use --num-tasks everywhere else.
+    parser.add_argument("--graph-shards", type=int, default=1,
+                        help="Split the graphs WITHIN each cell into this many "
+                             "shards (connectomes only -- see --graph-shard)")
+    parser.add_argument("--graph-shard", type=int, default=0,
+                        help="Which graph-level shard this process runs, 0-based")
     parser.add_argument("--no-parallel", action="store_true",
                         help="Disable parallel processing")
     parser.add_argument("--all", action="store_true",
@@ -289,8 +311,13 @@ def run(algorithm, search_fn, args, params):
             print(f"  Error loading {file}: {e}")
             traceback.print_exc()
             continue
+        if not 0 <= args.graph_shard < args.graph_shards:
+            raise SystemExit(f"--graph-shard must be in [0, {args.graph_shards})")
         for graph_idx in range(num_graphs):
             if args.index is not None and graph_idx != args.index:
+                continue
+            if (args.graph_shards > 1
+                    and graph_idx % args.graph_shards != args.graph_shard):
                 continue
             if is_already_processed(file, graph_idx, graph_type, algorithm=algorithm):
                 print(f"  Skipping already processed graph {graph_idx} in {file}")

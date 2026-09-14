@@ -1,23 +1,19 @@
 """Scoring, decoding and restart machinery shared by the population metaheuristics.
 
-PSO, ACO and DE all need the same four things: the symmetry scores, a rounding
-from a continuous matrix to a permutation, the centrality-similarity matrix that
-defines the guided variants, and a best-of-``n_runs`` wrapper. Sharing one
-definition is not only tidier -- it is what makes the guided/unguided ablation
-interpretable, because a guided variant may then differ from its unguided
-counterpart *only* in the guidance (see compute-08). Anything else -- feasible
-set, decoding, restart budget -- would be a confound.
+PSO and DE need the same four things: the symmetry scores, a rounding from a
+continuous matrix to a permutation, the centrality-similarity matrix that defines
+the guided variants, and a best-of-``n_runs`` wrapper. One definition keeps a
+guided variant differing from its unguided counterpart only in the guidance;
+feasible set, decoding and restart budget would otherwise be confounds.
 
-``symmetry_metrics`` mirrors ``scripts/hyperopt_common.py`` term for term, so a
-method tuned through the shared Optuna plumbing is scored on exactly the
-quantity the annealing, GA, QSA and BASIN families are scored on. ``objective``
-mirrors it in the metric and diverges in the feasible set, by design -- see its
-docstring. ``tests/test_objective_matches_hyperopt.py`` asserts both the
-agreement and the intended divergence rather than trusting the comment;
-hyperopt_common is not imported directly because ``src/`` importing from
-``scripts/`` inverts the dependency.
+``symmetry_metrics`` mirrors ``scripts/hyperopt_common.py`` term for term.
+``objective`` mirrors it in the metric and diverges in the feasible set -- see
+its docstring. ``tests/test_objective_matches_hyperopt.py`` asserts both the
+agreement and the intended divergence; hyperopt_common is not imported directly
+because ``src/`` importing from ``scripts/`` inverts the dependency.
 """
 
+import os
 from typing import Callable, Dict, Optional, Tuple
 
 import numpy as np
@@ -58,24 +54,71 @@ def symmetry_metrics(A: np.ndarray, P: np.ndarray) -> Dict[str, float]:
     }
 
 
+def node_symmetry(A: np.ndarray, P: np.ndarray) -> Dict[str, np.ndarray]:
+    """Exact per-node decomposition of S', i.e. *where* the symmetry fails.
+
+    ``S'`` is a single number per graph, which is all a ranking needs and far
+    less than a connectome carries: two subjects with the same S' can fail on
+    completely different regions. The split below is an identity, not an
+    attribution heuristic --
+
+        d_i     = sum_j (A - PAP^T)[i, j]^2          so  sum_i d_i     = D
+        denom_i = (n - 1) - [sigma(i) = i] * (F - 1) so  sum_i denom_i = n(n-1) - F(F-1)
+        S'_i    = d_i / denom_i
+
+    -- and both sums are asserted here rather than trusted, because the
+    denominator's fixed-point term is the part that is easy to get wrong: a
+    fixed point removes ``F-1`` pairs from the *global* denominator, and
+    charging that to the fixed node itself is what makes the sum close.
+
+    S' is then the ``denom``-weighted mean of ``S'_i``, never the plain mean:
+    the unweighted mean over-counts fixed nodes, whose denominator is smaller.
+
+    Returns ``{"d", "denom", "s_prime_node"}``, each of length n.
+    """
+    A = np.asarray(A, dtype=float)
+    P = np.asarray(P, dtype=float)
+    n = A.shape[0]
+
+    residual = A - P @ A @ P.T
+    d = np.sum(residual ** 2, axis=1)
+
+    fixed = np.diag(P) > 0
+    F = int(fixed.sum())
+    denom = np.full(n, n - 1, dtype=float)
+    denom[fixed] -= (F - 1)
+
+    D = float(np.linalg.norm(residual, ord="fro") ** 2)
+    if not np.isclose(d.sum(), D, rtol=0, atol=1e-9 * max(1.0, D)):
+        raise AssertionError(f"node defects sum to {d.sum()}, not D = {D}")
+    expected = n * (n - 1) - F * (F - 1)
+    if not np.isclose(denom.sum(), expected):
+        raise AssertionError(f"node denominators sum to {denom.sum()}, "
+                             f"not n(n-1) - F(F-1) = {expected}")
+
+    # denom_i <= 0 is reachable only at F = n (the identity), where S' itself is
+    # undefined and the callers already reject; report the sentinel per node
+    # rather than divide, so a degenerate solution is visible instead of nan.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        s_prime_node = np.where(denom > 0, d / denom, REJECT_SCORE)
+
+    return {"d": d, "denom": denom, "s_prime_node": s_prime_node}
+
+
 def objective(A: np.ndarray, P: np.ndarray, metric: str = "sprime") -> float:
     """Value to minimise over the feasible set ``F <= n-2``.
 
-    The bound excludes the identity and nothing else, which is the least it can
-    do and still leave a problem: with ``B = A`` the identity is a global
-    optimum of the objective with ``D = 0``, so an unbounded search converges to
-    it. ``n-2`` is the bound the annealing family enforces
-    (``src/annealing/sa.py``) and the one the tabu family enforces
-    (``src/tabu/tabu.py``), and matching it here is what makes the population
-    methods search the same set rather than a smaller one.
+    The bound excludes the identity and nothing else: with ``B = A`` the identity
+    is a global optimum with ``D = 0``, so an unbounded search converges to it.
+    ``n-2`` is the bound the annealing (``src/annealing/sa.py``) and tabu
+    (``src/tabu/tabu.py``) families enforce, so the population methods search the
+    same set.
 
-    This deliberately no longer matches ``scripts/hyperopt_common.py``, which
-    rejects at ``F > n/2``. That cutoff is a *tuning* device: it drives the
-    search away from configurations that collapse toward the identity, and the
-    decision of 2026-08-01 keeps it there and only there. Applying it here would
-    make it a live constraint inside the optimiser for the population family
-    alone -- which is what it used to be, and what made PSO saturate at F = 34
-    and DE at exactly F = n/2 in the stopping sweeps.
+    This does not match ``scripts/hyperopt_common.py``, which rejects at
+    ``F > n/2``. That cutoff is a tuning device and stays there: applying it here
+    would make it a live constraint inside the optimiser for the population
+    family alone, which is what made PSO saturate at F = 34 and DE at exactly
+    F = n/2 in the stopping sweeps.
     """
     m = symmetry_metrics(A, P)
     if m["fixed_points"] > m["n"] - 2:
@@ -141,8 +184,8 @@ def centrality_similarity(
     """``M[i, j] = 1 / (division_constant + |c_i - c_j|)`` for a node centrality c.
 
     The same construction the annealing and GA families use to bias moves toward
-    structurally similar nodes, so the guided variants of PSO, ACO and DE are
-    guided by exactly the quantity the published guided methods use.
+    structurally similar nodes, so the guided variants of PSO and DE are guided
+    by the same quantity.
 
     The diagonal is set to a large difference rather than zero: mapping a node
     to itself is a fixed point, which the objective already penalises, so the
@@ -342,16 +385,21 @@ def mixture_weights(params: Dict) -> Optional[Dict[str, float]]:
 #: restating it, since a method that returns a solution its own search calls
 #: infeasible is worse than either rule alone.
 #:
-#: Lowered from 0.5 to 0.25 on 2026-08-04, off the measured regime rather than
-#: off taste. Every arm was run on the 84 training graphs at its interim best
-#: configuration (job 45119): max F/n was 0.200 for SA, 0.200 for SGSA, 0.050
-#: for QSA and 0.020 for SGQSA, while plain TS averaged 0.151 with seven graphs
-#: pinned at exactly n/2. A cap of 0.25 therefore rejects nothing from the four
-#: honest arms and 18/84 (TS) and 10/84 (SGTS) from the tabu ones -- it
-#: separates the regimes instead of splitting any of them. The old n/2 was never
-#: a claim about the data: it let a permutation that moves half the nodes count
-#: as an approximate automorphism, which it is not.
-COLLAPSE_FRACTION = 0.25
+#: 0.25, off the measured regime: at each arm's interim best configuration the
+#: max F/n over the training graphs was 0.200 for SA and SGSA, 0.050 for QSA and
+#: 0.020 for SGQSA, while plain TS averaged 0.151 with seven graphs pinned at
+#: exactly n/2. The cap rejects nothing from the four honest arms and 18/84 (TS)
+#: and 10/84 (SGTS) from the tabu ones, so it separates the regimes rather than
+#: splitting any of them.
+#:
+#: ``SYM_COLLAPSE_FRACTION`` overrides it for one run, read once at import so the
+#: GA's spawned island workers inherit it. It exists for the public benchmark
+#: networks, whose exact automorphisms are near-identity -- a single jazz twin
+#: swap has F/n = 0.990 -- so 0.25 forbids every automorphism they have. Setting
+#: it to 1.0 gives ``fp = n-2``, excluding the identity and nothing else. Only
+#: the TS family exposes ``--max-fixed-points``; this is how SA and the GA reach
+#: the same arm.
+COLLAPSE_FRACTION = float(os.environ.get("SYM_COLLAPSE_FRACTION", "") or 0.25)
 
 
 def max_fixed_points(n: int) -> int:
@@ -359,20 +407,19 @@ def max_fixed_points(n: int) -> int:
 
     The search-space form of ``COLLAPSE_FRACTION``. ``annealing`` and
     ``robust_tabu`` both take an ``fp`` cap, so passing this makes admissibility
-    a property of the space the optimiser moves in rather than a verdict handed
-    down after the search has already spent its budget reaching a solution that
-    will be thrown away. Equal by construction to the largest F carrying zero
-    ``hyperopt_common.collapse_violation``, so the post-hoc constraint remains a
-    no-op backstop for the methods with no such knob -- QSA, BASIN, PSO, DE,
-    none of which come within 0.2n of the cap anyway.
+    a property of the space the optimiser moves in rather than a post-hoc
+    verdict. Equal by construction to the largest F carrying zero
+    ``hyperopt_common.collapse_violation``, so that constraint stays a no-op
+    backstop for the methods with no such knob (QSA, BASIN, PSO, DE).
 
-    One cost, deliberate: on the six training graphs whose twin nodes give an
-    exact automorphism at F = n-2, a capped search can no longer reach it. The
-    ``score == 0`` exemption in ``restart_key`` and ``collapse_violation`` still
-    admits such a solution if some other arm finds it; the capped arms simply
-    will not.
+    Cost: on the six training graphs whose twin nodes give an exact automorphism
+    at F = n-2, a capped search cannot reach it. The ``score == 0`` exemption in
+    ``restart_key`` and ``collapse_violation`` still admits such a solution from
+    an uncapped arm (``SYM_COLLAPSE_FRACTION=1.0``). ``n-2`` bounds the result
+    either way, since with ``B = A`` the identity is a global optimum of the raw
+    cost.
     """
-    return int(COLLAPSE_FRACTION * n)
+    return min(int(COLLAPSE_FRACTION * n), n - 2)
 
 
 def restart_key(score: float, fixed_points: int, n: int) -> Tuple[int, float]:

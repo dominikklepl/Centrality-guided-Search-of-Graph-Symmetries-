@@ -17,13 +17,13 @@ adaptivity would be uninterpretable.
 Two things a guided-bandit arm must not become, both guarded outside this module
 because both are budget questions:
 
-* **Best-of-k-runs in disguise.** Running four configurations and keeping the
+* Best-of-k-runs in disguise. Running four configurations and keeping the
   best is trivially better than running one, given four times the budget. Every
   comparison is at equal *total* budget -- restarts times per-restart iterations
   -- never equal restarts, and each `hybrid_*` takes a `budget` argument it
   asserts against, so the claim is a property of the code rather than of the
   caption. `check_budget` below is that assertion.
-* **A tuned selector.** Each policy has exactly one hyperparameter. Anything
+* A tuned selector. Each policy has exactly one hyperparameter. Anything
   more and the adaptivity would be doing less work than the tuning of the
   adaptivity.
 """

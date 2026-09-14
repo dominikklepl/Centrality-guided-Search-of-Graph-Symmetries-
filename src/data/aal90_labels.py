@@ -2,13 +2,13 @@
 
 What is verified and what is not
 --------------------------------
-The **pairing** is verified from the connectivity data itself, not taken on
+The pairing is verified from the connectivity data itself, not taken on
 trust: the homotopic permutation ``[1, 0, 3, 2, ...]`` scores S' = 0.065 on the
 15%-density graphs against 0.287 for random permutations, so consecutive
 even/odd index pairs really are left/right homologues in these matrices
 (``scripts/prepare_real_graphs.py`` documents the measurement).
 
-The **names** below are the standard AAL90 ordering as distributed with the
+The names below are the standard AAL90 ordering as distributed with the
 atlas. They were *not* cross-checked against the release these particular
 matrices come from, because the released matrices are unlabelled. Every analysis
 therefore keys on the node index; labels are presentation only, used to annotate

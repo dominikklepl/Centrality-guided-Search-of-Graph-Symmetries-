@@ -1,52 +1,41 @@
 #!/usr/bin/env python3
-"""Large-graph tuning under a wall-clock budget (R4.4, task compute-06).
+"""Large-graph tuning under a wall-clock budget.
 
-The adopted configurations were tuned on graphs of at most 100 nodes and scored
-on a test set of the same sizes. The scalability experiment operates in a
-different regime entirely -- n = 200 to 2000, and a fixed 15-minute wall budget
-per graph rather than a tuned iteration count -- so there is no reason to expect
-the same parameters to be right there, and two of them demonstrably are not:
-BASIN's embedding dimension is an absolute 4531, and every budget knob was
-chosen against a per-iteration cost that grows by two orders of magnitude across
-this range.
+The adopted configurations were tuned on graphs of at most 100 nodes. The
+scalability experiment runs at n = 200 to 2000 under a fixed 15-minute wall
+budget per graph rather than a tuned iteration count, and two parameters are
+demonstrably wrong there: BASIN's embedding dimension is an absolute 4531, and
+every budget knob was chosen against a per-iteration cost that grows by two
+orders of magnitude across this range.
 
 This searches a second configuration per method for that regime. Three
-departures from `hyperopt_*.py`, each forced by the budget:
+departures from `hyperopt_*.py`:
 
-1. **The objective is what the method achieves inside B seconds**, not what it
-   achieves at a tuned iteration count. `probe_scalability._run_budgeted` is the
-   objective function: it ramps the budget knob until a rung costs a measurable
-   slice of B, fills the remainder, and restarts with fresh seeds until B is
-   spent. Reusing it rather than reimplementing it means the search optimises
-   the exact procedure the experiment runs.
+1. The objective is what the method achieves inside B seconds.
+   `probe_scalability._run_budgeted` is the objective function -- the exact
+   procedure the experiment runs: ramp the budget knob until a rung costs a
+   measurable slice of B, fill the remainder, restart with fresh seeds until B
+   is spent.
 
-2. **Budget knobs are not searched.** `iterations`, `max_iter`, BASIN's step
-   count and the GA's stagnation limit are selected at runtime by that ramp,
-   per graph, from measured wall time -- which is strictly better than one
-   tuned constant spanning a 10x range in n. Searching them as well would let
-   the tuner request an iteration count that cannot finish, and warm-starting
-   them from the n <= 100 pickle would be worse than useless (tabu's tuned
-   19458 iterations is unreachable at n = 1000 inside the budget). What is
-   searched is the *shape*: tenure ratios, temperatures, penalty weights,
-   population sizes, guidance strengths.
+2. Budget knobs are not searched. `iterations`, `max_iter`, BASIN's step count
+   and the GA's stagnation limit are selected at runtime by that ramp, per
+   graph, from measured wall time; tabu's tuned 19458 iterations is unreachable
+   at n = 1000 inside the budget. What is searched is the shape: tenure ratios,
+   temperatures, penalty weights, population sizes, guidance strengths.
 
-3. **The objective is normalised by chance level.** Sizes span 200 to 1000 and
-   two families, so raw S' differs by more between cells than between
-   configurations, and a macro-average of it would be decided by whichever cell
-   happens to score highest. Dividing by the graph's own random-permutation S'
-   puts every cell on the same scale and expresses the objective in the units
-   the manuscript argues in. It also gives failures a principled value: a
-   configuration that cannot return an answer inside the budget scores 1.0, the
-   same as chance, which is what it is worth.
+3. The objective is normalised by chance level. Sizes span 200 to 1000 and two
+   families, so raw S' differs by more between cells than between
+   configurations. Dividing by the graph's own random-permutation S' puts every
+   cell on the same scale and gives failures a value: a configuration that
+   cannot answer inside the budget scores 1.0, i.e. chance.
 
 Warm start: the adopted parameters are enqueued as the first trial, restricted
 to the keys this search actually varies. TPE therefore begins from the known-good
 small-n configuration rather than from a random draw, which is what makes a
 100-trial budget sufficient over a 3-6 dimensional space.
 
-The training corpus must be disjoint from `data/scalability/`, which is the
-compute-06 test set -- tuning on it would contaminate the R4.4 result. Generate
-one with a different seed:
+The training corpus must be disjoint from `data/scalability/`, the test set.
+Generate one with a different seed:
 
     python scripts/probe_scalability.py --generate-only \\
         --data-dir data/scalability_train --seed 7 --per-type 2 \\
@@ -309,7 +298,7 @@ def evaluate(method, files, baselines, params, cfg):
                  timeout=int(2 * cfg.budget))
     env = probe._child_env()
     budget = probe._CoreBudget(cfg.workers)
-    tasks = [(p, i, t, n, d, method) for (p, i, t, n, d) in files]
+    tasks = [(p, i, t, n, d, r, method) for (p, i, t, n, d, r) in files]
 
     values = [1.0] * len(tasks)
     try:
@@ -390,7 +379,7 @@ def main():
     print("computing chance levels ...", flush=True)
     baselines = []
     import pickle
-    for path, idx, _, _, _ in files:
+    for path, idx, _, _, _, _ in files:
         with open(path, "rb") as fh:
             A = np.asarray(pickle.load(fh)[idx], dtype=float)
         baselines.append(chance_level(A))

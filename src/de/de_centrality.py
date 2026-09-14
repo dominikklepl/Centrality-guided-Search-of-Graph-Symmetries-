@@ -5,9 +5,8 @@ assignments between nodes of similar centrality to the DE mutant, in the same
 form PSO adds it to the velocity, so "guided" means the same thing across both
 population methods.
 
-As with the PSO and ACO pairs, the class is shared rather than duplicated so the
-guided and unguided arms provably differ only in the guidance, as compute-08
-requires.
+As with the PSO pair, the class is shared rather than duplicated so the guided
+and unguided arms provably differ only in the guidance.
 """
 
 import sys

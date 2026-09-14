@@ -238,7 +238,7 @@ def make_pipeline(key, residualise=False, pca=None):
 
 
 def make_folds(strata, n_splits, n_repeats, seed=SEED):
-    """One fold assignment per repeat, reused by **every** block.
+    """One fold assignment per repeat, reused by every block.
 
     Identical partitions are what makes the paired bootstrap and the increment
     tests valid; recomputing them per block would add a partition difference to
@@ -277,8 +277,8 @@ def cross_validate(X, y, folds, estimator, inner_splits=5, n_jobs=1, grid=True,
                    seed=SEED):
     """Nested CV over the given fold assignments.
 
-    Returns a long frame of out-of-fold decision values, z-scored **within
-    fold**: a fold's decision function has its own scale and offset, so pooling
+    Returns a long frame of out-of-fold decision values, z-scored within
+    fold: a fold's decision function has its own scale and offset, so pooling
     raw values across folds would make the pooled AUC partly a measure of that
     drift.
     """
@@ -337,7 +337,7 @@ def pooled(scores):
 def delong_variance(y, scores_a, scores_b):
     """Fast DeLong covariance of two correlated AUCs (Sun & Xu 2014).
 
-    **Descriptive only.** Cross-validated scores are dependent -- subjects in one
+    Descriptive only. Cross-validated scores are dependent -- subjects in one
     fold share a training set and subjects in different folds share 8/9 of theirs
     -- so this CI is anti-conservative by an unknown amount. It is reported
     because readers expect it, and labelled everywhere it appears.
@@ -794,7 +794,7 @@ def stage_matching(features, args, out_dir, keys):
     """tSNR-matched 1:1 subsamples -- the design-based arbiter.
 
     Power cost is stated in the output: SE(AUC) roughly doubles the distance from
-    0.5 it can resolve, so a null in the matched sample is **not** evidence
+    0.5 it can resolve, so a null in the matched sample is not evidence
     against a real effect. A preserved point estimate with a wider interval is
     the reading that supports the claim.
     """

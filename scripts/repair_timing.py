@@ -1,9 +1,16 @@
 """Rebuild the per-cell timing CSV of a cell that was solved but never collected.
 
+Not needed for the tables: `scripts/collect_results.py` now
+enumerates cells from `Permutations/` and rebuilds any missing timing row in
+memory (reusing `HEADER`, `SIM_RE` and `cell_rows` from here), so an uncollected
+cell can no longer go missing from `combined_results.csv`. This script remains
+the way to materialise the repair *on disk* -- for anything that reads the
+timing CSVs directly -- and is where the reconstruction logic lives.
+
 `scripts/audit_solutions.py` finds the cells: a runner collects from the
 `file_results` of *that invocation*, so a resumed job never writes the two
 per-cell artifacts for a cell whose graphs an earlier job had already solved.
-`scripts/collect_results.py` takes its **rows** from the timing CSV and merges S'
+`scripts/collect_results.py` takes its rows from the timing CSV and merges S'
 onto them, so such a cell is absent from `combined_results.csv` entirely -- not
 merely missing a timing column.
 

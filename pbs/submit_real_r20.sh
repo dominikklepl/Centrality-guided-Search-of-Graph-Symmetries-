@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Submit the 20-restart real-connectome sweep to umbriel (task card compute-02).
+# Submit the 20-restart real-connectome sweep to umbriel.
 #
 # One job per method, each covering all nine graph sets (5/15/40% thresholded,
 # OMST, OMSTk1/2/4/7/15) x 88 subjects -- 792 graphs per method.

@@ -16,6 +16,11 @@ sys.path.append(str(Path(__file__).resolve().parents[2]))
 
 from src.utils.centrality import eigenvector_centrality_safe  # noqa: E402
 from src.utils.objective import guidance_matrices  # noqa: E402
+from src.utils.guidance_control import (  # noqa: E402
+    GUIDANCE_CONTROL,
+    KEEP_FIXED_POINT_MECHANISM,
+    degrade,
+)
 
 
 def count_fp(perm):
@@ -58,6 +63,9 @@ def similarity_matrix(A, centrality_type="eigenvector", division_constant=1.0):
         )
 
     values = np.array([centrality[i] for i in range(len(centrality))], dtype=float)
+    # `SYM_GUIDANCE_CONTROL` degrades the information without touching the code
+    # path, the restart count or the random stream; `real` is a no-op.
+    values = degrade(values, A, centrality_type)
     diff_matrix = np.abs(values.reshape(-1, 1) - values.reshape(1, -1))
     # The constant avoids division by zero; the higher it is, the more even the
     # choices become.
@@ -214,8 +222,20 @@ class SymmetryAproximator(SPrimeAnnealMixin, Annealer):
         for b in range(len(self.state)):
             image_b = self.state[b]
 
-            # if the swap would create a fixed point, let the energy difference stay at 0 (it will be normalized later)
-            if not (a == image_b or b == image_a or a == b):
+            # If the swap would create a fixed point, leave the energy
+            # difference at 0, i.e. at the `probability_constant` floor once
+            # normalised. This is SGSA's fixed-point repulsion;
+            # `similarity_matrix` makes M[i, i] the largest entry in its row, so
+            # the diagonal rewards a fixed point and cannot be the source.
+            #
+            # The mechanism is centrality-dependent, so `uniform_fp - uniform`
+            # is identically zero here: with flat centralities every similarity
+            # entry is the same constant and keeping or dropping this exclusion
+            # computes the same energy difference. The separable repellent is
+            # the tabu family's masked diagonal (M[u, sigma(u)] = 0 against
+            # 1/beta), which survives flattening; SA has no analogue.
+            fp_move = a == image_b or b == image_a
+            if not (a == b or (fp_move and KEEP_FIXED_POINT_MECHANISM)):
                 sim_b = self.similarity_matrix.item(
                     b, image_b
                 )  # similarity of b -> image of b

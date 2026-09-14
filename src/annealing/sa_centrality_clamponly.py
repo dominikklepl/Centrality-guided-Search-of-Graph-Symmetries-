@@ -3,13 +3,12 @@
 # pylint: disable=C0103 # UPPER case
 """Clamp-only SGSA: the submitted implementation with the identity barred.
 
-**Not a method of the paper.** This module exists only to separate the two
+Not a method of the paper. This module exists only to separate the two
 effects that ``src/annealing/sprime.py`` corrects at once, so the response
 letter can attribute the change in the reported SGSA numbers rather than
 assert it.
 
-The submitted SGSA had three defects (see
-``.neuroflow/tasks/inbox/compute-07-annealing-objective-correction.md``):
+The submitted SGSA had three defects:
 
 1. Metropolis tested the raw structural difference dD rather than dS'.
 2. The fixed-point guard in ``move()`` suppressed but did not forbid swaps

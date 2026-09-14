@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Number the rendered figures the way the paper does, and write the manifest.
 
-The three Rmds write **unnumbered** figures into `figures/raw/`. A figure's number
+The three Rmds write unnumbered figures into `figures/raw/`. A figure's number
 is a property of where it goes in the paper, not of where it sits in a document --
 main body 1..N, supplementary S1..SN -- and no single Rmd can assign it, because the
 main figures come from three documents. So numbering happens here, once, after
@@ -68,10 +68,16 @@ RULES: list[tuple[int, str, str]] = [
     (MAIN, r"^LRM_density40_boxplot_S_FP_no_random\.", "method comparison along the LRM rewiring ladder"),
     (MAIN, r"^MMM_density40_boxplot_S_FP_no_random\.", "method comparison along the MMM perturbation ladder"),
     (MAIN, r"^CD_ladder_MMM\.", "the ranking at every MMM rung, one Nemenyi panel per rung, size and density fixed a priori"),
-    (MAIN, r"^fixed_points_by_method\.", "F/n against the 0.25n cap -- a V2 change against V1"),
-    (MAIN, r"^execution_times\.", "cost of the comparison (R4.2)"),
-    (MAIN, r"^real/real_data_headline\.", "the real-data headline (R2.4 / R4.1)"),
-    (MAIN, r"^real_sc/headline_sprime\.", "the pi_LR result on 88 structural connectomes"),
+    (MAIN, r"^fixed_points_by_method\.", "F/n against the 0.25n cap"),
+    (MAIN, r"^execution_times\.", "cost of the comparison"),
+    # The real-data section is four figures on one dataset, in the order it argues:
+    # does the search find the mirror, how close does it get when it does not, what
+    # the win is bought with, and which regions it holds. Each answers a question the
+    # S' distribution alone cannot, which is why the section is not one figure.
+    (MAIN, r"^real/real_data_headline\.", "does the search find the hemispheric mirror"),
+    (MAIN, r"^real_sc/near_miss\.", "how far a non-homologous map lands from the homologue, graded against the identity"),
+    (MAIN, r"^real_sc/fp_cost\.", "what the win over pi_LR is bought with -- fixed points against the 0.25n cap, and the same call with derangements only"),
+    (MAIN, r"^real_sc/node_anatomy\.", "which homologous pairs are mirrored and which are frozen, by Yeo network"),
 
     # --- supplement: re-expressions of a main-body figure -----------------------
     # Every comparison figure plots ONE arm per method -- the arm with the lowest
@@ -86,10 +92,24 @@ RULES: list[tuple[int, str, str]] = [
     # Raw S is the same rows without the fixed-point normalisation, so it is a
     # companion of the S' figure of the same name, cited beside it.
     (COMPANION, r"_S(_no_random)?\.", "raw-S companion of the S' figure of the same name"),
-    (COMPANION, r"^fixed_points\.","V1 form of the fixed-point figure, superseded by the main-body one"),
+    (COMPANION, r"^fixed_points\.","unnormalised form of the fixed-point figure, superseded by the main-body one"),
     (COMPANION, r"^real_sc/supp_cd_[0-9]", "per-density panel of the merged SC Nemenyi ladder"),
 
     # --- supplement: the record a reviewer checks the main body against ---------
+    # Scalability past n=100. Cost only: the probe spends a fixed wall-clock
+    # budget rather than the adopted parameters, so its scores are not comparable
+    # to any tuned table and are not plotted.
+    (APPENDIX, r"^scalability_cost\.", "budget units per second against n, log-log, with n^2 and n^3 reference slopes"),
+    (APPENDIX, r"^scalability_memory\.", "resident memory against n for the same probe"),
+    # Recovery of the planted map: accuracy only where the map is an exact
+    # automorphism, distance everywhere else -- two figures because the two rungs
+    # answer different questions and must not share an axis.
+    (APPENDIX, r"^planted_recovery_exact\.", "share of restarts returning the planted map at the unperturbed rung"),
+    (APPENDIX, r"^planted_recovery_distance\.", "Cayley distance to the planted map along each perturbation ladder, against a derangement null"),
+    # Which BASIN component carries the margin. One panel per family,
+    # per-cell median shift against the reference arm; the per-cell test and the
+    # cell counts are the table, not the figure.
+    (APPENDIX, r"^basin_ablation_delta\.", "per-arm shift in S' against the adopted SGBASIN configuration, one component removed at a time"),
     (APPENDIX, r"^centrality_gain_boxplot_BA_S_FP\.", "guidance ablation on BA, the remaining unplanted family"),
     (APPENDIX, r"^centrality_gain_boxplot_(LRM|MMM)_15_S_FP\.", "guidance ablation at the other density, the remaining cells of the main-body ablation figure"),
     (APPENDIX, r"^CD_(ER|BA|LRM|MMM)", "CD ladder, one figure per family x difficulty rung"),
@@ -97,6 +117,7 @@ RULES: list[tuple[int, str, str]] = [
     (APPENDIX, r"_boxplot_S_FP\.", "same comparison with the random baseline, so the gap is visible"),
     (APPENDIX, r"^stability\.", "restart-to-restart spread per method"),
     (APPENDIX, r"^real_sc/supp_cd_all_densities\.", "merged SC Nemenyi ladder over the four proportional densities"),
+    (APPENDIX, r"^real_sc/headline_sprime\.", "per-method S' distribution -- panel B of the headline carries the comparison against pi_LR"),
     (APPENDIX, r"^real_sc/fp_arms\.", "capped against fp=0 arm -- is the win bought with fixed points"),
     (APPENDIX, r"^real_sc/quality_vs_homology\.", "S' against homologue rate, per method"),
     (APPENDIX, r"^real_sc/supp_omst_sprime\.", "the OMST ladder beside the proportional one"),
@@ -207,7 +228,7 @@ def main() -> int:
         "render: the Rmds write unnumbered figures into `figures/raw/`, and the numbers",
         "below are assigned here, because the main-body figures come from three documents.",
         "",
-        f"**Main body {1}..{n_main}, supplementary S1..S{n_supp}.** `figures/` top level holds",
+        f"Main body {1}..{n_main}, supplementary S1..S{n_supp}. `figures/` top level holds",
         "exactly this set. `figures/raw/` is the render's own output and `figures/superseded/v1/`",
         "the byte-identical V1 archive the response letter points at.",
         "",

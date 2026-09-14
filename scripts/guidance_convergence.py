@@ -7,7 +7,7 @@ swaps, and on ER/LRM it is at chance. What it cannot answer is the question that
 matters for the method -- guidance is measurably *slower per iteration*, but is it
 *faster per unit of progress*? A prior that reorders moves the objective already
 evaluates exactly cannot improve the final answer of an exhaustive scan, but it
-can change the **path**: which basin the search walks into and how many iterations
+can change the path: which basin the search walks into and how many iterations
 it spends getting there. That is a claim about the trajectory, not the optimum,
 and it is measurable at equal iteration count.
 
@@ -17,20 +17,20 @@ reconstruct the whole best-so-far curve, then read three things off it.
 * `iters_to_final` -- the iteration at which the arm last improved. `robust_tabu`
   tracks this internally as `last_improved` but does not return it, so the curve
   is built here as the search runs, one score per visited state.
-* `iters_to_target` -- iterations to first reach the **common target**, the worst
+* `iters_to_target` -- iterations to first reach the common target, the worst
   of the arms' final scores on that graph. This is the anytime comparison and the
   primary number: it asks how long each arm needed to reach a bar all of them
   cleared, which is the only comparison that is not decided by the final score.
 * `auc` -- mean best-so-far S' over the run, normalised by the common target, so
   an arm that spends the whole budget near its answer scores below one.
 
-**Tenure is crossed with guidance, not held fixed.** The adopted TS and SGTS
+Tenure is crossed with guidance, not held fixed. The adopted TS and SGTS
 configurations disagree on tenure (`tenure_lo` 1.247 against 0.428), and that
 disagreement is not a nuisance to be controlled away: the tabu tenure exists to
 stop the search cycling, and if guidance already breaks cycles then a guided arm
 *should* tune to a shorter one. Under that reading the short tenure is an effect
 of guidance and holding it fixed would measure a configuration nobody adopted.
-So every guidance arm is run at **both** tenures. The diagonal
+So every guidance arm is run at both tenures. The diagonal
 (plain @ TS tenure, guided @ SGTS tenure) is the deployed comparison; the
 off-diagonal is what tests the mechanism -- if the short tenure is guidance-
 enabled, plain should lose more by moving to it than the guided arms do, and the

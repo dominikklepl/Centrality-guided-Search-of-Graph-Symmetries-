@@ -2,12 +2,12 @@
 """Does BASIN converge by 2000 descent iterations, or would more help?
 
 BASIN's iteration budget is fixed at 2000 in run_basin.py and was fixed at 1000
-in the submitted search -- the mismatch compute-09 recorded, and the interval in
+in the submitted search -- the interval in
 which the fixed-point collapse developed. The budget has never been checked
 against the descent curve, so it is not known whether 2000 is where the loss
 flattens or merely where someone stopped. Every other method's budget is now
 justified (SA by its shipped step count, tabu by wall-time parity with SA,
-pso/aco/de by SYM_POP_MAX_ITER); this is the one left asserted.
+pso/de by SYM_POP_MAX_ITER); this is the one left asserted.
 
 Runs the adopted configuration at a geometric ladder of budgets over the
 training graphs, same seed and same restart count throughout, so a difference

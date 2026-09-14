@@ -6,7 +6,7 @@ processed in *that invocation*. A run that resumes after a walltime kill skips
 already-solved graphs by design, so a cell whose graphs were all solved by an
 earlier job is never collected: the per-restart CSVs under `Permutations/` are
 complete, the two per-cell files are absent, and nothing says so. Measured on
-BASIN's six ER cells, 2026-08-10 -- 600 of 600 permutation CSVs present, no
+BASIN's six ER cells -- 600 of 600 permutation CSVs present, no
 timing at all.
 
 `scripts/collect_results.py` reads the permutation CSVs, so S' is unaffected;

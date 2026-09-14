@@ -8,7 +8,7 @@
 # One convergence sweep. The generic sibling of pbs/basin_converge.pbs, which
 # stays as it is because BASIN's sweep script takes no method argument.
 #
-# Under the protocol adopted on 2026-08-01 every method stops on its own
+# Under the stopping protocol every method stops on its own
 # stagnation rule under a cap set high enough never to bind, so each method needs
 # its own answer to two questions: is the cap really non-binding, and is the
 # patience large enough that the stop is convergence rather than truncation.

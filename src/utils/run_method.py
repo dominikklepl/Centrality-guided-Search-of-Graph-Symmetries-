@@ -1,13 +1,13 @@
 """One driver for every population metaheuristic's ``run_*.py`` entry point.
 
-The six entry points -- PSO, ACO, DE and their centrality-guided variants --
+The four entry points -- PSO, DE and their centrality-guided variants --
 previously each carried their own ~250-line copy of the same loop: enumerate the
 test graphs, skip what is already processed, run the optimiser under a pool, and
 write the permutations. The copies drifted, and the drift was not cosmetic:
 ``run_pso.py`` defaulted to ``--max-iter 30000`` while ``run_pso_centrality.py``
 defaulted to 200, a 150x budget asymmetry favouring the unguided arm of an
-ablation whose entire purpose is to isolate the effect of guidance
-(compute-08 point 4). ``run_pso_centrality.py`` also loaded the *simulated
+ablation whose purpose is to isolate the effect of guidance.
+``run_pso_centrality.py`` also loaded the *simulated
 annealing* parameter pickle and never used it, and ``run_aco_centrality.py``
 imported ``optimize_multiple_runs`` from the unguided module, so the guided
 runner ran the unguided algorithm.

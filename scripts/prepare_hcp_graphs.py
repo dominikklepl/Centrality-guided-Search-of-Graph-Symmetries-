@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
 """Turn the HCP resting-state parcel timeseries into FC graph pickles.
 
-Why this exists
----------------
-The V2 revision answers reviewers R2.4 / R3 / R4.1 with one real dataset: 88
-AAL90 *structural* connectomes (``scripts/prepare_real_graphs.py``). This adds a
-second modality on a far larger cohort -- 1046 HCP resting-state subjects,
-AAL116 parcel timeseries, 1200 TRs, one run each -- so that "the search finds an
-approximate symmetry of a brain network" is not a statement about one modality
-and 88 people.
+A second modality beside the 88 AAL90 structural connectomes of
+``scripts/prepare_real_graphs.py``: 1046 HCP resting-state subjects, AAL116
+parcel timeseries, 1200 TRs, one run each.
 
 Two questions it feeds:
 
@@ -19,23 +14,23 @@ Two questions it feeds:
 
 Preprocessing decisions, each forced by something concrete:
 
-* **First 90 columns only.** AAL116 = AAL90 cortical/subcortical + 26
+* First 90 columns only. AAL116 = AAL90 cortical/subcortical + 26
   cerebellum/vermis parcels. The cerebellar parcels have poor coverage in the
   HCP field of view, and the hemispheric permutation pi_LR is defined on the
   interleaved AAL90 ordering. Columns 90+ are dropped.
-* **The L/R interleave is asserted, not assumed.** Every pi_LR metric is wrong
+* The L/R interleave is asserted, not assumed. Every pi_LR metric is wrong
   if the column order changes, so each even/odd column pair is checked to differ
   only by the ``_L``/``_R`` suffix. An assertion, not a comment.
-* **Plain Pearson on the raw parcel series.** The timeseries are already
+* Plain Pearson on the raw parcel series. The timeseries are already
   denoised; nothing further is regressed out here.
-* **Threshold on |r|.** The weight is the *absolute* correlation, for both the
+* Threshold on |r|. The weight is the *absolute* correlation, for both the
   proportional and the OMST ladder. An edge therefore means "strong coupling of
   either sign", which is a statement the analysis has to make explicitly: the
   negative share of retained edges rises with density (~18% at 5% to ~51% at
   40%), reported per density by ``--check``. ``--signed`` writes a parallel
   sensitivity set thresholded on r itself, where 40% is the ceiling (the weakest
   retained edge is r ~ 0.04).
-* **Binarise, MST-seeded.** SA/SGSA/GA/SGGA cannot consume weighted input at
+* Binarise, MST-seeded. SA/SGSA/GA/SGGA cannot consume weighted input at
   all, and every graph must be connected -- isolated nodes are interchangeable
   at zero structural cost, i.e. free symmetry. Both are exactly the SC rules, so
   ``binarise``, ``omst``, ``check_graph`` and ``graph_diagnostics`` are imported
@@ -43,7 +38,7 @@ Preprocessing decisions, each forced by something concrete:
   in only ~14 of ~200 edges (the top-200 |r| edges nearly contain a spanning
   tree already), so the set is not an artefact of the seeding.
 
-The adopted set is the four proportional densities **5 / 10 / 15 / 40%**, the
+The adopted set is the four proportional densities 5 / 10 / 15 / 40%, the
 same ladder as SC, so the two modalities are read on one axis. The OMST ladder is
 opt-in (``--omst-k``) and not part of the adopted FC set.
 
@@ -57,7 +52,7 @@ a new code path:
     SYM_TEST_DIR=data/real/graphs SOLUTIONS_DIR=solutions_real_fc \\
     python run_tabu.py --all --graph-type FC
 
-Inclusion: **all 1046 subjects**. ``qc_pass`` in ``info.csv`` is exactly
+Inclusion: all 1046 subjects. ``qc_pass`` in ``info.csv`` is exactly
 ``tsnr_median >= 30`` and is badly sex-confounded (70.6% of F pass against 44.3%
 of M), so filtering on it would build a two-thirds-female sample and discard
 sex-linked variance. tSNR and ``fd_mean`` are carried as covariates instead, and

@@ -41,6 +41,16 @@ def search(A, params, seed):
         centrality_type=params["centrality_type"],
         beta=params["beta"],
         candidate_fraction=params["candidate_fraction"],
+        # Both channels, read from the pickle. Omitting them makes `guided_tabu`
+        # fall back to its `guidance_mode="mask", bias_strength=0.0` defaults,
+        # i.e. a configuration the search did not select: the adopted pickle says
+        # `both` with bias 0.0109. The effect on the reported numbers is small
+        # only because the tuned bias is nearly zero -- the tuned
+        # `candidate_fraction` of 0.96 was applied either way -- but nothing
+        # guaranteed that, and a retune with a live bias would have been silently
+        # discarded.
+        guidance_mode=params.get("guidance_mode", "mask"),
+        bias_strength=params.get("bias_strength", 0.0),
         weights=mixture_weights(params),
         seed=seed,
         # See run_tabu.py: absent, the cap is the 0.25n admissibility rule.

@@ -1,7 +1,7 @@
 """Differential evolution for approximate graph symmetry.
 
-Requested by reviewer R4.2 as an additional metaheuristic baseline alongside
-tabu search and memetic algorithms.
+An additional metaheuristic baseline alongside tabu search and memetic
+algorithms.
 
 The representation is deliberately identical to PSO's: a real-valued n x n matrix
 relaxing the permutation, decoded by solving the assignment problem on it. DE and

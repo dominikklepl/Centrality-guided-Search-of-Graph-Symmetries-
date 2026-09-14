@@ -42,7 +42,7 @@
 # Variables (all optional):
 #   SYM_GA_VARIANT  sgga | ga    which arm to tune            (default sgga)
 #   METRIC          s | sprime | sprime_rel                   (default sprime)
-#   WEIGHTING       graph | nodes | pairs                     (default pairs)
+#   WEIGHTING       graph | nodes | pairs                     (default graph)
 #   TRIALS          trials to run in sequence                (default 100)
 #   BATCHES         stratified batches per trial               (default 4)
 #   PRUNER          none | median | hyperband                 (default median)

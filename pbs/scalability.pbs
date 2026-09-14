@@ -5,7 +5,7 @@
 #PBS -l walltime=72:00:00
 #PBS -j oe
 
-# Scalability experiment for large graphs (R4.4, compute-06).
+# Scalability experiment for large graphs.
 #
 # One method per job, spending a fixed wall-clock budget per graph. This is the
 # successor to pbs/probe_scalability.pbs, which ran every method in one job
@@ -31,8 +31,7 @@
 # Submit all of them (the qlong 10-chunk cap queues the excess, which starts
 # automatically as slots free):
 #   for m in random qsa annealing annealing_centrality tabu tabu_centrality \
-#            basin pso pso_centrality de de_centrality aco aco_centrality \
-#            ga ga_cg; do
+#            basin pso pso_centrality de de_centrality ga ga_cg; do
 #       qsub -v METHOD=$m pbs/scalability.pbs
 #   done
 #

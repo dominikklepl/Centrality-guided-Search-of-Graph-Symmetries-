@@ -1,7 +1,7 @@
 #!/bin/bash
 # Common environment for every PBS job in this directory. Sourced, not run.
 #
-# umbriel notes (checked 2026-07-29):
+# umbriel notes:
 #   * 16 compute nodes; node01-node14 carry qprodu/qlong, node15-16 are qmatlab only
 #   * 32 PBS-schedulable ncpus per node, ~395 GB RAM
 #   * the OS exposes 64 logical cores and PBS does not use cpusets, so

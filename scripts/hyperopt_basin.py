@@ -16,21 +16,10 @@ from src.tabu.tabu_centrality import CENTRALITIES  # noqa: E402
 from src.utils.objective import guidance_matrices  # noqa: E402
 
 import hyperopt_common as hc  # noqa: E402
-# Imported rather than re-declared so every guided arm searches identical
-# guidance bounds; a second copy of these lines is how two arms drift.
 from hyperopt_population import guidance_space  # noqa: E402
 
-# SYM_BASIN_VARIANT=basin (default) plain BASIN  -> hyperparameters/basin_hyperopt/
+# SYM_BASIN_VARIANT=basin (default) plain BASIN -> hyperparameters/basin_hyperopt/
 # SYM_BASIN_VARIANT=sgbasin          guided arm  -> hyperparameters/basin_centrality_hyperopt/
-#
-# Both arms share this script, as the tabu and QSA arms share theirs, so the two
-# cannot drift in anything but the guidance. The guided arm runs alongside the
-# plain search rather than after it: the interesting quantity is whether SGBASIN
-# catches or overtakes BASIN's trajectory, and that is only visible if both are
-# spending trials at the same time. `scripts/basin_guidance_ab.py` answers a
-# narrower question -- does guidance move BASIN at a fixed configuration -- and
-# is not a substitute for a search.
-#
 # SYM_BASIN_VARIANT=hybrid           SGBASIN-A   -> hyperparameters/basin_hybrid_hyperopt/
 VARIANT = os.environ.get("SYM_BASIN_VARIANT", "basin").lower()
 if VARIANT not in ("basin", "sgbasin", "hybrid"):
@@ -41,82 +30,36 @@ METHOD = {"basin": "basin", "sgbasin": "basin_centrality",
           "hybrid": "basin_hybrid"}[VARIANT]
 
 # Set from the CLI in __main__; module level so objective() can read them.
-# The default is the adopted V2 objective S'; --metric s is the V1 variant.
 METRIC = "sprime"
 DATA_DIR = "data/training/"
 
-# get_all_files lives in hyperopt_common so all four searches enumerate the
-# training graphs in the same deterministic order.
+# Shared so every search enumerates the training graphs in the same order.
 get_all_files = hc.get_all_files
 
 
 # Number of trials to run
 N_TRIALS = 500
 SEED = 42
-# The descent budget, shared by tuning and evaluation. The value must be
-# identical in both -- the learning rate couples with the iteration count, so a
-# mismatch silently evaluates a configuration at a budget it was not selected
-# under. run_basin.py reads it from the pickle for that reason.
-#
-# History: 1000 in the V1 search against 2000 in V1 production (a real
-# mismatch); raised to 40000 for V2 so the cap never binds and BASIN stops on
-# its own `early_stopping_patience` (verified by the budget sweep of
-# 2026-08-01, which also showed patience 50 is enough -- n=20 and n=50 flat
-# from 25, n=100 gaining 2.2% from 25 to 800 at 2.5x the time).
-#
-# Lowered to 10000 on 2026-08-04, Dominik's call, to buy search throughput on
-# the re-tune against the connectivity-filtered training set. Known cost, since
-# it is a real cap and not a free one: the killed search's best trials sat in
-# the small-learning-rate regime (basin_centrality trial 70 at lr=1.2e-5 ran 57
-# min; lr<1e-4 averaged 23.8 min and S'=0.094 against 1.1 min and S'=0.126 for
-# lr>=1e-3), and those are exactly the trials 10000 truncates. TPE will
-# therefore be steered toward faster-converging configurations. The cap is
-# uniform across arms and travels into evaluation, so the comparison stays
-# internally consistent -- it is a smaller compute allowance for BASIN, not a
-# biased one.
-#
-# Lowered again to 4000 on 2026-08-09, for the generator-v7 restart: the whole
-# tuning corpus is being re-searched from scratch and BASIN is the long pole.
-# It remains twice V1's *deployed* 2000 and, unlike V1, is the same number in
-# the search and at evaluation, so the V1 mismatch does not come back. The
-# steering cost noted above applies a fortiori and is the accepted price.
+# The descent budget, shared by tuning and evaluation. The learning rate couples
+# with the iteration count, so the two stages must use the same value;
+# run_basin.py reads it from the pickle for that reason.
 MAX_ITER = int(os.environ.get("SYM_BASIN_MAX_ITER", 4000))
-# Independent restarts inside one evaluation, best-of-``RUNS`` on S'. 4, matching
-# the annealing, tabu, population and QSA families: the inner restart count is
-# compute handed to a method, and BASIN's was 1 in both tuning and evaluation --
-# self-consistent, but a quarter of what SA was given. Persisted into the pickle
-# and read by run_basin.py.
+# Independent restarts inside one evaluation, best-of-RUNS on S'. Matches the
+# annealing, tabu, population and QSA families. Persisted into the pickle and
+# read by run_basin.py.
 RUNS = 4
 
-#: Gradient steps one plain-BASIN restart actually spends. Measured 2026-08-06
-#: on four training graphs, two restarts each, at the adopted (V1) configuration
-#: with the cap at 40000: 1286, 1456, 1431, 1657, 1582, 1659, 1840 steps, plus
-#: one restart that ran to the cap. Roughly **flat in n** -- 27-31 steps/node at
-#: n=50 against 16 at n=100 -- so this is a per-restart constant, not a per-node
-#: one; a per-node ceiling would hand the hybrid more compute at n=100 than the
-#: plain arm spends there.
-#:
-#: Its purpose is the one `SPEND_PER_NODE` serves in
-#: `scripts/hyperopt_sa_centrality.py`: BASIN stops on
-#: `early_stopping_patience`, well short of `MAX_ITER`, so `runs * max_iter`
-#: bounds nothing and a bandit given more restarts would simply be given more
-#: descent. The ceiling is `RUNS * STEPS_PER_RESTART` steps actually spent,
-#: enforced inside `hybrid_basin` via `iter_budget`.
-#:
-#: 2000 is just above the measured band. The restart that hit the cap is *not*
-#: funded by it, which is deliberate and conservative: on a graph where plain
-#: BASIN descends for 40000 steps the hybrid gets 8000, so the arm is
-#: underfunded rather than over.
+#: Gradient steps one plain-BASIN restart actually spends, measured flat in `n`
+#: (27-31 steps/node at n=50 against 16 at n=100), so this is a per-restart
+#: constant. BASIN stops on `early_stopping_patience` well short of `MAX_ITER`,
+#: so `runs * max_iter` bounds nothing; the hybrid's ceiling is
+#: `RUNS * STEPS_PER_RESTART` steps actually spent, enforced in `hybrid_basin`
+#: via `iter_budget`.
 STEPS_PER_RESTART = int(os.environ.get("SYM_BASIN_STEPS_PER_RESTART", 2000))
 
 
 def iter_budget(n):
-    """The hybrid's hard ceiling on gradient steps.
-
-    `n` is accepted and ignored -- the measured spend is flat in it -- so this
-    reads like the annealing call site and the difference is documented rather
-    than silent.
-    """
+    """The hybrid's ceiling on gradient steps. `n` is accepted and ignored."""
     return RUNS * STEPS_PER_RESTART
 
 
@@ -143,17 +86,13 @@ FEASIBILITY = "constraint"
 def evaluate_graph(A, params, metric, max_iter, seed, use_gpu):
     """One graph, one configuration -- the unit of work handed to a worker.
 
-    Pure by construction: every input is an argument rather than a module
-    global, so the function behaves identically under ``fork``, ``spawn`` and
-    ``forkserver``, and calling it in-process is a valid reference for the
-    parallel path.
+    Every input is an argument rather than a module global, so the function
+    behaves identically under ``fork``, ``spawn`` and ``forkserver``.
     """
     hybrid = "policy" in params
     if hybrid:
-        # The split is the hybrid's question, the total is not its to choose, so
-        # the per-restart cap is derived from the ceiling. Unlike the plain arm's
-        # MAX_ITER this cap does bind -- it is what stops the first pull from
-        # spending the whole budget.
+        # Per-restart cap derived from the ceiling; unlike the plain arm's
+        # MAX_ITER this one binds.
         max_iter = iter_budget(A.shape[0]) // int(params["runs"])
 
     optimiser = BASIN(
@@ -169,9 +108,6 @@ def evaluate_graph(A, params, metric, max_iter, seed, use_gpu):
         lambda_ortho=params["lambda_ortho"],
         ortho_form=params.get("ortho_form", "column"),
         init_method=params["init_method"],
-        # MAX_ITER, the same value run_basin.py reads from the pickle. The V1
-        # search used 1000 while production ran 2000, so the tuned configuration
-        # was selected under half the descent budget it was deployed with.
         max_iter=max_iter,
         centrality_loss_weight=params.get("centrality_weight", 0.0),
         use_GPU=use_gpu,
@@ -194,16 +130,14 @@ def evaluate_graph(A, params, metric, max_iter, seed, use_gpu):
             r0_frac=params.get("r0_frac", 0.5),
             ucb_c=params.get("ucb_c", 1.0),
             budget=runs * max_iter,
-            # The binding one: steps *spent*. See STEPS_PER_RESTART.
             iter_budget=b,
             seed=seed,
         )
         return hc.score_and_violation(A, P, metric=metric)
 
     restarts = int(params.get("n_runs", 1))
-    # The plain arm passes no matrix at all, so it stays byte-identical to the
-    # search that is already running; the guided arm takes the shared schedule,
-    # already unit-mean, and only converts it to torch.
+    # The plain arm passes no matrix; the guided arm converts the shared
+    # unit-mean schedule to torch.
     matrices = None
     if params.get("centrality_weight", 0.0) > 0.0:
         import torch
@@ -227,34 +161,23 @@ def evaluate_graph(A, params, metric, max_iter, seed, use_gpu):
         verbose=False,
     )
 
-    # multi_restart already returns S, but rescoring here keeps the objective
-    # selectable (S vs S') and yields the collapse violation alongside it. The
-    # value is the honest metric even for a collapsed solution; keeping the
-    # collapse out of the search is the constraint's job.
+    # Rescored here so the objective stays selectable (S vs S') and the collapse
+    # violation comes out alongside it.
     return hc.score_and_violation(A, P, metric=metric)
 
 
 def _hybrid_params(trial):
     """The hybrid's own space: how to split the spend, and what to choose among.
 
-    Added *on top of* BASIN's base configuration rather than replacing it: the
-    embedding dimension, learning rate and penalties are not guidance, and racing
-    over them would be per-instance hyperparameter search at evaluation time --
-    a much stronger claim than this paper makes, and one no equal-budget
-    comparison against a tuned static arm would support. Every arm here holds the
-    trial's configuration fixed and differs only in the guidance.
+    Added on top of BASIN's base configuration: every arm holds the trial's
+    configuration fixed and differs only in the guidance. Three groups: the
+    split (`runs`), the arm definitions along `centrality_loss_weight` and
+    `centrality_division_constant`, and one policy hyperparameter. The total
+    spend is absent by construction.
 
-    Three groups, as in `scripts/hyperopt_tabu.py`: the split (`runs`), the arm
-    definitions along BASIN's two guidance axes -- `centrality_loss_weight` for
-    strength and `centrality_division_constant` for the peakedness of the
-    similarity matrix -- and one policy hyperparameter. The total spend is absent
-    by construction; it is the dimension along which this arm could otherwise buy
-    compute.
-
-    `centrality_type` is pinned to `"mixture"` because `hybrid_basin` refuses
-    `"all"`, which would vary the matrix per pull and give the selector a second
-    axis it cannot separate from the arm. A mixture at a simplex vertex is
-    single-centrality guidance, so nothing is lost.
+    `centrality_type` is pinned to "mixture" because `hybrid_basin` refuses
+    "all", which would vary the matrix per pull and give the selector a second
+    axis it cannot separate from the arm.
     """
     runs = trial.suggest_categorical("runs", list(HYBRID_RUNS))
     b = iter_budget(0)
@@ -264,8 +187,7 @@ def _hybrid_params(trial):
             "HYBRID_RUNS or STEPS_PER_RESTART rather than letting a trial run "
             "short")
 
-    # Ordered by construction, so TPE never spends trials on the half of the
-    # space where the two guided arms are swapped and therefore identical.
+    # Ordered by construction, so the two guided arms are never swapped.
     w_lo = trial.suggest_float("w_lo", 0.01, 0.5, log=True)
     w_hi = w_lo * trial.suggest_float("w_ratio", 2.0, 100.0, log=True)
     peak_scale = trial.suggest_float("peak_scale", 0.02, 0.5, log=True)
@@ -299,29 +221,20 @@ def _hybrid_params(trial):
 
 
 def objective(trial):
-    # Each regularisation term keeps its own on/off boolean, as in V1. Searching
-    # the weights unconditionally with a 1e-6 log floor looks equivalent -- the
-    # term contributes nothing numerically -- but it is not, because `lambda_ortho
-    # > 0` also decides whether the O(n m^2) Gram is *computed*. At m = 4910,
-    # n = 100 that term costs 1.03 s per iteration against 0.017 s for the whole
-    # rest of the step, so an always-on penalty makes a large-m trial ~60x more
-    # expensive than a small-m one and the search selects on runtime rather than
-    # on quality. The booleans restore the V1 cost structure and, for
-    # `constrain_ortho`, encode a real structural choice rather than a nuisance.
+    # Each regularisation term keeps its own on/off boolean. Searching the
+    # weights unconditionally with a 1e-6 log floor is not equivalent, because
+    # `lambda_ortho > 0` also decides whether the O(n m^2) Gram is *computed*:
+    # at m ~ 4910, n = 100 that term costs 1.03 s per iteration against 0.017 s
+    # for the rest of the step, so an always-on penalty would make the search
+    # select on runtime rather than on quality.
     #
-    # The conditional space has one known failure mode: `study.best_params` omits
-    # the gated parameters, which is why the V1 pickle carries no `lambda_ortho`
-    # and no scheduler settings. `resolved_params` below closes that hole -- the
-    # full configuration, gates already applied, is what `save_best` pickles.
+    # The conditional space drops the gated parameters from `study.best_params`;
+    # `resolved_params` below carries the full configuration instead.
     #
-    # `m_is_ratio` is the one categorical kept for a different reason: it is not an
-    # on/off switch
-    # for a penalty but a structural choice: a float `m` makes BASIN set
-    # m = round(ratio * n) (see `init_with_adjacency`), so the embedding dimension
-    # scales with the graph, whereas an int pins one absolute dimension across all
-    # sizes. V1 pinned it to `[False]` and never explored the scaling variant,
-    # which is how the tuned configuration ended up with m = 4910 at n = 20 as
-    # well as at n = 100.
+    # `m_is_ratio` is structural rather than an on/off switch: a float `m` makes
+    # BASIN set m = round(ratio * n) (see `init_with_adjacency`), so the
+    # embedding dimension scales with the graph, whereas an int pins one
+    # absolute dimension across all sizes.
     params = {
         "learning_rate": trial.suggest_float("learning_rate", 1e-5, 1e-2, log=True),
         "init_method": trial.suggest_categorical(
@@ -334,49 +247,45 @@ def objective(trial):
     }
 
     # SYM_BASIN_M_FORM pins the parametrisation instead of searching it, so the
-    # two forms can be compared on equal terms. Left free ("both"), TPE spends
-    # its budget where the size-weighted mean is lowest -- 45 integer trials
-    # against 12 ratio ones in the first serial search -- and the ratio branch is
-    # never paired with a working gamma, so its 12% deficit there confounds the
-    # parametrisation with the other penalties. Pinning it removes the categorical
-    # from the space entirely rather than fixing its value, which keeps the
-    # sampler from modelling a constant.
-    m_form = os.environ.get("SYM_BASIN_M_FORM", "both")
-    if m_form not in ("both", "ratio", "int"):
+    # forms can be compared on equal terms; pinning removes the categorical from
+    # the space rather than fixing its value, which keeps the sampler from
+    # modelling a constant. "n" is not a third branch of the same search: it
+    # takes `m` out of the space and sets it structurally. P_hat = S T^T with
+    # S, T in R^(n x m) is rank-limited only while m < n, so capacity stops
+    # binding at exactly m = n.
+    m_form = os.environ.get("SYM_BASIN_M_FORM", "int")
+    if m_form not in ("both", "ratio", "int", "n"):
         raise ValueError(
-            f"SYM_BASIN_M_FORM must be 'both', 'ratio' or 'int', got {m_form!r}"
+            f"SYM_BASIN_M_FORM must be 'both', 'ratio', 'int' or 'n', got {m_form!r}"
         )
-    if m_form == "both":
+    if m_form == "n":
+        # A float reaches BASIN as a ratio of n (`init_with_adjacency`), so 1.0
+        # is m = n at every size. Set, never suggested.
+        params["m_is_ratio"] = True
+        params["m"] = 1.0
+    elif m_form == "both":
         params["m_is_ratio"] = trial.suggest_categorical("m_is_ratio", [True, False])
     else:
         params["m_is_ratio"] = m_form == "ratio"
 
-    # Both ceilings are overridable because the first pinned pair of searches ran
-    # into them: the ratio search settled at m = 49.91 n against a ceiling of 50,
-    # pressed flat against the bound, so its optimum was truncated rather than
-    # found. A bound the optimum sits on is not a result. The ceiling is 60 from
-    # 2026-08-02 for the same reason -- it gives the optimum somewhere to go.
-    #
-    # The floor moved from 1.0 to 0.05 on the same date, and matters more. At a
-    # floor of 1.0 the ratio form can only express m >= n, so S and T carry
-    # 2*n*m >= 2n^2 parameters against n^2 for the dense doubly-stochastic
-    # relaxation BASIN is meant to factorise: the low-rank regime was outside the
-    # search space entirely, and no scalability claim (R4.4) could be made from a
-    # parametrisation that is strictly larger than the thing it replaces. 0.05
-    # reaches m = 5 at n = 100.
-    #
-    # Sampled on a log scale because the range now spans three orders of
-    # magnitude. Linear sampling would put ~1.6% of the mass below m = n and
-    # spend the rest re-confirming the over-parametrised regime already known to
-    # score 0.1108.
-    ratio_min = float(os.environ.get("SYM_BASIN_M_RATIO_MIN", 0.05))
-    ratio_max = float(os.environ.get("SYM_BASIN_M_RATIO_MAX", 60.0))
-    int_max = int(os.environ.get("SYM_BASIN_M_INT_MAX", 5000))
-    if params["m_is_ratio"]:
-        # float -> BASIN reads it as a ratio of n
-        params["m"] = trial.suggest_float("m_float", ratio_min, ratio_max, log=True)
-    else:
-        params["m"] = trial.suggest_int("m_int", 1, int_max)
+    if m_form != "n":
+        # Both bounds are overridable. The ratio floor is 0.05 (m = 5 at
+        # n = 100): at a floor of 1.0 the ratio form can only express m >= n, so
+        # S and T carry 2*n*m >= 2n^2 parameters against n^2 for the dense
+        # doubly-stochastic relaxation BASIN is meant to factorise, i.e. the
+        # low-rank regime was outside the search space. Log-sampled because the
+        # range spans three orders of magnitude. The integer floor is 100: below
+        # the largest n in the corpus the integer form expresses the ratio
+        # form's low-rank regime, which has its own branch and bounds.
+        ratio_min = float(os.environ.get("SYM_BASIN_M_RATIO_MIN", 0.05))
+        ratio_max = float(os.environ.get("SYM_BASIN_M_RATIO_MAX", 60.0))
+        int_max = int(os.environ.get("SYM_BASIN_M_INT_MAX", 5000))
+        int_min = int(os.environ.get("SYM_BASIN_M_INT_MIN", 100))
+        if params["m_is_ratio"]:
+            # float -> BASIN reads it as a ratio of n
+            params["m"] = trial.suggest_float("m_float", ratio_min, ratio_max, log=True)
+        else:
+            params["m"] = trial.suggest_int("m_int", int_min, int_max, log=True)
 
     # deviation from double stochasticity
     if trial.suggest_categorical("constrain_dstoch", [True, False]):
@@ -391,12 +300,10 @@ def objective(trial):
         params["lambda_l2"] = 0.0
 
     # Orthogonality of the learnable embeddings. Only "auto" is searched: it
-    # penalises ||S S^T - I_n|| whenever m > n, where the submitted
-    # ||S^T S - I_m|| is unsatisfiable (an n x m matrix has rank <= n) and costs
-    # O(n m^2) instead of O(n^2 m). Measured at n = 100, m ~ 4000: "auto" matches
-    # or beats "column" on S' while a whole trial takes 6-60 s against >10 min.
-    # "column" survives only as the constructor default, so V1 pickles -- which
-    # predate the key and had constrain_ortho = False -- still replay exactly.
+    # penalises ||S S^T - I_n|| whenever m > n, where ||S^T S - I_m|| is
+    # unsatisfiable (an n x m matrix has rank <= n) and costs O(n m^2) instead
+    # of O(n^2 m). "column" survives only as the constructor default, so older
+    # pickles that predate the key still replay exactly.
     if trial.suggest_categorical("constrain_ortho", [True, False]):
         params["lambda_ortho"] = trial.suggest_float(
             "lambda_ortho", 1e-6, 1.0, log=True
@@ -418,15 +325,12 @@ def objective(trial):
         params["scheduler_patience"] = 10
 
     # The complete configuration, gates already applied. save_best pickles this
-    # instead of study.best_params, which would drop whatever the winning trial
-    # never sampled.
-    # The budget travels with the configuration, so the runner cannot evaluate
-    # at one the search did not select under.
+    # instead of study.best_params, which drops whatever the trial never
+    # sampled. The budget travels with it, so the runner cannot evaluate at one
+    # the search did not select under.
     if VARIANT == "sgbasin":
-        # The same space every other guided arm searches: a weight, the shape of
-        # the similarity matrix, and the blend mode as a conditional parameter.
-        # `centrality_weight` maps onto BASIN's `centrality_loss_weight`, which is
-        # dimensionless because the loss divides the reward by n.
+        # `centrality_weight` maps onto BASIN's `centrality_loss_weight`, which
+        # is dimensionless because the loss divides the reward by n.
         params.update(guidance_space(trial))
 
     params["max_iter"] = MAX_ITER
@@ -435,25 +339,19 @@ def objective(trial):
         params.update(_hybrid_params(trial))
     trial.set_user_attr("resolved_params", params)
 
-    # One stratified batch at a time, each batch evaluated across GRAPH_WORKERS
-    # processes. Pruning is checked between batches, so a hopeless configuration
-    # still dies early -- but on a balanced sample of every graph family rather
-    # than on whichever family happens to come first in the enumeration.
+    # One stratified batch at a time, each across GRAPH_WORKERS processes.
+    # Pruning is checked between batches, on a balanced sample of every family.
     res = []
-    # The graphs behind `res`, in the same order, so the trial value can weight
-    # them. Kept explicitly rather than re-deriving from BATCHES because a
-    # pruned trial has seen only a prefix of the batches.
+    # The graphs behind `res`, in order, so the value can weight them; a pruned
+    # trial has seen only a prefix of BATCHES.
     seen = []
     for step, batch in enumerate(BATCHES, start=1):
         tasks = [(A, params, METRIC, MAX_ITER, SEED, USE_GPU) for A in batch]
         res.extend(hc.map_graphs(evaluate_graph, tasks, GRAPH_WORKERS))
         seen.extend(batch)
 
-        # No prune check after the final batch: the trial is finished, and
-        # pruning it there would discard a complete observation.
         value, constraint, cstats = hc.fold_results(res, seen, WEIGHTING, FEASIBILITY)
-        # Recorded every batch, not only at the end, so a pruned trial still
-        # tells the sampler whether it was collapsing.
+        # Recorded every batch so a pruned trial still reports collapse.
         hc.record_constraint(trial, constraint, cstats)
 
         if step < len(BATCHES):
@@ -476,7 +374,6 @@ if __name__ == "__main__":
     print(f"==== {cfg.method} hyperparameter search ====")
     print(f"  variant   : {VARIANT}")
     if VARIANT == "hybrid":
-        # The spend, not the per-restart cap, is what is held fixed here.
         print(f"  spend     : {iter_budget(0)} steps = {RUNS} x "
               f"{STEPS_PER_RESTART}, split over runs in {list(HYBRID_RUNS)}")
         print(f"  arms      : plain, guide_lo, guide_hi, peaked; "

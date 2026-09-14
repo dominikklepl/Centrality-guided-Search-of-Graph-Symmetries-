@@ -102,6 +102,8 @@ class BASIN(torch.nn.Module):
         self.centrality_loss_weight = centrality_loss_weight
         self.beta = beta
         self.max_iter = max_iter
+        # Steps spent by the last `fit`; see there.
+        self.iters_used = 0
         self.early_stopping_patience = early_stopping_patience
         self.init_method = init_method
         self.device = torch.device("cuda" if use_GPU else "cpu")
@@ -109,17 +111,18 @@ class BASIN(torch.nn.Module):
         self.scheduler_factor = scheduler_factor
         self.lambda_l2 = lambda_l2
         self.lambda_ortho = lambda_ortho
-        # "column": ||S^T S - I_m||, the submitted form. "auto": penalise the Gram
-        # of whichever side is smaller, i.e. ||S S^T - I_n|| when m > n. See
-        # _compute_loss for why the two differ.
+        # "column": ||S^T S - I_m||. "auto": penalise the Gram of whichever side
+        # is smaller, i.e. ||S S^T - I_n|| when m > n. See _compute_loss.
         if ortho_form not in ("column", "auto"):
             raise ValueError(f"ortho_form must be 'column' or 'auto', got {ortho_form!r}")
         self.ortho_form = ortho_form
-        # "standard": the three roundings the submitted results used. "wide":
-        # those plus the sharpened variants, see evaluate(). Default keeps every
-        # existing configuration byte-identical.
-        if rounding not in ("standard", "wide"):
-            raise ValueError(f"rounding must be 'standard' or 'wide', got {rounding!r}")
+        # "standard": three roundings. "wide": those plus the sharpened variants,
+        # see evaluate(). "hungarian": the plain Hungarian assignment only, i.e.
+        # the discretisation QSA uses.
+        if rounding not in ("standard", "wide", "hungarian"):
+            raise ValueError(
+                f"rounding must be 'standard', 'wide' or 'hungarian', "
+                f"got {rounding!r}")
         self.rounding = rounding
         self.verbose = verbose
         self.seed = seed
@@ -252,50 +255,28 @@ class BASIN(torch.nn.Module):
 
         diag = torch.diagonal(P_soft)
         FP = torch.sum(diag**2)
-        # S' denominator, n(n-1) - F(F-1). Two corrections over the submitted
-        # version, which computed `n(n-1) - 2*FP*(FP-1)` with no lower bound:
-        #
-        #  * the factor 2 has no counterpart in Eq. (eq:s_fp_value) and halves the
-        #    number of fixed points the denominator can absorb;
-        #  * with no floor the denominator turns negative once FP grows (past
-        #    ~0.71n at n=100 with the factor 2), which flips the sign of
-        #    symmetry_loss and leaves it unbounded below. Descent is then
-        #    *rewarded* for creating fixed points, and no finite
-        #    fixed_point_penalty_weight can oppose it, because that penalty grows
-        #    only linearly in FP while -||.||^2/denominator diverges. Measured on
-        #    the S'-tuned configuration: 4.9% of restarts at n=100 returned the
-        #    identity permutation and 7.6% exceeded n/2 fixed points, against
-        #    0% at n=50, where the flip point is out of reach.
-        #
-        # No permutation has exactly n-1 fixed points, so barring the identity
-        # gives F <= n-2 and hence n(n-1) - F(F-1) >= 4n-6 > 0. Clamping there is
-        # the same bound src/annealing/sprime.py relies on, and it is inactive for
-        # every permutation the algorithm is allowed to return.
+        # S' denominator, n(n-1) - F(F-1), clamped. Without a floor it turns
+        # negative once FP grows, which flips the sign of symmetry_loss and
+        # leaves it unbounded below -- descent is then rewarded for creating
+        # fixed points, and no finite fixed_point_penalty_weight opposes it,
+        # since the penalty grows linearly in FP while -||.||^2/denominator
+        # diverges. No permutation has exactly n-1 fixed points, so barring the
+        # identity gives F <= n-2 and n(n-1) - F(F-1) >= 4n-6 > 0; the clamp is
+        # inactive for every permutation the algorithm may return.
         denominator = torch.clamp(
             self.n * (self.n - 1) - FP * (FP - 1), min=float(4 * self.n - 6)
         )
         symmetry_loss = torch.norm(A - PAPt, p="fro") ** 2 / denominator
 
-        # Barrier, not a linear penalty. The submitted form was
-        #
-        #     fpw * sum(diag^2) / n
-        #
-        # which is bounded above by `fpw`, since sum(diag^2) <= n. The identity has
-        # symmetry_loss 0, so its total loss is just `fpw`, while a non-degenerate
-        # solution pays symmetry_loss ~ 0.3. Any fpw below that makes the identity
-        # the global minimiser of the loss -- and the search range starts at 0.01.
-        # Measured with the S'-tuned fpw = 0.2205: 5/5 restarts converged to the
-        # identity on BA n=100 d40.
-        #
-        # f / (1 - f) with f = sum(diag^2)/n diverges as the soft permutation
-        # approaches the identity, so no finite fpw admits it. This is the
-        # continuous counterpart of the hard `mfp = n-2` cap in
-        # src/annealing/sprime.py and of the `F > n/2` rejection in the GA family:
-        # the identity leaves the feasible set instead of being priced. Below
-        # f ~ 0.5 the barrier stays within a factor of two of the old linear
-        # penalty, so tuned weights keep their previous meaning in the regime the
-        # algorithm actually operates in. The clamp caps it at fpw * (n-1), which
-        # keeps the loss finite for autograd.
+        # Barrier, not a linear penalty. A linear fpw * sum(diag^2) / n is
+        # bounded above by fpw, and the identity has symmetry_loss 0, so any fpw
+        # below a non-degenerate solution's ~0.3 makes the identity the global
+        # minimiser. f / (1 - f) with f = sum(diag^2)/n diverges as the soft
+        # permutation approaches the identity, so no finite fpw admits it --
+        # the continuous counterpart of the hard `mfp = n-2` cap in
+        # src/annealing/sprime.py. Below f ~ 0.5 it stays within a factor of two
+        # of the linear form. The clamp caps it at fpw * (n-1), keeping the loss
+        # finite for autograd.
         fp_fraction = torch.sum(diag**2) / self.n
         fixed_point_penalty = self.fixed_point_penalty_weight * (
             fp_fraction / torch.clamp(1.0 - fp_fraction, min=1.0 / self.n)
@@ -307,22 +288,11 @@ class BASIN(torch.nn.Module):
         # and SGQSA use. `centrality_matrix` is expected mean-normalised
         # (M / mean(M)), which the callers do.
         #
-        # The rewrite matters. The submitted form was an *unnormalised* sum,
-        # sum(P_soft * diff^2), added to a symmetry_loss that is normalised (it is
-        # soft S', so ~0.1-0.3). Summing over a doubly stochastic matrix is O(n),
-        # reaching ~100 at n = 100: guidance up to a thousand times the objective
-        # it was added to, and n-dependent, so no single weight could mean the
-        # same thing at two graph sizes. The 1-D branch also never applied
-        # centrality_loss_weight, so on a single centrality vector the weight was
-        # inert and the guidance could not be turned down at all. Both branches
-        # are gone rather than patched -- an earlier negative result for guided
-        # BASIN is uninterpretable under either.
-        #
         # Dividing by n makes this a per-row mean, i.e. O(w) and bounded, on the
         # same scale as symmetry_loss at every n. The flat limit (M -> ones, the
-        # top of the division_constant range) contributes exactly -w regardless of
-        # P_soft, because softmax rows sum to one, so it is inert as a gradient --
-        # the same "off corner" scripts/guidance_status.py reads.
+        # top of the division_constant range) contributes exactly -w regardless
+        # of P_soft, because softmax rows sum to one, so it is inert as a
+        # gradient -- the "off corner" scripts/guidance_status.py reads.
         if centrality_matrix is not None and self.centrality_loss_weight > 0:
             centrality_loss = -self.centrality_loss_weight * (
                 torch.sum(P_soft * centrality_matrix) / self.n
@@ -357,9 +327,7 @@ class BASIN(torch.nn.Module):
         #
         # ortho_form="auto" penalises the Gram of the smaller side instead, so for
         # m > n the constraint becomes row orthonormality, ||S S^T - I_n||, which is
-        # attainable whenever m >= n and costs O(n^2 m). The submitted
-        # configuration had constrain_ortho=False, so the published results never
-        # evaluated either branch.
+        # attainable whenever m >= n and costs O(n^2 m).
         if self.lambda_ortho > 0:
             if self._ortho_rows:
                 gram_S = self.S @ self.S.T
@@ -389,8 +357,8 @@ class BASIN(torch.nn.Module):
         """Optimise, optionally under centrality guidance (SGBASIN).
 
         ``centrality_matrix`` is the mean-normalised similarity matrix
-        ``centrality_similarity(A, ...) / mean(...)``; ``None`` leaves the plain
-        arm byte-identical. See ``_compute_loss`` for the scaling.
+        ``centrality_similarity(A, ...) / mean(...)``; ``None`` is the plain arm.
+        See ``_compute_loss`` for the scaling.
         """
         A_orig = self.A_orig
         A = self.A
@@ -401,6 +369,10 @@ class BASIN(torch.nn.Module):
         patience_counter = 0
         P_best = None
 
+        # Steps actually spent. `max_iter` is a cap early stopping usually
+        # beats, so `src/basin/hybrid.py` reads this to hold its total spend to
+        # the plain arm's.
+        i = -1
         for i in range(self.max_iter):
             P_soft = self.forward(i)
             loss = self._compute_loss(P_soft, A, centrality_matrix)
@@ -423,6 +395,7 @@ class BASIN(torch.nn.Module):
                         print(f"Early stopping at iteration {i}")
                     break
 
+        self.iters_used = i + 1
         return self.evaluate(P_best, A_orig)
 
     def score(self, P_hard: np.ndarray, A_orig: np.ndarray) -> Tuple[float, float]:
@@ -432,13 +405,12 @@ class BASIN(torch.nn.Module):
         what stops any selection step from returning the identity, whose S is
         zero by construction and therefore globally minimal.
 
-        The bound is ``n-2`` rather than the ``n/2`` this used to apply: n-2 is
-        the bound the annealing and tabu families enforce, and the decision of
-        2026-08-01 makes it the one feasible set every reported method searches.
-        n/2 survives in ``hyperopt_common.objective_score``, where it is a
-        tuning device rather than a constraint on the answer. Since the rounding
-        pool below always contains a diagonal-forbidden candidate, whose F is 0,
-        the feasible set here is never empty.
+        ``n-2`` is the bound the annealing and tabu families enforce, so it is
+        the one feasible set every reported method searches; the ``n/2`` in
+        ``hyperopt_common.objective_score`` is a tuning device, not a constraint
+        on the answer. The rounding pool below always contains a
+        diagonal-forbidden candidate, whose F is 0, so the feasible set here is
+        never empty.
         """
         A_P = P_hard @ A_orig @ P_hard.T
         D = float(np.linalg.norm(A_orig - A_P, ord="fro") ** 2)
@@ -456,43 +428,29 @@ class BASIN(torch.nn.Module):
         """
         Convert soft permutation matrix to hard permutation and evaluate symmetry loss.
 
-        Three roundings are computed and the best kept -- the ``eval_mode``
-        argument this class used to take was never read here, so it described a
-        choice the code did not make.
+        Three roundings are computed and the best kept, compared on S' rather
+        than S: S is minimised by the identity, so ranking by S makes the
+        rounding prefer a degenerate permutation whenever one is available.
 
-        The comparison is made on S', not S: S is minimised by the identity, so
-        ranking candidates by S made the rounding step prefer a degenerate
-        permutation whenever one was available.
-
-        The third rounding is Hungarian assignment with the diagonal forbidden. It
-        exists because the fixed-point penalty in ``_compute_loss`` sees the *soft*
-        diagonal, which at the tuned ``beta`` is near-uniform and so near-zero,
-        while the rounded permutation can still have many fixed points: measured on
-        BA n=100 d40, F ~ 70 with a soft penalty of effectively nothing. Fixed
-        points are therefore produced by the rounding, not by the descent, and no
-        weight on a soft penalty can prevent them. Forbidding the diagonal
-        guarantees an F = 0 candidate always exists, so the S' comparison always
-        has a non-degenerate option to choose. It is a candidate rather than a
-        constraint, so genuine fixed points are still available when they score
-        better under S'.
+        The third rounding is Hungarian assignment with the diagonal forbidden.
+        The fixed-point penalty in ``_compute_loss`` sees the *soft* diagonal,
+        which at the tuned ``beta`` is near-uniform and so near-zero, while the
+        rounded permutation can still have many fixed points (measured on BA
+        n=100 d40: F ~ 70 at an effectively zero soft penalty). Fixed points are
+        therefore produced by the rounding, not the descent, so no weight on a
+        soft penalty prevents them. Forbidding the diagonal guarantees an F = 0
+        candidate; it is a candidate rather than a constraint, so genuine fixed
+        points are still available when they score better under S'.
 
         Ties (all candidates rejected for lying outside ``F <= n-2``) fall back
         to whichever has fewest fixed points.
 
-        ``rounding="wide"`` keeps those three candidates and adds seven more:
-        greedy argmax with the diagonal forbidden, and both Hungarian variants
-        applied to the soft matrix sharpened by each exponent in
-        ``ROUNDING_TAUS`` and re-normalised towards double stochasticity. All
-        ten are still ranked by S', and the original three remain in the pool,
-        so for a given ``P_soft`` the wide pool can never score worse than the
-        standard one -- it is a strictly larger set under the same criterion.
-        The cost is a handful of O(n^3) assignments against 2000 Adam steps.
-
-        The motivation is that the descent and the rounding are only loosely
-        coupled: the soft matrix at the tuned ``beta`` is far from a permutation,
-        so which permutation it is closest to depends on how "closest" is
-        measured. Sampling several measures costs almost nothing and removes an
-        arbitrary choice.
+        ``rounding="wide"`` adds seven more: greedy argmax with the diagonal
+        forbidden, and both Hungarian variants applied to the soft matrix
+        sharpened by each exponent in ``ROUNDING_TAUS`` and re-normalised
+        towards double stochasticity. All ten are ranked by S' and the original
+        three stay in the pool, so the wide pool can never score worse. The cost
+        is a handful of O(n^3) assignments against 2000 Adam steps.
 
         Args:
             P_soft: Soft permutation matrix
@@ -505,11 +463,14 @@ class BASIN(torch.nn.Module):
         """
         P_soft_np = P_soft.detach().cpu().numpy()
 
-        pool = [
-            _hungarian(P_soft_np),
-            _greedy_argmax(P_soft_np),
-            _hungarian(_forbid_diagonal(P_soft_np)),
-        ]
+        if self.rounding == "hungarian":
+            pool = [_hungarian(P_soft_np)]
+        else:
+            pool = [
+                _hungarian(P_soft_np),
+                _greedy_argmax(P_soft_np),
+                _hungarian(_forbid_diagonal(P_soft_np)),
+            ]
 
         if self.rounding == "wide":
             pool.append(_greedy_argmax(_forbid_diagonal(P_soft_np)))

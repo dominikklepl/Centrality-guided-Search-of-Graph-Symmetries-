@@ -2,12 +2,12 @@
 """Where do the population methods stop improving, and is their patience enough?
 
 The pso/de analogue of scripts/basin_convergence.py and scripts/tabu_convergence.py,
-and the third instance of the protocol adopted on 2026-08-01: every method runs
+and the third instance of the stopping protocol: every method runs
 to its own stagnation stop under a cap set high enough never to bind, so runtime
 is a reported property of the method rather than a budget granted to it by
 whoever wrote the search space.
 
-pso/aco/de currently share SYM_POP_MAX_ITER=2000 and SYM_POP_PATIENCE=400, fixed
+pso/de currently share SYM_POP_MAX_ITER=2000 and SYM_POP_PATIENCE=400, fixed
 across both arms so neither can buy a larger budget than the other. That fixes
 the comparison *between* the arms but says nothing about whether 2000 is where
 the descent ends -- exactly the question the BASIN budget sweep answered with

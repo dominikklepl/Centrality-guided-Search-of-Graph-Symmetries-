@@ -38,7 +38,7 @@ with open(HYPERPARAMS_PATH, 'rb') as f:
 print(f"Loaded optimized hyperparameters: {BEST_PARAMS}")
 
 def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42,
-                  patience=None):
+                  patience=None, max_fp=None):
     """Process a single graph using annealing without centrality.
     
     Args:
@@ -47,6 +47,11 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42,
         steps: Number of annealing steps.
         num_restarts: Number of times to run the annealing algorithm.
         seed: Random seed for reproducibility.
+        max_fp: Cap on tr(P). `None` keeps the adopted 0.25n admissibility cap;
+            0 is the derangement arm. SA starts from a random derangement in
+            every case (`check()` rejects any fixed point at init), and the move
+            filter rejects any swap that would push F above the cap, so mfp=0
+            keeps the state a derangement for the whole anneal.
         
     Returns:
         Dictionary containing the results.
@@ -87,8 +92,10 @@ def process_graph(graph_file, graph_idx, steps, num_restarts=5, seed=42,
                 temp=BEST_PARAMS['temp'],
                 runs=4,
                 # The 0.25n admissibility cap, enforced inside the anneal and
-                # identical to the one the search was tuned under.
-                fp=max_fixed_points(A.shape[0]),
+                # identical to the one the search was tuned under. `max_fp`
+                # overrides it for the fp=0 arm only; the tuned default is
+                # unchanged when the flag is absent.
+                fp=(max_fixed_points(A.shape[0]) if max_fp is None else max_fp),
             )
             run_time = time.time() - run_start_time
             
@@ -208,6 +215,8 @@ def main():
     parser.add_argument("--graph-type", type=str, help="Only process specific graph type (BA, ER, LRM_ER_rewired)")
     parser.add_argument("--file", type=str, help="Only process specific file (full path)")
     parser.add_argument("--index", type=int, help="Only process specific graph index")
+    parser.add_argument("--max-fixed-points", type=int, default=None,
+                        help="Cap on tr(P) (default: the adopted 0.25n cap; 0 is the derangement arm)")
     parser.add_argument("--no-parallel", action="store_true", help="Disable parallel processing")
     parser.add_argument("--all", action="store_true", help="Process all files in data/test directory")
     add_shard_args(parser)
@@ -276,7 +285,7 @@ def main():
     
     if use_parallel and len(all_tasks) > 1:
         with multiprocessing.Pool(processes=num_cpus) as pool:
-            process_args = [(file, idx, args.steps, args.restarts, 42 + idx, args.patience) for file, idx in all_tasks]
+            process_args = [(file, idx, args.steps, args.restarts, 42 + idx, args.patience, args.max_fixed_points) for file, idx in all_tasks]
             for result in pool.starmap(process_graph, process_args):
                 if result:
                     results.append(result)
@@ -285,7 +294,7 @@ def main():
                     file_results[result['file']].append(result)
     else:
         for file, idx in all_tasks:
-            result = process_graph(file, idx, args.steps, args.restarts, 42 + idx, args.patience)
+            result = process_graph(file, idx, args.steps, args.restarts, 42 + idx, args.patience, args.max_fixed_points)
             if result:
                 results.append(result)
                 if result['file'] not in file_results:

@@ -14,7 +14,7 @@ non-commercial use with acknowledgement:
 
     http://mistic.heig-vd.ch/taillard/codes.dir/tabou_qap.cpp
 
-That host was unreachable when this module was written (2026-07-31), so no code
+That host was unreachable when this module was written, so no code
 was copied from it; the implementation follows the published descriptions,
 specifically the restatement and the delta formulas in G. Paul (2010), EJOR
 209(3), 215-218 (arXiv:1009.4880). The acknowledgement is recorded here anyway,

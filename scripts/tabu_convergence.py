@@ -2,22 +2,22 @@
 """Where does tabu search stop improving, and is patience=50 enough?
 
 The tabu analogue of scripts/basin_convergence.py, and the second instance of
-the protocol adopted on 2026-08-01: every method runs to its own stagnation stop
+the stopping protocol: every method runs to its own stagnation stop
 under a cap set high enough never to bind, so runtime is a reported property of
 the method rather than a budget granted to it by whoever wrote the search space.
 
 Tabu is the one method with no shipped patience -- `robust_tabu`'s `patience`
 defaults to None, meaning "never stop early" -- so unlike BASIN (50), GA (50) and
-pso/aco/de (400) there is no incumbent value to inherit. This picks one.
+pso/de (400) there is no incumbent value to inherit. This picks one.
 
 Both questions are answered by a single sweep because `stats` reports
 `iterations_used` against `iterations_offered`:
 
-* **Is the cap high enough?** If a run used every iteration it was offered, the
+* Is the cap high enough? If a run used every iteration it was offered, the
   cap bound and patience never fired -- the run was truncated, not converged.
   The `cap-bound` column is the fraction of graphs where that happened, and it
   has to be 0 for the rest of the table to mean anything.
-* **Is patience large enough?** If S' keeps falling as patience rises, the
+* Is patience large enough? If S' keeps falling as patience rises, the
   smaller values were stopping a descent that was still working.
 
 Training graphs only, via the same loader and the same enumeration order the

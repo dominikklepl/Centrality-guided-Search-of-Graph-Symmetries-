@@ -29,7 +29,7 @@ graph whose clustering and modularity already predict sex in the literature.
 
 Blocks S and N come from ``results/hcp_fc{,_fp0}_runs.csv`` and
 ``results/hcp_fc{,_fp0}_node_agreement_subject.csv``
-(``scripts/hemispheric_alignment.py``). They are **skipped with a warning** when
+(``scripts/hemispheric_alignment.py``). They are skipped with a warning when
 those files are absent, so the confound and topology blocks can be built and
 checked while the cluster searches are still running.
 

@@ -1,11 +1,7 @@
 """Give SA, SGSA, QSA and BASIN the wall-clock budget SGGA spent, per graph.
 
-Why
----
-R3 objects that GA/SGGA are criticised for being slow while never having been
-tuned. The compute asymmetry is the substantive half of that objection: SGGA
-used ~5011 wall-hours over the test set, SA used 1.8. Prose cannot settle it --
-measurement can. Each cheap method is restarted here until it has consumed the
+The compute asymmetry between the methods is large: SGGA used ~5011 wall-hours
+over the test set, SA used 1.8. Each cheap method is restarted here until it has consumed the
 same per-graph wall time SGGA did, and the best solution found in that window
 is reported.
 

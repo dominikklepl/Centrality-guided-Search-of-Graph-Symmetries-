@@ -1,6 +1,6 @@
 """BASIN-TS: BASIN as the front end of a robust taboo search.
 
-A memetic method in the sense reviewer comment R4.2 asks about -- a population
+A memetic method -- a population
 / relaxation method supplying starting points to a local search, rather than
 either used alone. The two components are already in the repository and are not
 modified here beyond the two hooks this module needs (`init=` in

@@ -8,7 +8,7 @@
 # The pre-registered sex-classification analysis of the HCP functional set
 # (docs/prereg_fc_sex.md), driven by scripts/fc_sex_prediction.py.
 #
-# **The feature table is built on the workstation, not here** (SKIPFEAT=1 is the
+# The feature table is built on the workstation, not here (SKIPFEAT=1 is the
 # default). scripts/fc_features.py needs data/real/hcp/*/aal116_01.parquet for
 # blocks C1 and E, and those 1046 subject timeseries are deliberately not copied
 # to the cluster: the derived table is 20 MB against ~1 GB of raw human data, and

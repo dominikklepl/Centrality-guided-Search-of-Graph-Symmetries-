@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Score the real-connectome solutions and measure how hemispheric they are.
 
-Why
----
-Task card ``compute-02`` (reviewers R2.4, R3, R4.1). On a real connectome there
+On a real connectome there
 is no known full automorphism, so S' alone cannot say whether a solution is
 "right". What a connectome *does* have is one piece of partial ground truth: the
 left-right homotopic mapping pi_LR, which sends every AAL region to its

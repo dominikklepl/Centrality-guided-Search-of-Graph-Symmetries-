@@ -26,8 +26,11 @@ import os
 import pandas as pd
 import numpy as np
 import re
-import glob
+import sys
 from pathlib import Path
+
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from repair_timing import HEADER, SIM_RE, cell_rows
 
 
 def s_prime(s_value, fixed_points, n):
@@ -120,11 +123,14 @@ def extract_graph_info(filename):
     path_parts = filename.split(os.sep)
     
     # Extract optimization method from the directory structure
+    # The solution tree spells the guided GA arm `GA-CG` on disk while every
+    # table (and analyse.Rmd's `method_labels`) keys it as `ga_cg`, so the
+    # directory name is canonicalised here rather than in each consumer.
+    METHOD_DIR_ALIASES = {'GA-CG': 'ga_cg'}
     optimization_method = None
     for part in path_parts:
-        # The reported set. ACO is deliberately absent: V1 did not report it and
-        # no reviewer asked for it, so it is dropped from V2 (the code stays in
-        # the tree). DE and SGDE are the R4.2 additions.
+        part = METHOD_DIR_ALIASES.get(part, part)
+        # The reported set.
         if part in ['annealing', 'annealing_centrality', 'annealing_hybrid', 'basin', 'basin_centrality', 'basin_hybrid', 'pso', 'pso_centrality', 'de', 'de_centrality', 'GA', 'ga_cg', 'random', 'qsa', 'qsa_centrality', 'qsa_hybrid', 'tabu', 'tabu_centrality', 'tabu_hybrid']:
             optimization_method = part
             break
@@ -132,7 +138,7 @@ def extract_graph_info(filename):
     # Extract graph type from path
     graph_type = None
     for part in path_parts:
-        # 'SC' is the real-connectome case study (task card compute-02); it only
+        # 'SC' is the real-connectome case study; it only
         # appears when the runners were pointed at data/real/graphs.
         if part in ['BA', 'ER', 'LRM_ER_rewired', 'MMM_swapped', 'SC']:
             graph_type = part
@@ -175,85 +181,134 @@ def extract_graph_info(filename):
     
     return graph_type, size, density, optimization_method, rewired
 
+def cells_in_tree(base_dir):
+    """Every cell that has restart files, as `(graph_dir, prefix, stem)`.
+
+    The tree is enumerated from `Permutations/` rather than from the per-cell
+    timing CSVs. A runner collects from the `file_results` of *that* invocation,
+    so a resumed job never writes the timing file of a cell whose graphs an
+    earlier job had already solved -- driving the aggregation off those files
+    dropped such a cell from the table entirely and needed
+    `scripts/repair_timing.py` to put it back. The restart files are the actual
+    record of what was solved, so they are what the table is built from.
+
+    The prefix is read off the filename rather than the method directory, since
+    the two are not always spelled the same (`GA-CG/ga_cg_permutations_...`).
+    """
+    found = {}
+    for method in sorted(os.listdir(base_dir)):
+        mdir = os.path.join(base_dir, method)
+        if not os.path.isdir(mdir):
+            continue
+        for graph_type in sorted(os.listdir(mdir)):
+            gdir = os.path.join(mdir, graph_type)
+            perm_dir = os.path.join(gdir, "Permutations")
+            if not os.path.isdir(perm_dir):
+                continue
+            for name in os.listdir(perm_dir):
+                hit = SIM_RE.search(name)
+                if not hit:
+                    continue
+                base = name[: hit.start()]
+                if "_permutations_" not in base:
+                    continue
+                prefix, stem = base.split("_permutations_", 1)
+                found[(gdir, prefix, stem)] = True
+    return sorted(found)
+
+
+def cell_frame(gdir, prefix, stem):
+    """One row per graph of a cell: measured timing where it exists, else rebuilt.
+
+    `Timing_Reconstructed` is 1 for a row whose clock could not be recovered --
+    the three time columns and `Iterations` are then NaN, so a table that reports
+    execution time can exclude those rows explicitly instead of averaging over a
+    silently smaller sample. Everything else in the row comes from the restart
+    files either way, so the scores are never reconstructed, only the timing is
+    absent.
+    """
+    perm_dir = os.path.join(gdir, "Permutations")
+    rebuilt, _ = cell_rows(perm_dir, prefix, stem)
+    if not rebuilt:
+        return None
+    rebuilt = pd.DataFrame(rebuilt, columns=HEADER).replace("", np.nan)
+
+    timing_path = os.path.join(gdir, f"{prefix}_time_{stem}.csv")
+    if not os.path.exists(timing_path):
+        return rebuilt
+
+    try:
+        measured = pd.read_csv(timing_path)
+    except Exception as exc:
+        print(f"  unreadable timing file {timing_path} ({exc}), rebuilt instead")
+        return rebuilt
+    if "Graph_Index" not in measured.columns:
+        return rebuilt
+    if "Timing_Reconstructed" not in measured.columns:
+        measured["Timing_Reconstructed"] = 0
+    have = set(measured["Graph_Index"].astype(int))
+    missing = rebuilt[~rebuilt["Graph_Index"].astype(int).isin(have)]
+    if missing.empty:
+        return measured
+    return pd.concat([measured, missing], ignore_index=True).sort_values(
+        "Graph_Index", kind="stable").reset_index(drop=True)
+
+
 def collect_results(base_dir, output_file):
-    """
-    Collect all CSV result files, add metadata, and combine into a single CSV.
-    
-    Args:
-        base_dir: Directory to search for CSV files
-        output_file: Path to save the combined CSV
-    """
+    """Collect every solved cell, add metadata, and combine into a single CSV."""
     all_results = []
-    
-    # Find all CSV files in the directory and subdirectories
-    csv_files = glob.glob(os.path.join(base_dir, "**", "*.csv"), recursive=True)
-    
-    for file_path in csv_files:
+    reconstructed_cells = 0
+
+    for gdir, prefix, stem in cells_in_tree(base_dir):
+        timing_path = os.path.join(gdir, f"{prefix}_time_{stem}.csv")
         try:
-            # Skip the output file if it already exists
-            if os.path.abspath(file_path) == os.path.abspath(output_file):
-                continue
-                
-            # Skip files that contain "Permutations" in their path
-            if "Permutations" in file_path:
-                # print(f"Skipping permutation file: {file_path}")
+            df = cell_frame(gdir, prefix, stem)
+            if df is None or df.empty:
+                print(f"  no readable restart files for {prefix} {stem}")
                 continue
 
-            # Take only the per-cell timing files, which every runner writes as
-            # `{algo}_time_{stem}.csv` (`collect_results_for_file`). Globbing all
-            # CSVs instead swept in SGTS-A's per-graph bandit logs,
-            # `tabu_hybrid_{stem}_arms_sim{i}.csv`, which sit beside the timing
-            # file rather than under Permutations/ -- 4400 of them, giving
-            # tabu_hybrid 26400 rows against every other method's 4400.
-            if "_time_" not in os.path.basename(file_path):
-                continue
-                
-            # Read the CSV file
-            df = pd.read_csv(file_path)
-
-            # Extract graph metadata
-            graph_type, size, density, optimization_method, rewired = extract_graph_info(file_path)
+            graph_type, size, density, optimization_method, rewired = \
+                extract_graph_info(timing_path)
 
             # Order statistics under S', recomputed from the per-restart files
             # because the runners rank restarts by S. Merged on Graph_Index rather
-            # than assumed row-aligned; a method whose per-restart files are
-            # missing or unparseable simply gets NaNs and a warning.
-            if "Min_Value" in df.columns:
-                stats = sprime_stats_for_file(file_path, size)
-                if stats is None:
-                    print(f"  no per-restart S' recoverable for {file_path}")
-                else:
-                    df = df.merge(stats, on="Graph_Index", how="left")
-                    missing = int(df["SPrime_min"].isna().sum())
-                    if missing:
-                        print(f"  {missing} graphs without per-restart data in {file_path}")
+            # than assumed row-aligned; a cell whose per-restart files are
+            # unparseable simply gets NaNs and a warning.
+            stats = sprime_stats_for_file(timing_path, size)
+            if stats is None:
+                print(f"  no per-restart S' recoverable for {timing_path}")
+            else:
+                df = df.merge(stats, on="Graph_Index", how="left")
+                absent = int(df["SPrime_min"].isna().sum())
+                if absent:
+                    print(f"  {absent} graphs without per-restart data in {timing_path}")
 
-            # Add metadata columns
             df['graph_type'] = graph_type
             df['size'] = size
             df['density'] = density
             df['optimization_method'] = optimization_method
             df['rewired'] = rewired
-            df['source_file'] = os.path.basename(file_path)
-            
-            # Append to our collection
+            df['source_file'] = os.path.basename(timing_path)
+
             all_results.append(df)
-            print(f"Processed: {file_path}")
-            
+            rebuilt_rows = int(df.get("Timing_Reconstructed", pd.Series(0)).fillna(0).sum())
+            reconstructed_cells += bool(rebuilt_rows)
+            note = f"  ({rebuilt_rows} rows without a clock)" if rebuilt_rows else ""
+            print(f"Processed: {timing_path}{note}")
+
         except Exception as e:
-            print(f"Error processing {file_path}: {e}")
-    
+            print(f"Error processing {timing_path}: {e}")
+
     if not all_results:
-        print("No CSV files found to process.")
+        print("No solved cells found to process.")
         return
-    
-    # Combine all results
+
     combined_df = pd.concat(all_results, ignore_index=True)
-    
-    # Save to output file
     combined_df.to_csv(output_file, index=False)
     print(f"Combined results saved to {output_file}")
     print(f"Total rows: {len(combined_df)}")
+    print(f"Cells with reconstructed timing rows: {reconstructed_cells}")
+
 
 if __name__ == "__main__":
     base_directory = Path(__file__).parent.parent

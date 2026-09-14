@@ -5,7 +5,7 @@
 #PBS -l walltime=48:00:00
 #PBS -j oe
 
-# Large-graph hyperparameter search (R4.4, compute-06).
+# Large-graph hyperparameter search.
 #
 # The adopted parameters were tuned at n <= 100 against a tuned iteration count.
 # The scalability experiment runs at n = 200..2000 against a fixed wall budget,

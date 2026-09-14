@@ -5,7 +5,7 @@
 #PBS -l walltime=12:00:00
 #PBS -j oe
 
-# Clamp-only SGSA control (compute-07 step 4).
+# Clamp-only SGSA control.
 #
 # Runs the submitted SGSA implementation with the submitted hyperparameters and
 # exactly one change -- the identity permutation is barred -- so the response

@@ -25,6 +25,9 @@ Setting `candidate_fraction=1.0` scans everything and so reduces exactly to the
 plain arm; `tests/test_tabu.py` asserts that.
 """
 
+import hashlib
+import os
+
 import networkx as nx
 import numpy as np
 
@@ -34,10 +37,67 @@ from ..utils.objective import blend_similarity, guidance_matrices, restart_key
 
 CENTRALITIES = ("eigenvector", "betweenness", "degree", "clustering")
 
+#: What the guidance is allowed to know, for the ablation that answers "is the
+#: centrality information doing the work?" without arguing about parameter
+#: values. Every guided arm's tuned strength can look near-zero on its own
+#: search scale and still matter -- SGQSA's does, because at a barycenter init an
+#: arbitrarily small linear term decides which vertex Frank-Wolfe takes first --
+#: so the strength is the wrong thing to read. Degrading the *information* while
+#: holding the code path, the restart count, the budget and the random stream
+#: fixed is the thing that is not open to interpretation.
+#:
+#:   real      the four measures as published
+#:   shuffled  the same values on the wrong nodes: identical marginal
+#:             distribution, identical M, only the node-structure association
+#:             destroyed. A permutation rather than a fresh random draw so no
+#:             scale-matching argument is needed -- the control cannot be
+#:             dismissed as "the random matrix was the wrong size".
+#:   uniform   every node equally central, so M is constant and the guidance
+#:             carries nothing. This is the honest off arm: it still runs the
+#:             guided code path with the guided restart count, which
+#:             `candidate_fraction=1` does too, but which comparing against the
+#:             *plain* arm does not.
+#:   uniform_fp  as `uniform`, but keeping the zeroed diagonal. The gap between
+#:             the two is the part of the guidance that is not centrality at
+#:             all: with M[i,i] = 0 the gain penalises any swap that creates a
+#:             fixed point and rewards one that breaks it, whatever the
+#:             centralities say. The smoke run made this necessary -- mean F/n
+#:             was 0.065 under `uniform` against 0.015 under `real`, so a
+#:             three-arm design would have credited fixed-point repulsion to
+#:             centrality.
+GUIDANCE_CONTROLS = ("real", "shuffled", "uniform", "uniform_fp")
+GUIDANCE_CONTROL = os.environ.get("SYM_GUIDANCE_CONTROL", "real").lower() or "real"
+if GUIDANCE_CONTROL not in GUIDANCE_CONTROLS:
+    raise SystemExit(
+        f"SYM_GUIDANCE_CONTROL must be one of {GUIDANCE_CONTROLS}, "
+        f"got {GUIDANCE_CONTROL!r}"
+    )
+
+
+def _shuffle_seed(A, centrality_type):
+    """A seed that is a function of the graph and the measure, and nothing else.
+
+    The guidance must stay a function of the graph alone: `guidance_matrices`
+    caches one matrix per measure and hands it to every restart that asks, and
+    `guided_tabu` decides whether to take its single-stream branch by comparing
+    matrix identity. A per-call random shuffle would break both and would also
+    make the control's own restarts differ from the real arm's in more than the
+    information. Seeding per measure keeps the four shuffles independent, so the
+    control does not accidentally preserve the correlation between them.
+    """
+    digest = hashlib.sha256(np.ascontiguousarray(A, dtype=np.float64).tobytes())
+    digest.update(centrality_type.encode())
+    return int.from_bytes(digest.digest()[:8], "little")
+
 
 def centrality_values(A, centrality_type):
-    """The same four measures, computed the same way, as SGSA uses."""
-    G = nx.from_numpy_array(np.asarray(A))
+    """The same four measures, computed the same way, as SGSA uses.
+
+    Degraded first by `SYM_GUIDANCE_CONTROL` when it is not `real`; see
+    `GUIDANCE_CONTROLS`.
+    """
+    A = np.asarray(A)
+    G = nx.from_numpy_array(A)
     if centrality_type == "betweenness":
         c = nx.betweenness_centrality(G)
     elif centrality_type == "degree":
@@ -48,39 +108,59 @@ def centrality_values(A, centrality_type):
         if centrality_type != "eigenvector":
             raise ValueError(f"unknown centrality type {centrality_type!r}")
         c = eigenvector_centrality_safe(G)
-    return np.array([c[i] for i in range(len(c))], dtype=float)
+    values = np.array([c[i] for i in range(len(c))], dtype=float)
+
+    if GUIDANCE_CONTROL == "shuffled":
+        rng = np.random.default_rng(_shuffle_seed(A, centrality_type))
+        values = values[rng.permutation(values.size)]
+    elif GUIDANCE_CONTROL in ("uniform", "uniform_fp"):
+        # Zeros, not the mean: only the *differences* are read, so any constant
+        # gives the same matrix.
+        values = np.zeros_like(values)
+    return values
 
 
 def similarity_matrix(A, centrality_type="eigenvector", beta=0.1):
     """M[i,j] = 1 / (beta + |c_i - c_j|) off the diagonal, 0 on it.
 
-    The diagonal must be masked, and until 2026-08-02 it was not. A node is
-    perfectly centrality-similar to itself, so the unmasked M[i,i] = 1/beta is
-    the largest entry in the whole matrix -- and `make_gain` is
+    The diagonal must be masked. A node is perfectly centrality-similar to
+    itself, so an unmasked M[i,i] = 1/beta is the largest entry in the matrix --
+    and `make_gain` is
 
         gain[u,v] = M[u,s(v)] + M[v,s(u)] - M[u,s(u)] - M[v,s(v)]
 
-    so both halves then pull the same way: a swap that *creates* a fixed point
-    collects the maximum available reward and sorts to the top of the candidate
-    list, while one that *breaks* an existing fixed point pays the maximum
-    available penalty and sorts to the bottom. Guidance became an explicit
-    identity attractor applied on every iteration, which is the degeneracy this
-    whole search is trying to avoid. Measured cost: at a pinned 1360-iteration
-    budget SGTS's median collapse violation was 0.168 against plain TS's 0.065,
-    2.6x worse, while its S' improved -- it was buying score with fixed points.
+    so both halves would pull the same way: a swap that creates a fixed point
+    collects the maximum reward and sorts to the top of the candidate list, one
+    that breaks an existing fixed point pays the maximum penalty and sorts to the
+    bottom, i.e. guidance becomes an identity attractor. Measured cost when it
+    was unmasked: at a pinned 1360-iteration budget SGTS's median collapse
+    violation was 0.168 against plain TS's 0.065 while its S' improved -- it was
+    buying score with fixed points.
 
-    `src/utils/objective.py` has always masked (`np.fill_diagonal(diff, 1e4)`,
-    giving M[i,i] ~ 1e-4), which is what SGSA and the guided PSO and DE arms use;
-    the tabu arm was the only guided method missing it, despite the docstring
-    here previously claiming equivalence with `sa_eigenvector_two_step.py`.
-    Exactly 0 rather than 1e-4 because the intent is "never reward a self-map",
-    and a hair above zero only obscures that.
+    `src/utils/objective.py` masks with `np.fill_diagonal(diff, 1e4)`, i.e.
+    M[i,i] ~ 1e-4; exactly 0 here, since the intent is never to reward a
+    self-map.
 
     The mask propagates to `mixture_similarity`, which blends matrices produced
     here, so its diagonal is zero too.
     """
     c = centrality_values(A, centrality_type)
     M = 1.0 / (beta + np.abs(c[:, None] - c[None, :]))
+    if GUIDANCE_CONTROL == "uniform":
+        # Left constant, diagonal included, which is the point of the arm. With
+        # equal centralities a zeroed diagonal would make M[u, sigma(u)] 0 at a
+        # fixed point and 1/beta elsewhere, turning `gain` into a pure
+        # fixed-point repellent -- a strong signal, just not a centrality one.
+        # A constant M is inert instead: `make_guidance` thresholds an all-equal
+        # gain and keeps every pair, and `robust_tabu`'s bias is guarded by
+        # `if sd > 0`, so both channels reduce to the plain scan while still
+        # spending the guided arm's restarts and random draws.
+        #
+        # `uniform_fp` falls through to the masking below: the same flat matrix
+        # with the zero diagonal, i.e. the fixed-point repulsion alone. The pair
+        # brackets how much of the guided arm's advantage is centrality and how
+        # much is that repulsion.
+        return M
     np.fill_diagonal(M, 0.0)
     return M
 
@@ -88,22 +168,17 @@ def similarity_matrix(A, centrality_type="eigenvector", beta=0.1):
 def mixture_similarity(A, weights, beta=0.1):
     """A weighted blend of the four similarity matrices.
 
-    The four centralities live on incomparable scales -- betweenness and
-    clustering are not commensurate with degree -- so a weighted average of the
-    raw values would be dominated by whichever happens to have the largest
-    spread. Each M_k is therefore rescaled to unit mean before blending, which
-    makes the weights a statement about how much each notion of structural
-    similarity contributes and nothing else.
+    The four centralities live on incomparable scales, so a weighted average of
+    the raw values would be dominated by whichever has the largest spread. Each
+    M_k is rescaled to unit mean before blending.
 
     The blend is taken over the similarity matrices rather than the centrality
     vectors because `make_guidance`'s gain is linear in M: the gain under a
     mixture is exactly the same mixture of the per-centrality gains, so a weight
     of 1 on one centrality reproduces that centrality's guidance exactly.
 
-    The blending itself is `src.utils.objective.blend_similarity`, which every
-    guided arm shares; this is that policy applied to tabu's own zero-diagonal
-    matrices. It was a second copy of the same eight lines until 2026-08-02, and
-    the shared version is where the two would otherwise drift apart.
+    The blending itself is `src.utils.objective.blend_similarity`, shared by
+    every guided arm, applied here to tabu's zero-diagonal matrices.
     """
     return blend_similarity(
         np.asarray(A, dtype=float), weights, beta, builder=similarity_matrix

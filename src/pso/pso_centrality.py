@@ -5,8 +5,7 @@ fourth velocity term pulling each particle toward assignments between nodes of
 similar centrality, exactly as SGSA biases its swap proposals and SGGA its
 mutations.
 
-Sharing the class rather than duplicating it is deliberate. compute-08 requires
-that a guided variant differ from its unguided counterpart *only* in the
+Sharing the class rather than duplicating it means a guided variant differs from its unguided counterpart *only* in the
 guidance: any divergence in swarm size, velocity clamp, decoding, stopping rule
 or feasible set would confound the ablation. Two separately maintained files
 drifted apart before -- the unguided runner ran 30000 iterations against the

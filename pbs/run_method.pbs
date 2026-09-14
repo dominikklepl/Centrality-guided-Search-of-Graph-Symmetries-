@@ -5,24 +5,20 @@
 #PBS -l walltime=48:00:00
 #PBS -j oe
 
-# Production run of one method over the whole test set, for the V2 revision.
+# Production run of one method over the whole test set.
 #
-# Differs from the V1 runs in two ways, both set here rather than in the run
-# scripts so the V1 behaviour stays the default:
-#   * hyperparameters/{method}_hyperopt/ now holds the V2 searches, tuned against
-#     S' with one vote per graph; the V1 parameters that produced the published
-#     results are kept in hyperparameters/superseded/{method}_hyperopt_v1/ and can
-#     be loaded back with SUFFIX pointing at a copy of them.
-#   * SOLUTIONS_DIR=solutions_v2 -> writes beside the published solutions/ tree
-#     instead of over it, so V1 and V2 can be diffed.
+# Set here rather than in the run scripts: the adopted parameters in
+# hyperparameters/{method}_hyperopt/ (SUFFIX loads an alternative set, e.g. a
+# copy of hyperparameters/superseded/), and SOLUTIONS_DIR=solutions_v2, which
+# writes beside the published solutions/ tree instead of over it.
 #
 # The run scripts parallelise internally over graphs with available_cores(),
 # which reads $NCPUS, so one job fills the whole chunk.
 #
 # A method too slow for one chunk is sharded over *cells* -- one shard owns a
 # whole `{stem}.p` and nobody else touches it, so the shards can run
-# concurrently against the same OUTDIR. **Every runner takes --num-tasks /
-# --task-index**, so any method can be fanned out over the chunk budget; GA,
+# concurrently against the same OUTDIR. Every runner takes --num-tasks /
+# --task-index, so any method can be fanned out over the chunk budget; GA,
 # SGGA, PSO and DE are simply the ones that need it. Sharding over graphs
 # cannot work: a cell's
 # `{algo}_time_{stem}.csv` is written from the graphs one invocation ran, and
@@ -46,8 +42,9 @@
 #
 # Variables:
 #   RUNNER      run_*.py entry point                     (required)
-#   SUFFIX      hyperparameter set to load, "" for the adopted V2 set  (default "")
+#   SUFFIX      hyperparameter set to load, "" for the adopted set  (default "")
 #   OUTDIR      solutions tree to write                  (default solutions_v2)
+#   TESTDIR     corpus to evaluate                       (default data/test)
 #   EXTRA       extra flags passed through to the runner (default empty)
 #   NUM_TASKS   shards to split the test set into        (default 1)
 #   TASK_INDEX  which shard this job runs, 0-based       (default 0)
@@ -57,11 +54,18 @@ source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
 RUNNER="${RUNNER:?set RUNNER=run_annealing.py|run_annealing_centrality.py|...}"
 SUFFIX="${SUFFIX:-}"
 OUTDIR="${OUTDIR:-solutions_v2}"
+TESTDIR="${TESTDIR:-data/test}"
 EXTRA="${EXTRA:-}"
 NUM_TASKS="${NUM_TASKS:-1}"
 TASK_INDEX="${TASK_INDEX:-0}"
 
 TAG="run_$(basename "$RUNNER" .py)${SUFFIX}"
+# A non-default corpus gets its own log name. Without this a timing run against
+# data/test_timing would `exec >` onto the log of the full-test run of the same
+# runner, which is the one record of what that job did.
+if [[ "$TESTDIR" != "data/test" ]]; then
+    TAG="${TAG}_$(basename "$TESTDIR")"
+fi
 if [[ "$NUM_TASKS" -gt 1 ]]; then
     TAG="${TAG}_${TASK_INDEX}of${NUM_TASKS}"
 fi
@@ -69,18 +73,20 @@ exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
 
 export SYM_PARAMS_SUFFIX="$SUFFIX"
 export SOLUTIONS_DIR="$OUTDIR"
+export SYM_TEST_DIR="$TESTDIR"
 
 echo "runner     : $RUNNER"
 echo "params     : hyperparameters/*_hyperopt${SUFFIX}"
 echo "solutions  : $OUTDIR"
+echo "corpus     : $TESTDIR"
 echo "cores      : $CORES"
 echo "shard      : $TASK_INDEX / $NUM_TASKS"
 echo "extra      : ${EXTRA:-none}"
 echo "started    : $(date -Is)"
 
-# Every runner accepts the pair (src.utils.experiment_utils.add_shard_args), but
-# they are still passed only when sharding was asked for, so an unsharded log
-# line stays identical to the V2 runs already on disk.
+# Every runner accepts the pair (src.utils.experiment_utils.add_shard_args); they
+# are passed only when sharding was asked for, so an unsharded log line stays
+# identical to the runs already on disk.
 SHARD_ARGS=()
 if [[ "$NUM_TASKS" -gt 1 ]]; then
     SHARD_ARGS=(--num-tasks "$NUM_TASKS" --task-index "$TASK_INDEX")

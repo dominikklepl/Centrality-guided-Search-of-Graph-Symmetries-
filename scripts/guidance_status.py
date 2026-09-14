@@ -183,7 +183,7 @@ def report(path, rows=None):
 def inert_distance(value, dist, off_end, observed):
     """Where the adopted value sits between the knob's inert and live bounds.
 
-    0 is the inert end, 1 the live one. Measured against the **declared** bounds,
+    0 is the inert end, 1 the live one. Measured against the declared bounds,
     which is what the table prints -- an earlier version used the observed span,
     so a knob the sampler had only explored in a narrow band read as "at the
     inert end" while the printed range said otherwise. And measured in the knob's

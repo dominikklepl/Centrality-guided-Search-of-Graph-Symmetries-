@@ -29,8 +29,8 @@ mkdir -p "$LOGDIR"
 # job's session, and a pbsdsh task that dies while its children are still
 # running leaves them reparented to init: full-CPU python processes on a node
 # PBS now reports as free. That is the failure the admin sees, and it has
-# happened on this cluster before (probe_scalability.py, 2026-08-01, 33 orphans
-# across five nodes). The workers are plain children here -- no setsid -- so a
+# happened on this cluster before (probe_scalability.py, 33 orphans across five
+# nodes). The workers are plain children here -- no setsid -- so a
 # kill on the list is enough; killing the group would be wrong, since with no
 # new session the group includes pbsdsh itself.
 WORKER_PIDS=()

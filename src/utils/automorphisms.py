@@ -8,8 +8,8 @@ none at all -- a real brain has no known automorphism, so outside ``pi_LR`` the
 SC comparison is S'-based. The public benchmark networks sit in between: they are
 sparse enough that their automorphism group is genuinely non-trivial *and* small
 enough to compute exactly. That yields a pass/fail criterion no other section of
-the paper has -- **does the method return a non-identity permutation with
-S' = 0?** -- and an orbit structure to score partial hits against.
+the paper has -- does the method return a non-identity permutation with
+S' = 0? -- and an orbit structure to score partial hits against.
 
 ``|Aut|`` comes from BLISS via ``python-igraph``, not from ``networkx``'s VF2:
 VF2 *enumerates* isomorphisms, and the US power grid has 5.1851e152 of them.

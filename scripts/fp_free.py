@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What does forbidding fixed points cost, for the methods that can forbid them?
 
-The stopping sweeps of 2026-08-01 showed that with unlimited compute the answer a
+The stopping sweeps showed that with unlimited compute the answer a
 method converges to is decided by where its fixed-point cap sits rather than by
 the algorithm: tabu search at n=100 reaches F = 98, exactly its `mfp = n-2`, and
 scores S' = 0.0203 against 0.1203 for its own non-collapsed solution on the same
@@ -9,7 +9,7 @@ graph. That is not the metric being gamed by a shrinking denominator -- D itself
 goes to 8.0 from 1184, because a near-identity almost commutes with A. It is the
 `B = A` degeneracy of the objective, softened but not removed by S'.
 
-The adopted response (Dominik, 2026-08-01) keeps the `F > n/2` rejection in the
+The adopted response keeps the `F > n/2` rejection in the
 tuning objective only and lets the tuner find a configuration that stays out of
 the collapse regime, on the grounds that a method that cannot is itself a result.
 This script is the companion experiment: rather than asking the tuner to avoid
@@ -27,7 +27,7 @@ Four arms need no code for it. SA and SGSA start from a derangement and
 rather than penalising it, so `fp=0` is a hard feasible set. TS and SGTS are the
 same by construction: `_random_start` is a derangement and the candidate scan
 masks with `F_new <= mfp` (src/tabu/tabu.py:142). The relaxation family (QSA,
-BASIN, PSO, DE, ACO) needs the diagonal forbidden in the relaxed variable as well
+BASIN, PSO, DE) needs the diagonal forbidden in the relaxed variable as well
 as in the rounding, and the GA family needs derangement-preserving operators;
 both are handled separately.
 
@@ -61,8 +61,8 @@ SEED = 42
 SA_STEPS = 30_000
 SA_RUNS = 4
 
-# Each tabu arm runs at its own tuned `iterations` (decision: Dominik,
-# 2026-08-01 -- the budget is a tuned parameter for TS, not a shared constant).
+# Each tabu arm runs at its own tuned `iterations` -- the budget is a tuned
+# parameter for TS, not a shared constant.
 # Both arms of *this* comparison hold it fixed, so the fp=0 / fp=None difference
 # is the constraint alone; the arms are not compared against each other here.
 TABU_RUNS = 4

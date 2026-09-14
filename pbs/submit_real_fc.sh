@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Submit the taboo-search arms over the real connectomes, both modalities and
-# both fixed-point arms (task card compute-02; the HCP functional half answers
-# the "does it recover hemispheric symmetry in FC, and does the symmetry carry
-# subject information" pair).
+# both fixed-point arms.
 #
 # Four solution trees, and they must stay four: is_already_processed() keys on
 # the output filename, so an fp=0 result written beside a capped one silently

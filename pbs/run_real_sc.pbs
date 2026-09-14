@@ -5,15 +5,14 @@
 #PBS -l walltime=72:00:00
 #PBS -j oe
 
-# Run one method over the real structural connectomes, for the V2 revision
-# (task card compute-02, reviewers R2.4 / R3 / R4.1).
+# Run one method over the real structural connectomes.
 #
 # Identical to pbs/run_method.pbs except for where the graphs come from and
 # where the solutions go:
 #   * SYM_TEST_DIR=data/real/graphs -> the AAL90 connectomes prepared by
 #     scripts/prepare_real_graphs.py, instead of the synthetic data/test tree.
 #   * SOLUTIONS_DIR=solutions_real  -> a separate tree, so neither solutions/
-#     (V1, published) nor solutions_v2/ (the synthetic V2 rerun) is touched.
+#     nor solutions_v2/ (the synthetic runs) is touched.
 #   * --graph-type $GRAPHTYPE      -> which modality. SC is the 88 structural
 #     connectomes; FC is the 1046 HCP functional ones prepared by
 #     scripts/prepare_hcp_graphs.py. An explicit type also means a stray pickle
@@ -49,7 +48,7 @@
 #
 # Variables:
 #   RUNNER      run_*.py entry point                     (required)
-#   SUFFIX      hyperparameter set to load, "" for the adopted V2 set  (default "")
+#   SUFFIX      hyperparameter set to load, "" for the adopted set  (default "")
 #   OUTDIR      solutions tree to write                  (default solutions_real)
 #   TESTDIR     graph tree to enumerate                  (default data/real/graphs)
 #   GRAPHTYPE   SC (structural) or FC (HCP functional)   (default SC)
@@ -58,11 +57,36 @@
 #   EXTRA       extra flags passed through to the runner (default empty)
 #   NUM_TASKS   shards to split the graph set into       (default 1)
 #   TASK_INDEX  which shard this job runs, 0-based       (default 0)
+#   FPFRAC      COLLAPSE_FRACTION override, e.g. 1.0     (default unset = 0.25)
+#   SEEDS       SYM_DERIVED_SEEDS, set to 1 for cohorts  (default unset)
+#
+# SEEDS=1 switches restart seeding from `42 + graph_index + restart` to a hash of
+# (file, graph index, restart). The default scheme collides across graphs --
+# restart i of graph k equals restart i-1 of graph k+1, so at 20 restarts two
+# adjacent graphs share 19 of their 20 initialisations. Harmless on the synthetic
+# set, where nothing is a per-graph quantity; not harmless on a cohort, where the
+# graph index is a *subject*, the enumeration order blocks by site, and the
+# per-subject quantities the analysis is built on would then be correlated
+# between neighbours for reasons unrelated to their brains. Set it for every real
+# cohort run; leave it unset for the synthetic set, where turning it on would
+# make everything already in solutions_v2/ irreproducible.
+#
+# FPFRAC exists for the benchmark networks, whose exact automorphisms are
+# near-identity (a single jazz twin swap has F/n = 0.990), so the adopted 0.25n
+# cap forbids every automorphism they have. FPFRAC=1.0 restores V1's fp = n-2,
+# which excludes the identity and nothing else. It is exported as
+# SYM_COLLAPSE_FRACTION, which src/utils/objective reads once at import, so it
+# reaches SA, the tabu defaults, restart_key, BASIN's memetic arm *and* the GA
+# islands (their workers re-import src.genetic_algorithm.fitness, which delegates
+# to the shared bound unless SYM_GA_MFP is set). That uniformity is the point:
+# only the TS family has a --max-fixed-points flag, so without this the arm would
+# differ per method and the comparison would be between plumbing. Never set it
+# for the connectomes or the synthetic set -- those are the 0.25n arm by adoption.
 #
 # DENSITY also accepts the OMST tokens, since they are just filename suffixes:
-# OMSTk2/k4/k7/k15. The data-driven `OMST` set and `OMSTk1` were dropped on
-# 2026-08-06 -- k=1 is a bare spanning tree and the GCE criterion picks it for 12
-# of the 88 subjects -- so those tokens no longer resolve to a pickle.
+# OMSTk2/k4/k7/k15. The data-driven `OMST` set and `OMSTk1` were dropped -- k=1
+# is a bare spanning tree and the GCE criterion picks it for 12 of the 88
+# subjects -- so those tokens no longer resolve to a pickle.
 #
 # The 20-restart sweep writes to its own tree, because is_already_processed()
 # keys on the output filename and would otherwise skip every graph that already
@@ -82,6 +106,8 @@ RESTARTS="${RESTARTS:-5}"
 EXTRA="${EXTRA:-}"
 NUM_TASKS="${NUM_TASKS:-1}"
 TASK_INDEX="${TASK_INDEX:-0}"
+FPFRAC="${FPFRAC:-}"
+SEEDS="${SEEDS:-}"
 
 # OUTDIR is in the tag because the two fixed-point arms differ only by their
 # solutions tree (and an --max-fixed-points 0 in EXTRA); without it the fp=0 job
@@ -93,11 +119,25 @@ fi
 if [[ "$NUM_TASKS" -gt 1 ]]; then
     TAG="${TAG}_${TASK_INDEX}of${NUM_TASKS}"
 fi
+# EXTRA is in the tag for the same reason OUTDIR is: two jobs differing only by a
+# flag would otherwise share a log. It matters for the graph-level shards of a
+# cohort (--graph-shards k, which NUM_TASKS above cannot see), where three jobs
+# run the same runner over the same density pickle and only EXTRA tells them
+# apart. Sanitised to [A-Za-z0-9_] so a flag cannot open a path.
+if [[ -n "$EXTRA" ]]; then
+    TAG="${TAG}_$(echo "$EXTRA" | tr -cs 'A-Za-z0-9' '_' | sed 's/^_//; s/_$//')"
+fi
 exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
 
 export SYM_PARAMS_SUFFIX="$SUFFIX"
 export SOLUTIONS_DIR="$OUTDIR"
 export SYM_TEST_DIR="$TESTDIR"
+if [[ -n "$FPFRAC" ]]; then
+    export SYM_COLLAPSE_FRACTION="$FPFRAC"
+fi
+if [[ -n "$SEEDS" ]]; then
+    export SYM_DERIVED_SEEDS="$SEEDS"
+fi
 
 echo "runner     : $RUNNER"
 echo "graphs     : $TESTDIR (type ${GRAPHTYPE}${DENSITY:+, density $DENSITY only})"
@@ -105,6 +145,8 @@ echo "params     : hyperparameters/*_hyperopt${SUFFIX}"
 echo "solutions  : $OUTDIR"
 echo "cores      : $CORES"
 echo "restarts   : $RESTARTS"
+echo "fp arm     : ${FPFRAC:+SYM_COLLAPSE_FRACTION=$FPFRAC (fp = min(frac*n, n-2))}${FPFRAC:-adopted 0.25n}"
+echo "seeds      : ${SEEDS:+derived per (file, graph, restart)}${SEEDS:-legacy 42+idx+restart (collides across graphs)}"
 echo "shard      : $TASK_INDEX / $NUM_TASKS"
 echo "extra      : ${EXTRA:-none}"
 echo "started    : $(date -Is)"
@@ -116,8 +158,8 @@ echo "started    : $(date -Is)"
 # --all is deliberately NOT passed: `run()` does `if args.all: args.graph_type =
 # None`, i.e. --all *overrides* --graph-type and sweeps every type under
 # SYM_TEST_DIR. That was invisible while data/real/graphs held only SC; with FC
-# beside it, an FC job silently re-ran all 88 SC graphs into the FC solutions
-# tree (caught 2026-08-07, jobs 45307-45312 killed and their trees deleted).
+# beside it, an FC job silently re-runs all 88 SC graphs into the FC solutions
+# tree.
 SELECT_ARGS=(--graph-type "$GRAPHTYPE")
 if [[ -n "$DENSITY" ]]; then
     SELECT_ARGS+=(--file "$TESTDIR/$GRAPHTYPE/${GRAPHTYPE}_nNodes90_density${DENSITY}.p")

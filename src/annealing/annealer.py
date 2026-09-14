@@ -49,7 +49,7 @@ class Annealer(object):
     # best. `None` runs the full `steps` count, which is what every published
     # result used, so the default changes nothing.
     #
-    # Added for the stopping protocol adopted on 2026-08-01: every method runs to
+    # The stopping protocol: every method runs to
     # its own stagnation stop under a cap high enough never to bind, and SA was
     # the only method with no stopping rule at all. It can take one because its
     # cooling law is a function of `step` alone (see below) and not of `steps`,

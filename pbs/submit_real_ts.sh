@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Submit the two taboo-search arms over the real structural connectomes
-# (task card compute-02, reviewers R2.4 / R3 / R4.1).
+# Submit the two taboo-search arms over the real structural connectomes.
 #
 # 88 subjects x 8 graph sets (5/10/15/40% thresholded, OMSTk2/4/7/15) = 704
 # graphs per arm, at the same 5 recorded restarts and the same 120000-iteration
@@ -25,7 +24,7 @@
 # wall-clock per arm on 32 cores. Walltime is set generously anyway because a
 # kill costs a resubmission and the runners resume.
 #
-# 2026-08-06: the data-driven OMST set and OMSTk1 are dropped (the GCE optimum is
+# The data-driven OMST set and OMSTk1 are dropped (the GCE optimum is
 # k=1, a bare spanning tree, for 12 of 88 subjects, and k=2 for the other 76 --
 # so both sets measure tree artefacts), the proportional thresholds are now
 # MST-seeded so no subject is disconnected, and 10% is added. Only the 5% set

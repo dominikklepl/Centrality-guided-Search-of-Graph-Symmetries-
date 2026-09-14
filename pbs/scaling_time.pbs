@@ -5,7 +5,7 @@
 #PBS -l walltime=72:00:00
 #PBS -j oe
 
-# Unbudgeted time-scaling experiment (R4.4, compute-06).
+# Unbudgeted time-scaling experiment.
 #
 # The companion to pbs/scalability.pbs, and the one that answers the scaling
 # question directly. There, every method gets the same wall budget per graph and
@@ -36,8 +36,6 @@
 #
 # GA and SGGA already fail or time out at every size the probe covered. Submit
 # them anyway -- "did not complete" is the finding -- but expect no curve.
-# ACO/SGACO have no tuned parameters until 44880/44881 land; they error out
-# until then.
 #
 # Submit one method:
 #   qsub -v METHOD=annealing pbs/scaling_time.pbs

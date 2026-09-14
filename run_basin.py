@@ -18,6 +18,7 @@ sys.path.append(PROJECT_ROOT)
 # Import utility functions
 from src.utils.experiment_utils import (  # noqa: E402
     add_shard_args,
+    restart_seed,
     shard_cells,
     hyperparams_path,
     get_all_test_files,
@@ -171,7 +172,7 @@ def process_graph(args_tuple):
         all_run_times = []
         
         # Set up random number generator for seeds
-        rng = np.random.default_rng(seed)
+        rng = np.random.default_rng(restart_seed(graph_file, graph_idx, 0, seed))
         seeds = rng.integers(0, 2**32, size=num_restarts)
         
         # Run optimization with multiple restarts

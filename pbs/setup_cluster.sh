@@ -1,15 +1,12 @@
 #!/bin/bash
-# One-off setup of the V2 working copy on umbriel. Run from the project root
+# One-off setup of the working copy on umbriel. Run from the project root
 # on the workstation:
 #
 #     bash pbs/setup_cluster.sh
 #
-# Creates $REMOTE_DIR on the cluster as a real git working copy (so V2 results
-# carry a commit hash -- the V1 runs did not, which is what repro-01 is about),
-# then builds a python 3.11 venv with uv and installs the requirements.
-#
-# The old ~/finding_symmetries is left untouched. It is an rsync'd snapshot
-# from February 2026 with no .git, still using the pre-rename `grass` naming.
+# Creates $REMOTE_DIR on the cluster as a real git working copy, so results
+# carry a commit hash, then builds a python 3.11 venv with uv and installs the
+# requirements.
 #
 # Path follows the umbriel convention of ~/projects/<project>/.
 
@@ -24,15 +21,14 @@ LOCAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 echo "==> syncing $LOCAL_DIR -> $REMOTE:$REMOTE_DIR"
 
 # .git is included on purpose so the working copy knows its own commit.
-# Excluded: the V1 archive (large, not needed to run), the Overleaf tree
+# Excluded: the archive (large, not needed to run), the Overleaf tree
 # (separate remote, gitignored), and any local venv.
 #
 # Also excluded: everything the cluster itself writes. This is --delete, so a
-# remote-only directory is destroyed on the next sync -- which is exactly what
-# happened on 2026-07-29, when re-running this script mid-experiment wiped the
-# finished sa/qsa S' hyperparameter dirs (recovered from the Optuna journals via
-# scripts/hyperopt_finalize.py). Anything produced on the cluster belongs on
-# this list; pull it down with rsync in the other direction instead.
+# remote-only directory is destroyed on the next sync: re-running this script
+# mid-experiment wipes finished hyperparameter dirs (recoverable from the Optuna
+# journals via scripts/hyperopt_finalize.py). Anything produced on the cluster
+# belongs on this list; pull it down with rsync in the other direction instead.
 # --rsync-path creates the parent directory; rsync itself only creates the last
 # path component, so ~/projects/ would otherwise have to exist already.
 rsync -az --delete --info=stats1 \

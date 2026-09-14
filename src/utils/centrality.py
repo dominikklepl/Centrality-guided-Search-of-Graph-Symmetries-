@@ -6,7 +6,7 @@ it was catching -- ``eigenvector_centrality_numpy`` raises
 ``nx.AmbiguousSolution`` on any disconnected graph, so a graph that failed to
 converge *and* was disconnected killed the worker instead of being caught. That
 is the crash in ``logs/run_run_tabu_centrality.err`` and
-``logs/run_run_annealing_centrality.err`` of 2026-08-04.
+``logs/run_run_annealing_centrality.err``.
 
 The disconnected graphs are not a data bug. Three generator-correct mechanisms
 produce all 246 of them (see ``src/data/graph_sampling.py``):

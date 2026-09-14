@@ -4,7 +4,7 @@
 Two departures from the other searches, both because this method is a
 composition of two already-tuned ones rather than a new algorithm:
 
-1. **The space is narrowed to what the composition changes.** The structural
+1. The space is narrowed to what the composition changes. The structural
    BASIN penalties -- gamma, lambda_l2, lambda_ortho, the scheduler, the
    initialisation and the embedding parametrisation -- are frozen at the
    adopted BASIN configuration. What is searched is the five quantities whose
@@ -16,7 +16,7 @@ composition of two already-tuned ones rather than a new algorithm:
    rounded solution and the budget spent getting there are exactly the terms
    whose tuned values should be expected to move.
 
-2. **The sampler is warm-started** with `enqueue_trial`, at the composition of
+2. The sampler is warm-started with `enqueue_trial`, at the composition of
    the two adopted configurations and at two variants of it. TPE spends its
    first `n_startup_trials` on random points; seeding the queue with a
    configuration already known to be good means the surrogate is fitted around

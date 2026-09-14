@@ -9,7 +9,7 @@ manifest records the parameters and a hash of every file written.
     # the V2 test set: 28 cells x 100 samples
     python scripts/generate_graphs.py --split test --samples 100
 
-    # a larger-graph split for the scalability question (R4.4)
+    # a larger-graph split for the scalability question
     python scripts/generate_graphs.py --split test --samples 30 \
         --sizes 200 500 --lrm-sizes 200 500 --out-dir data/test_large
 
@@ -109,15 +109,10 @@ def sample_one(family, num_nodes, density, rewiring, seed):
         # `rewiring` is a percentage of the unrewired LRM's *edges*, so the
         # label means the same amount of damage at every (n, density).
         #
-        # v5 read it as a count of edges, which made the family useless: k=1..3
-        # leaves the planted half-swap at D = 8k, i.e. S' = 0.0008/0.0016/0.0024
-        # at n=100, and six of the nine reported methods hit that value exactly.
-        # An axis every method solves optimally ranks nothing. Measured against
-        # V1's stored test graphs (2026-08-09, plain TS at the adopted V2
-        # parameters), V1's rew1/2/3 sit at roughly 10/20/30 percent of the
-        # edges -- 23x to 75x harder in S' than v5's rew1/2/3 -- which is where
-        # this grid comes from and what makes the LRM cells comparable to the
-        # published V1 numbers again.
+        # Read as a count of edges instead, k=1..3 leaves the planted half-swap
+        # at D = 8k, i.e. S' = 0.0008/0.0016/0.0024 at n=100, which six of the
+        # nine reported methods hit exactly -- an axis every method solves
+        # optimally ranks nothing.
         #
         # `m` comes from the unrewired LRM at the same seed. The sampler reseeds
         # the global RNG on entry, so drawing it twice is deterministic and the
