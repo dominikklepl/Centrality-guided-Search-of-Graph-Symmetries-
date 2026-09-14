@@ -1,0 +1,44 @@
+
+\begin{longtable}[t]{llrrrrrlll}
+\caption{\label{tab:basin-ablation}BASIN component ablation: each arm is the adopted plain-BASIN configuration with one component removed, paired against the reference arm per graph and tested per cell (Wilcoxon signed-rank, BH within arm across that arm's cells). \emph{Helped} counts cells where removal won on more graphs than it lost. Positive $r$ favours removal. \texttt{no\_l2}, \texttt{no\_ortho} and \texttt{no\_centrality} are absent because the tuner already set all three weights to zero, so each would reproduce the reference row exactly.}\\
+\toprule
+Arm & Family & Cells & Graphs & Helped & Sig.\ helped & Sig.\ hurt & Win rate & Tie rate & Median $r$\\
+\midrule
+m\_1000 & BA & 6 & 600 & 2 & 0 & 2 & 0.267 & 0.415 & -0.153\\
+m\_1000 & ER & 6 & 600 & 2 & 0 & 1 & 0.280 & 0.375 & -0.127\\
+m\_1000 & LRM & 16 & 1600 & 7 & 0 & 1 & 0.217 & 0.583 & +0.075\\
+m\_1000 & MMM & 16 & 1600 & 6 & 0 & 1 & 0.088 & 0.803 & -0.271\\
+m\_4000 & BA & 6 & 600 & 1 & 0 & 2 & 0.247 & 0.400 & -0.252\\
+m\_4000 & ER & 6 & 600 & 2 & 0 & 1 & 0.298 & 0.345 & -0.120\\
+m\_4000 & LRM & 16 & 1600 & 3 & 0 & 1 & 0.204 & 0.569 & -0.122\\
+m\_4000 & MMM & 16 & 1600 & 3 & 0 & 7 & 0.056 & 0.774 & -0.730\\
+m\_4668 & BA & 6 & 600 & 1 & 0 & 0 & 0.257 & 0.390 & -0.199\\
+m\_4668 & ER & 6 & 600 & 2 & 0 & 1 & 0.308 & 0.360 & -0.056\\
+m\_4668 & LRM & 16 & 1600 & 2 & 0 & 2 & 0.189 & 0.579 & -0.110\\
+m\_4668 & MMM & 16 & 1600 & 3 & 0 & 7 & 0.054 & 0.769 & -0.845\\
+m\_500 & BA & 6 & 600 & 1 & 0 & 0 & 0.262 & 0.425 & -0.133\\
+m\_500 & ER & 6 & 600 & 1 & 0 & 0 & 0.290 & 0.377 & -0.156\\
+m\_500 & LRM & 16 & 1600 & 8 & 0 & 0 & 0.223 & 0.584 & +0.135\\
+m\_500 & MMM & 16 & 1600 & 7 & 0 & 0 & 0.094 & 0.804 & -0.030\\
+m\_equal\_n & BA & 6 & 600 & 2 & 1 & 3 & 0.277 & 0.338 & -0.164\\
+m\_equal\_n & ER & 6 & 600 & 1 & 1 & 4 & 0.222 & 0.242 & -0.632\\
+m\_equal\_n & LRM & 16 & 1600 & 3 & 0 & 5 & 0.169 & 0.509 & -0.279\\
+m\_equal\_n & MMM & 16 & 1600 & 10 & 3 & 3 & 0.129 & 0.704 & +0.245\\
+m\_small & BA & 6 & 600 & 0 & 0 & 4 & 0.092 & 0.215 & -0.910\\
+m\_small & ER & 6 & 600 & 0 & 0 & 6 & 0.072 & 0.125 & -0.997\\
+m\_small & LRM & 16 & 1600 & 0 & 0 & 13 & 0.031 & 0.333 & -0.976\\
+m\_small & MMM & 16 & 1600 & 2 & 0 & 13 & 0.059 & 0.427 & -0.734\\
+no\_dstoch & BA & 6 & 600 & 0 & 0 & 6 & 0.020 & 0.082 & -1.000\\
+no\_dstoch & ER & 6 & 600 & 0 & 0 & 6 & 0.022 & 0.083 & -0.999\\
+no\_dstoch & LRM & 16 & 1600 & 0 & 0 & 12 & 0.013 & 0.347 & -1.000\\
+no\_dstoch & MMM & 16 & 1600 & 0 & 0 & 16 & 0.033 & 0.459 & -0.951\\
+no\_fixed\_point & BA & 6 & 600 & 1 & 0 & 5 & 0.123 & 0.000 & -0.968\\
+no\_fixed\_point & ER & 6 & 600 & 0 & 0 & 6 & 0.068 & 0.000 & -1.000\\
+no\_fixed\_point & LRM & 16 & 1600 & 0 & 0 & 12 & 0.028 & 0.286 & -1.000\\
+no\_fixed\_point & MMM & 16 & 1600 & 6 & 4 & 8 & 0.154 & 0.572 & -0.585\\
+rounding\_hungarian & BA & 6 & 600 & 0 & 0 & 3 & 0.000 & 0.902 & -1.000\\
+rounding\_hungarian & ER & 6 & 600 & 0 & 0 & 4 & 0.000 & 0.898 & -1.000\\
+rounding\_hungarian & LRM & 16 & 1600 & 0 & 0 & 4 & 0.000 & 0.940 & -1.000\\
+rounding\_hungarian & MMM & 16 & 1600 & 0 & 0 & 1 & 0.000 & 0.968 & -1.000\\
+\bottomrule
+\end{longtable}

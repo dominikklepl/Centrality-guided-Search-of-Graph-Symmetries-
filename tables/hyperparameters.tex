@@ -1,0 +1,198 @@
+\begin{longtable}{llr}
+\caption{Adopted V2 configuration of every reported method, read from the pickles the runners load.}\\
+\toprule
+Method & Parameter & Value \\
+\midrule
+\endhead
+SA & temp & 0.001825 \\
+ & steps & 1000000 \\
+ & patience & 40000 \\
+\addlinespace
+SGSA & temp & 0.002681 \\
+ & probability\_constant & 0.003486 \\
+ & division\_constant & 0.2776 \\
+ & guidance\_blend & mixture \\
+ & weights.eigenvector & 0.0165 \\
+ & weights.betweenness & 0.1795 \\
+ & weights.degree & 0.7073 \\
+ & weights.clustering & 0.425 \\
+ & centrality\_type & mixture \\
+ & steps & 1000000 \\
+ & patience & 40000 \\
+ & runs & 4 \\
+\addlinespace
+GA & pcx & 0.1022 \\
+ & pmut & 0.3979 \\
+ & elite\_frac & 0.3737 \\
+ & tournament\_size & 2 \\
+ & stagnation\_limit & 50 \\
+ & restart\_period & 10 \\
+ & cx\_order\_p & 0.3 \\
+ & N & 90 \\
+ & steps & 100 \\
+ & elite\_size & 34 \\
+ & islands & 10 \\
+\addlinespace
+SGGA & pcx & 0.05032 \\
+ & pmut & 0.3136 \\
+ & elite\_frac & 0.3928 \\
+ & tournament\_size & 2 \\
+ & random\_mutation\_p & 0.3441 \\
+ & mismatch\_norm & published \\
+ & guidance\_weight & 8.324 \\
+ & stagnation\_limit & 50 \\
+ & restart\_period & 10 \\
+ & cx\_order\_p & 0.3 \\
+ & N & 90 \\
+ & steps & 100 \\
+ & elite\_size & 35 \\
+ & islands & 10 \\
+\addlinespace
+TS & iterations & 30000 \\
+ & tenure\_lo\_ratio & 1.247 \\
+ & tenure\_span & 0.0001928 \\
+ & seed & 42 \\
+ & patience & -- \\
+\addlinespace
+SGTS & iterations & 7500 \\
+ & tenure\_lo\_ratio & 0.8882 \\
+ & tenure\_span & 0.5701 \\
+ & seed & 42 \\
+ & patience & -- \\
+ & runs & 16 \\
+ & policy & ucb1 \\
+ & arms.0.0 & plain \\
+ & arms.0.1 & -- \\
+ & arms.0.2 & 1 \\
+ & arms.0.3 & 0 \\
+ & arms.1.0 & bias\_lo \\
+ & arms.1.1 & bias \\
+ & arms.1.2 & 1 \\
+ & arms.1.3 & 0.05225 \\
+ & arms.2.0 & bias\_hi \\
+ & arms.2.1 & bias \\
+ & arms.2.2 & 1 \\
+ & arms.2.3 & 1 \\
+ & arms.3.0 & mask \\
+ & arms.3.1 & mask \\
+ & arms.3.2 & 0.08797 \\
+ & arms.3.3 & 0 \\
+ & beta & 0.005342 \\
+ & centrality\_type & mixture \\
+ & weights.eigenvector & 0.6402 \\
+ & weights.betweenness & 0.5854 \\
+ & weights.degree & 0.8306 \\
+ & weights.clustering & 0.1887 \\
+ & ucb\_c & 0.2131 \\
+\addlinespace
+QSA & c & 1.792 \\
+ & init\_method & random\_doubly\_stochastic \\
+ & tol & 9.838e-10 \\
+ & max\_iter & 100000 \\
+ & n\_runs & 12 \\
+\addlinespace
+SGQSA & c & 1.002 \\
+ & init\_method & random\_doubly\_stochastic \\
+ & tol & 1.939e-09 \\
+ & max\_iter & 100000 \\
+ & n\_runs & 12 \\
+ & centrality\_division\_constant & 0.01722 \\
+ & guidance\_blend & mixture \\
+ & centrality\_weight & 0.05628 \\
+ & weights.eigenvector & 0.7047 \\
+ & weights.betweenness & 0.1146 \\
+ & weights.degree & 0.1809 \\
+ & weights.clustering & 0.8819 \\
+ & centrality\_type & mixture \\
+\addlinespace
+BASIN & learning\_rate & 0.001077 \\
+ & init\_method & random \\
+ & fixed\_point\_penalty\_weight & 1.225 \\
+ & beta & 4.766 \\
+ & m\_is\_ratio & yes \\
+ & m & 13.25 \\
+ & gamma & 0.06797 \\
+ & lambda\_l2 & 0 \\
+ & lambda\_ortho & 0 \\
+ & ortho\_form & column \\
+ & scheduler\_factor & -- \\
+ & scheduler\_patience & 10 \\
+ & max\_iter & 4000 \\
+ & n\_runs & 4 \\
+\addlinespace
+SGBASIN & learning\_rate & 5.361e-05 \\
+ & init\_method & random \\
+ & fixed\_point\_penalty\_weight & 0.07294 \\
+ & beta & 6.976 \\
+ & m\_is\_ratio & no \\
+ & m & 4668 \\
+ & gamma & 0.07129 \\
+ & lambda\_l2 & 0 \\
+ & lambda\_ortho & 3.838e-05 \\
+ & ortho\_form & auto \\
+ & scheduler\_factor & -- \\
+ & scheduler\_patience & 10 \\
+ & centrality\_division\_constant & 1.977 \\
+ & guidance\_blend & all \\
+ & centrality\_weight & 0.01996 \\
+ & weights & -- \\
+ & centrality\_type & all \\
+ & max\_iter & 4000 \\
+ & n\_runs & 4 \\
+\addlinespace
+PSO & n\_particles & 55 \\
+ & inertia\_weight & 0.6432 \\
+ & inertia\_weight\_final & 0.6186 \\
+ & cognitive\_weight & 2.598 \\
+ & social\_weight & 1.081 \\
+ & v\_max & 0.9008 \\
+ & max\_iter & 40000 \\
+ & patience & 3200 \\
+ & n\_runs & 4 \\
+ & metric & sprime \\
+\addlinespace
+SGPSO & n\_particles & 60 \\
+ & inertia\_weight & 0.9394 \\
+ & inertia\_weight\_final & 0.3229 \\
+ & cognitive\_weight & 2.998 \\
+ & social\_weight & 1.264 \\
+ & v\_max & 0.1327 \\
+ & centrality\_division\_constant & 0.001667 \\
+ & guidance\_blend & mixture \\
+ & centrality\_weight & 0.1456 \\
+ & weights.eigenvector & 0.7223 \\
+ & weights.betweenness & 0.4501 \\
+ & weights.degree & 0.8799 \\
+ & weights.clustering & 0.3524 \\
+ & centrality\_type & mixture \\
+ & max\_iter & 40000 \\
+ & patience & 3200 \\
+ & n\_runs & 4 \\
+ & metric & sprime \\
+\addlinespace
+DE & pop\_size & 59 \\
+ & F & 0.329 \\
+ & CR & 0.8568 \\
+ & max\_iter & 40000 \\
+ & patience & 1600 \\
+ & n\_runs & 4 \\
+ & metric & sprime \\
+\addlinespace
+SGDE & pop\_size & 80 \\
+ & F & 1.498 \\
+ & CR & 0.06849 \\
+ & centrality\_division\_constant & 0.3674 \\
+ & guidance\_blend & mixture \\
+ & centrality\_weight & 3.616 \\
+ & weights.eigenvector & 0.2477 \\
+ & weights.betweenness & 0.8753 \\
+ & weights.degree & 0.6293 \\
+ & weights.clustering & 0.9443 \\
+ & centrality\_type & mixture \\
+ & max\_iter & 40000 \\
+ & patience & 1600 \\
+ & n\_runs & 4 \\
+ & metric & sprime \\
+\addlinespace
+\bottomrule
+\end{longtable}

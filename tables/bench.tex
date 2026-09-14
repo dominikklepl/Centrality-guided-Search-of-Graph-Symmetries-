@@ -1,0 +1,37 @@
+
+\begin{longtable}[t]{llrlllllrlr}
+\caption{\label{tab:bench-tex}Public benchmark networks, uncapped fixed-point arm. An absent row is an exclusion, not a zero. `Min nodes to fix' is the exact distance to the nearest automorphism and exists for JAZZ only; elsewhere the group is too large to enumerate, and `Min twin nodes to fix' -- the same distance to the twin subgroup, computable everywhere and equal to it on JAZZ -- is reported instead. $F/n$ is the median fixed-point fraction of the uncapped arm.}\\
+\toprule
+Network & Method & Restarts & Exact rate & Best $S'$ & Median $S'$ & Median $F/n$ & Orbit recovery & Min misplaced edges & Min nodes to fix & Min twin nodes to fix\\
+\midrule
+JAZZ & TS & 20 & 0.80 & 0.00000 & 0.00000 & 0.929 & 0.832 & 0 & 0 & 0\\
+JAZZ & SGTS & 20 & 0.80 & 0.00000 & 0.00000 & 0.929 & 0.907 & 0 & 0 & 0\\
+JAZZ & SA & 20 & 0.70 & 0.00000 & 0.00000 & 0.939 & 0.679 & 0 & 0 & 0\\
+JAZZ & SGGA & 20 & 0.65 & 0.00000 & 0.00000 & 0.929 & 0.896 & 0 & 0 & 0\\
+JAZZ & GA & 20 & 0.35 & 0.00000 & 0.09670 & 0.265 & 0.425 & 0 & 0 & 0\\
+JAZZ & QSA & 20 & 0.00 & 0.00521 & 0.00619 & 0.813 & 0.854 & 32 & 20 & 20\\
+JAZZ & SGQSA & 20 & 0.00 & 0.00648 & 0.00724 & 0.773 & 0.943 & 48 & 27 & 27\\
+JAZZ & SGSA & 20 & 0.00 & 0.02133 & 0.03910 & 0.467 & 0.714 & 248 & 60 & 60\\
+JAZZ & BASIN & 20 & 0.00 & 0.08300 & 0.08656 & 0.015 & 0.382 & 1618 & 187 & 187\\
+JAZZ & Random & 20 & 0.00 & 0.22910 & 0.23072 & 0.010 & 0.007 & 4468 & 193 & 193\\
+PDZ & SGQSA & 20 & 0.00 & 0.00763 & 0.00893 & 0.022 & 0.171 & 98 & -- & 117\\
+PDZ & SGGA & 20 & 0.00 & 0.00666 & 0.00968 & 0.075 & 0.235 & 82 & -- & 79\\
+PDZ & SGTS & 20 & 0.00 & 0.00955 & 0.00997 & 0.056 & 0.233 & 122 & -- & 105\\
+PDZ & QSA & 20 & 0.00 & 0.00901 & 0.01040 & 0.003 & 0.043 & 116 & -- & 142\\
+PDZ & BASIN & 20 & 0.00 & 0.01180 & 0.01335 & 0.000 & 0.001 & 152 & -- & 160\\
+PDZ & TS & 20 & 0.00 & 0.01072 & 0.01336 & 0.006 & 0.048 & 138 & -- & 142\\
+PDZ & GA & 20 & 0.00 & 0.01475 & 0.01638 & 0.000 & 0.051 & 190 & -- & 146\\
+PDZ & DE & 20 & 0.00 & 0.01251 & 0.01994 & 0.177 & 0.167 & 130 & -- & 60\\
+PDZ & SGSA & 20 & 0.00 & 0.02687 & 0.02756 & 0.006 & 0.039 & 346 & -- & 152\\
+PDZ & SA & 20 & 0.00 & 0.02782 & 0.02873 & 0.009 & 0.035 & 358 & -- & 148\\
+PDZ & Random & 20 & 0.00 & 0.03012 & 0.03043 & 0.006 & 0.031 & 388 & -- & 153\\
+NETSCIENCE & SGTS & 20 & 0.00 & 0.00899 & 0.00899 & 0.011 & 0.105 & 644 & -- & 346\\
+NETSCIENCE & SGGA & 20 & 0.00 & 0.00846 & 0.00950 & 0.032 & 0.172 & 604 & -- & 316\\
+NETSCIENCE & TS & 20 & 0.00 & 0.00963 & 0.01046 & 0.003 & 0.029 & 690 & -- & 363\\
+NETSCIENCE & GA & 20 & 0.00 & 0.01167 & 0.01263 & 0.001 & 0.016 & 836 & -- & 365\\
+NETSCIENCE & BASIN & 20 & 0.00 & 0.02281 & 0.02329 & 0.000 & 0.040 & 1634 & -- & 369\\
+NETSCIENCE & SGSA & 20 & 0.00 & 0.02426 & 0.02443 & 0.000 & 0.012 & 1738 & -- & 373\\
+NETSCIENCE & SA & 20 & 0.00 & 0.02451 & 0.02463 & 0.003 & 0.005 & 1756 & -- & 371\\
+NETSCIENCE & Random & 20 & 0.00 & 0.02468 & 0.02478 & 0.003 & 0.005 & 1768 & -- & 375\\
+\bottomrule
+\end{longtable}
