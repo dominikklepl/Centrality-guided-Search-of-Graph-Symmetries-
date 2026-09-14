@@ -1,0 +1,35 @@
+[project]
+name = "finding-graph-symmetries"
+version = "2.0.0"
+description = "Metaheuristics for approximate graph symmetry (ASOC-D-26-03956, V2 revision)"
+requires-python = ">=3.11,<3.14"
+
+# Pinned by uv.lock, which is the reproducibility artifact -- these bounds only
+# say what the code needs, not what was run. `uv sync --frozen` on the cluster
+# installs exactly what `uv.lock` records.
+dependencies = [
+    "numpy>=1.24.0",
+    "networkx>=3.0",
+    "scipy>=1.10.0",
+    "scikit-learn>=1.2.0",
+    "optuna>=3.2.0",
+    "tqdm>=4.65.0",
+    "matplotlib>=3.5.0",
+    "click>=8.0.0",              # CLI in the genetic algorithm
+    "pandas>=1.5.0",             # collection and analysis scripts
+    "pyarrow>=14.0.0",           # pandas.read_parquet, for the HCP timeseries
+    "python-igraph>=0.11",       # BLISS, for the exact |Aut| of the benchmark networks (1e152)
+    "nilearn>=0.10.0",           # AAL/Yeo atlas fetch: ROI centroids and network labels
+    "typing-extensions>=4.0.0",  # @override
+    "torch>=2.0.0",              # BASIN's gradient descent on the relaxed permutation
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[tool.uv]
+# `src/` is imported through sys.path, not installed -- there is nothing to build.
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
