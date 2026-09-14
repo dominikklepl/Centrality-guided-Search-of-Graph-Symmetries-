@@ -47,7 +47,7 @@ def test_exact_automorphism_is_exempt_from_the_fixed_point_test():
 
 def test_collapse_violation_exempts_only_exact_zero():
     assert hc.collapse_violation(48, 50, D=0.0) == 0.0
-    assert hc.collapse_violation(48, 50, D=2.0) == pytest.approx(0.46)
+    assert hc.collapse_violation(48, 50, D=2.0) == pytest.approx(0.71)
     # The degeneracy that motivated all this: graph 17, F = 48 of 50, D = 8.
     assert hc.collapse_violation(48, 50, D=8.0) > 0.0
 
@@ -67,10 +67,10 @@ def test_twin_transposition_scores_feasible_end_to_end():
     assert violation == 0.0
 
 
-def test_restart_key_threshold_is_strictly_above_half():
-    """F = n/2 exactly is feasible; the criterion is F > n/2."""
-    assert restart_key(0.1, 25, 50)[0] == 0
-    assert restart_key(0.1, 26, 50)[0] == 1
+def test_restart_key_threshold_is_strictly_above_the_collapse_fraction():
+    """F = COLLAPSE_FRACTION * n is feasible; the criterion is strictly above it."""
+    assert restart_key(0.1, 12, 50)[0] == 0
+    assert restart_key(0.1, 13, 50)[0] == 1
 
 
 class _FakeRun:
@@ -106,7 +106,7 @@ def _graphs(sizes):
 def test_max_catches_the_single_graph_collapse_the_mean_misses():
     """The exact blind spot that let a collapsing configuration be adopted.
 
-    One graph of sixty at F = 48 of 50 contributes 0.46/60 = 0.0077 to the mean,
+    One graph of sixty at F = 48 of 50 contributes 0.71/60 = 0.0118 to the mean,
     under the 0.02 tolerance then in force. The max sees it.
     """
     n_graphs = 60
@@ -114,7 +114,7 @@ def test_max_catches_the_single_graph_collapse_the_mean_misses():
     results = [(0.1, v) for v in violations]
     _, (max_v, mean_v), stats = hc.fold_results(results, _graphs([50] * n_graphs))
     assert mean_v < 0.02          # invisible to the old statistic
-    assert max_v == pytest.approx(0.46)
+    assert max_v == pytest.approx(0.71)
     assert stats["n_collapsed"] == 1
 
 

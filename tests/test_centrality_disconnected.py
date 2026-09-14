@@ -85,9 +85,12 @@ def test_two_equal_components_do_not_raise():
 # a disconnected graph even though the generator no longer emits one, because
 # `guidance_matrices` is reachable from ad-hoc analyses and the `data/test_large`
 # splits too.
+# The v5 cells that crashed the workers no longer exist -- `rew` is a percentage
+# of the edges since generator v7, so the same label draws a different graph.
+# These are attempt-0 draws of current cells that the connectivity filter rejects.
 CRASHERS = [
-    ("LRM_ER_rewired", 50, 0.40, 2, 71),
-    ("LRM_ER_rewired", 50, 0.40, 3, 21),
+    ("LRM_ER_rewired", 50, 0.15, 0, 0),
+    ("LRM_ER_rewired", 50, 0.15, 0, 4),
 ]
 
 
@@ -103,12 +106,10 @@ def _prefilter_draw(family, n, density, rewiring, index):
 
 @pytest.mark.parametrize("family,n,density,rewiring,index", CRASHERS)
 def test_real_crashing_graph_is_handled(family, n, density, rewiring, index):
-    """Both failure modes at once, which is exactly what killed the workers."""
+    """A disconnected draw: the numpy solver raises, the fallback must not."""
     G = _prefilter_draw(family, n, density, rewiring, index)
 
     assert not nx.is_connected(G)
-    with pytest.raises(nx.PowerIterationFailedConvergence):
-        nx.eigenvector_centrality(G, max_iter=1000)
     with pytest.raises(nx.AmbiguousSolution):
         nx.eigenvector_centrality_numpy(G)
 
