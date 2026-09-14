@@ -96,3 +96,35 @@ figures/raw/
 # Optuna journals, pulled from umbriel for scripts/guidance_status.py (81 MB)
 runs/optuna/*.journal
 runs/optuna/**/*.journal
+
+# ESO (first-episode schizophrenia, IKEM + NUDZ) is collaborating-group human
+# data under the same rule as HCP: local disk and umbriel only. data/ is already
+# ignored wholesale; these are the derived subject-level artifacts under
+# results/, which is otherwise tracked.
+results/eso_*
+
+# Solution trees are regenerable from the code and the seeds; only the V1 record
+# stays tracked (solutions/, solutions_real/).
+/solutions_v2/
+/solutions_real_v2*/
+/solutions_real_fc*/
+/solutions_real_r20/
+/solutions_bench/
+/solutions_superseded_sgbasin/
+
+# ESO permutations are derived from collaborating-group human data.
+/solutions_real_eso*/
+
+# Paper-2 (ESO) code, kept locally and out of the V2 repo.
+/paper2/
+
+.pytest_cache/
+Rplots.pdf
+
+# Local run logs and the literature PDFs stay off GitHub.
+/logs_*.txt
+/literature/
+
+# Raw ablation shards; the aggregate results/basin_ablation_*.csv are what ship.
+/results/basin_ablation/
+/results/*.partial.csv
