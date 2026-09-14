@@ -1,38 +1,25 @@
 #!/usr/bin/env python3
-"""Feasibility probe for large graphs (R4.4, task compute-06).
+"""Feasibility probe for large graphs.
 
-The evaluated corpus stops at n = 100. Before committing cluster time to an
-n >= 200 experiment we need to know, per method, which of three things happens:
-it finishes, it exhausts a wall-clock budget, or it exhausts memory. Estimating
-that from the asymptotic cost per iteration is not enough -- the constants
-differ by orders of magnitude between a swap-delta update and a torch autograd
-step, and two methods carry absolute hyperparameters (BASIN's embedding
-dimension `m`, the population sizes) that were tuned at n <= 100 and do not
-rescale themselves.
+Measures, per method, whether an n >= 200 run finishes, exhausts a wall-clock
+budget, or exhausts memory. One process per (method, graph), one restart, one
+run, a hard timeout and a peak-RSS reading, all recorded whether the task
+succeeded or not.
 
-So this measures instead of guessing. One process per (method, graph), one
-restart, one run, a hard timeout and a peak-RSS reading, all recorded whether
-the task succeeded or not. The output is a CSV whose rows say exactly what a
-full experiment would cost, and the failures are as informative as the
-successes.
-
-Two things this deliberately does NOT do:
+Two things this does not do:
 
 1. It does not re-tune. Every method runs on the parameters in
-   `hyperparameters/{method}_hyperopt/best_params.pkl`, i.e. the ones tuned at
-   n <= 100. That is the configuration a large-n experiment would actually use
-   unless we pay to re-tune, so it is the configuration whose cost we need.
+   `hyperparameters/{method}_hyperopt/best_params.pkl`, tuned at n <= 100, which
+   is what a large-n experiment would use.
 2. It does not compare quality across methods. One restart at a possibly
-   truncated budget is not a score. The `sprime` column is a sanity check that
-   the method returned something sane, not a result.
+   truncated budget is not a score; the `sprime` column is a sanity check.
 
 Usage:
 
     # default: 1 graph per (type, size, density), n in {200, 500, 1000}
     python scripts/probe_scalability.py --out results/scalability_probe.csv
 
-    # more graphs per cell, which is the knob to turn once the cheap methods
-    # are known to survive
+    # more graphs per cell
     python scripts/probe_scalability.py --per-type 5 --sizes 200,500
 
     # one method, useful when chasing a single failure
@@ -60,16 +47,11 @@ sys.path.append(PROJECT_ROOT)
 
 # Live child process groups, so the parent can take them down with it.
 #
-# Each child is started with `start_new_session=True` (see `_run_task`), which
-# the per-method timeout needs: it puts the child in its own process group so a
-# single `killpg` removes the child *and* whatever workers torch or the GA left
-# behind. The cost is that a new session is also outside the job's session, so
-# PBS's `qdel` -- which signals the job session -- reaps this parent, frees the
-# queue slot, and leaves every child running. That happened on 2026-08-01: 33
-# orphaned children survived a `qdel` across five nodes at ~100% CPU each, with
-# PBS believing the nodes were free.
-#
-# Keeping the session and cleaning up explicitly gets both properties. The set
+# Each child is started with `start_new_session=True` (see `_run_task`), which the
+# per-method timeout needs: one `killpg` then removes the child and whatever
+# workers torch or the GA left behind. But a new session is outside the job's
+# session, so PBS's `qdel` reaps this parent and leaves every child running at
+# full CPU with the node reported free. Hence the explicit cleanup below. The set
 # is guarded because `_run_task` runs on a ThreadPoolExecutor.
 _LIVE_PGIDS = set()
 _LIVE_LOCK = threading.Lock()
@@ -109,7 +91,7 @@ _THREAD_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
 DEFAULT_METHODS = [
     "random", "annealing", "annealing_centrality", "qsa", "basin",
     "tabu", "tabu_centrality", "pso", "pso_centrality",
-    "de", "de_centrality", "aco", "aco_centrality", "ga", "ga_cg",
+    "de", "de_centrality", "ga", "ga_cg",
 ]
 
 # Cores each method occupies while running. Everything is single-threaded
@@ -150,11 +132,11 @@ METHOD_TIMEOUT = {"ga": 300, "ga_cg": 300}
 # `random` is absent: it has no budget knob and is a one-shot baseline.
 BUDGET_KNOB = {
     "annealing": 500, "annealing_centrality": 500,
-    "qsa": 5, "basin": 20,
-    "tabu": 200, "tabu_centrality": 200,
+    "qsa": 5, "qsa_centrality": 5,
+    "basin": 20, "basin_centrality": 20,
+    "tabu": 200, "tabu_centrality": 200, "tabu_hybrid": 200,
     "pso": 5, "pso_centrality": 5,
     "de": 5, "de_centrality": 5,
-    "aco": 5, "aco_centrality": 5,
     "ga": 1, "ga_cg": 1,
 }
 
@@ -172,7 +154,8 @@ KNOB_MAX = 50_000_000
 # --------------------------------------------------------------------------
 
 def generate_corpus(sizes, densities, per_type, seed, outdir,
-                    families=("BA", "ER", "LRM_ER_rewired"), rewiring=3):
+                    families=("BA", "ER", "LRM_ER_rewired"), rewiring=3,
+                    rewirings=None, rew_mode="nodes"):
     """Write probe graphs in the same {index: adjacency} pickle layout as the
     test set, so the GA -- which takes a path and an index, not a matrix -- can
     be probed through the same interface as everything else.
@@ -180,6 +163,17 @@ def generate_corpus(sizes, densities, per_type, seed, outdir,
     `rewiring` is a percentage of nodes, the same parameterisation
     `scripts/generate_training_data.py` uses (`k = int(rewiring/100 * n)`), and
     it appears in the filename so two rewiring levels never share a file.
+
+    `rew_mode="edges"` switches the LRM to the adopted parameterisation
+    (`k = max(1, round(rew/100 * m))`, `m` from the unrewired LRM at the same
+    seed) by delegating to `scripts/generate_graphs.sample_connected`, the code
+    path the reported splits are built from, which also brings the connectivity
+    filter. The `split` string is distinct, so no probe graph can collide with a
+    training or test seed. Use it with a distinct `--data-dir`: the two
+    parameterisations write the same filenames.
+
+    `rewirings` is the list of LRM levels to build; the non-LRM families ignore
+    it and are built once. `rewiring` is the single-level spelling.
     """
     from src.data.graph_sampling import (
         sample_barabasi_albert,
@@ -188,27 +182,38 @@ def generate_corpus(sizes, densities, per_type, seed, outdir,
     )
     import networkx as nx
 
+    if rew_mode == "edges":
+        from generate_graphs import sample_connected
+
+    levels = [int(rewiring)] if rewirings is None else [int(r) for r in rewirings]
+
     files = []
     for gtype in families:
         d = os.path.join(outdir, gtype)
         os.makedirs(d, exist_ok=True)
         for n in sizes:
             for dens in densities:
+              # Only the LRM has a rewiring axis; the others are built once and
+              # carry rew = 0 so the column is never empty.
+              for rew in (levels if gtype == "LRM_ER_rewired" else [0]):
                 stem = f"{gtype}_nNodes{n}_density{int(dens * 100)}"
                 if gtype == "LRM_ER_rewired":
-                    stem += f"_rew{rewiring}"
+                    stem += f"_rew{rew}"
                 path = os.path.join(d, stem + ".p")
                 if not os.path.exists(path):
                     graphs = {}
                     for i in range(per_type):
                         s = seed + i + n + int(dens * 1000)
-                        if gtype == "BA":
+                        if rew_mode == "edges":
+                            g, _att = sample_connected(
+                                "scalability_v7", gtype, n, dens, rew, i)
+                        elif gtype == "BA":
                             g = sample_barabasi_albert(n, dens, seed=s)
                         elif gtype == "ER":
                             g = sample_erdos_renyi(n, dens, seed=s)
                         else:
                             g = sample_rewired_lateral_random_model(
-                                n, dens, 0.15, int(rewiring / 100 * n),
+                                n, dens, 0.15, int(rew / 100 * n),
                                 base_type="ER", seed=s)
                         graphs[i] = nx.to_numpy_array(g)
                     with open(path, "wb") as f:
@@ -221,7 +226,7 @@ def generate_corpus(sizes, densities, per_type, seed, outdir,
                         f"{path} holds {have} graphs but --per-type is {per_type}; "
                         f"delete the file to regenerate at the larger size")
                 for i in range(per_type):
-                    files.append((path, i, gtype, n, dens))
+                    files.append((path, i, gtype, n, dens, rew))
     return files
 
 
@@ -244,6 +249,53 @@ def scores(A, perm):
     F = int((perm == np.arange(n)).sum())
     denom = n * (n - 1) - F * (F - 1)
     return d / (n * (n - 1)), (d / denom if denom > 0 else float("inf")), F
+
+
+def planted_halfswap(n):
+    """The planted map of the LRM and the MMM, `sigma(i) = i + n/2 (mod n)`.
+
+    An exact automorphism at LRM rew0 and MMM pert0 -- verified as S' = 0 on all
+    200 rew0 test graphs -- and an approximate one past those rungs. A pure
+    function of n, so nothing is stored alongside the graph.
+    """
+    return np.roll(np.arange(n), n // 2)
+
+
+def planted_recovery(A, perm):
+    """How close a returned permutation is to the planted half-swap.
+
+    Two permutations with the same score can be entirely different maps, so the
+    recovery is reported beside it:
+
+    * `exact`      : the map *is* the half-swap;
+    * `frac`       : share of nodes mapped as the half-swap maps them;
+    * `cayley`     : Cayley distance `n - c(perm . sigma^-1)`, the minimum number
+                     of transpositions between the two, normalised by n-1;
+    * `sprime_ref` : S' of the half-swap itself on this graph, i.e. the score to
+                     beat. Zero at rew0/pert0 by construction and positive past
+                     them, so those rungs are a beat/tie/lose comparison rather
+                     than an accuracy against a ground truth.
+    """
+    n = A.shape[0]
+    sigma = planted_halfswap(n)
+    perm = np.asarray(perm, dtype=int)
+    frac = float((perm == sigma).mean())
+    # sigma is an involution, so sigma^-1 == sigma.
+    q = perm[sigma]
+    seen = np.zeros(n, dtype=bool)
+    cycles = 0
+    for i in range(n):
+        if not seen[i]:
+            cycles += 1
+            j = i
+            while not seen[j]:
+                seen[j] = True
+                j = q[j]
+    _s, sp_ref, _F = scores(A, sigma)
+    return {"planted_exact": int(frac == 1.0),
+            "planted_frac": frac,
+            "planted_cayley": (n - cycles) / (n - 1),
+            "planted_sprime": sp_ref}
 
 
 # --------------------------------------------------------------------------
@@ -342,12 +394,37 @@ def _run_qsa(A, seed, args):
     return col
 
 
+def _run_qsa_centrality(A, seed, args):
+    """SGQSA: the same Frank-Wolfe solver under a centrality term.
+
+    The guidance matrix comes from `restart_matrices`, the shared schedule both
+    `run_qsa.py` and the tuner read, so the probe's arm is the deployed arm and
+    not a third reading of the same parameters.
+    """
+    from scipy.optimize import linear_sum_assignment
+
+    from src.qsa.qsa_centrality import CentralityQSA, restart_matrices
+    p = _params("qsa_centrality")
+    M = restart_matrices(A, p, 1)[0]
+    qsa = CentralityQSA(
+        centrality_weight=p["centrality_weight"],
+        centrality_type=p["centrality_type"],
+        centrality_division_constant=p.get("centrality_division_constant", 1.0),
+        max_iter=_knob(args, args.steps), tol=p.get("tol", 1e-8),
+        rng=seed, verbose=False)
+    res = qsa.solve(A=A, c=p.get("c", 1.0),
+                    P0=p.get("init_method", "barycenter"), M=M)
+    _, col = linear_sum_assignment(-res["P"])
+    return col
+
+
 def _run_basin(A, seed, args):
     import torch
 
     from src.basin.opt import BASIN
     torch.set_num_threads(1)
-    p = _params("basin")
+    guidance = None
+    p = _params(getattr(args, "_basin_arm", None) or "basin")
     m = p["m"] if p.get("m_is_ratio", True) else int(p["m"])
     cfg = dict(
         m=m,
@@ -363,8 +440,31 @@ def _run_basin(A, seed, args):
         scheduler_patience=p.get("scheduler_patience", 10) if p.get("use_scheduler", True) else 100,
         init_method=p.get("init_method", "random"),
     )
-    perm, _, _ = BASIN(A=A, use_GPU=False, max_iter=_knob(args, 2000), seed=seed, **cfg).fit()
+    # The guided arm is the same solver with a non-zero centrality term and one
+    # guidance matrix per restart, exactly as `run_basin.py` assembles it.
+    if getattr(args, "_basin_arm", None) == "basin_centrality":
+        from src.utils.objective import guidance_matrices, mixture_weights
+        w = p.get("centrality_weight", 0.0)
+        cfg["centrality_loss_weight"] = w
+        if w > 0.0:
+            # `fit`'s argument, not the constructor's: the weight is a property
+            # of the objective and the matrix a per-restart input.
+            guidance = torch.tensor(
+                guidance_matrices(
+                    A, p["centrality_type"], 1, mixture_weights(p),
+                    p.get("centrality_division_constant", 1.0))[0],
+                dtype=torch.float32)
+    perm, _, _ = BASIN(A=A, use_GPU=False, max_iter=_knob(args, 2000),
+                       seed=seed, **cfg).fit(centrality_matrix=guidance)
     return np.argmax(perm, axis=1)
+
+
+def _run_basin_centrality(A, seed, args):
+    args._basin_arm = "basin_centrality"
+    try:
+        return _run_basin(A, seed, args)
+    finally:
+        args._basin_arm = None
 
 
 def _tabu(A, seed, guided, args=None):
@@ -372,14 +472,18 @@ def _tabu(A, seed, guided, args=None):
     from src.tabu.tabu_centrality import guided_tabu
     method = "tabu_centrality" if guided else "tabu"
     p = _params(method)
+    from src.utils.objective import max_fixed_points
     common = dict(iterations=_knob(args, int(p["iterations"])),
                   tenure_lo=p["tenure_lo_ratio"],
                   tenure_hi=p["tenure_lo_ratio"] + p["tenure_span"],
                   runs=4, seed=seed,
-                  # The fp ban is a tuner-side environment variable, not a
-                  # pickled parameter, so it has to be restated here or the
-                  # probe would time a regime the search never ran in.
-                  fp=0, patience=_scaled_patience(args, p, "iterations"))
+                  # The 0.25n admissibility cap, which is what the runners pass
+                  # (`run_tabu.py`) and is not in the pickle -- it is a property
+                  # of the method, so it has to be restated here or the probe
+                  # would score a regime nobody deploys. It was `fp=0` while
+                  # this file only produced cost curves.
+                  fp=max_fixed_points(A.shape[0]),
+                  patience=_scaled_patience(args, p, "iterations"))
     if guided:
         state, _ = guided_tabu(A, centrality_type=p["centrality_type"],
                                beta=p["beta"],
@@ -396,11 +500,42 @@ def _tabu(A, seed, guided, args=None):
     return state
 
 
+def _tabu_hybrid(A, seed, args=None):
+    """SGTS as reported: the UCB1/racing bandit over guidance arms.
+
+    One pull is one restart, so the equal-total-budget assertion inside
+    `hybrid_tabu` is `runs * iterations` -- under the probe `iterations` is the
+    calibrated knob, which keeps the hybrid on exactly the wall budget every
+    other arm gets rather than four configurations' worth of it.
+    """
+    from src.tabu.hybrid import hybrid_tabu, DEFAULT_ARMS
+    from src.utils.objective import max_fixed_points
+    from src.utils.objective import mixture_weights
+    p = _params("tabu_hybrid")
+    runs = int(p.get("runs", 8))
+    iterations = _knob(args, int(p["iterations"]))
+    state, _sp = hybrid_tabu(
+        A, iterations=iterations,
+        tenure_lo=p["tenure_lo_ratio"],
+        tenure_hi=p["tenure_lo_ratio"] + p["tenure_span"],
+        runs=runs, centrality_type=p["centrality_type"], beta=p["beta"],
+        weights=mixture_weights(p), arms=p.get("arms", DEFAULT_ARMS),
+        policy=p.get("policy", "racing"), r0_frac=p.get("r0_frac", 0.5),
+        ucb_c=p.get("ucb_c", 1.0), budget=runs * iterations, seed=seed,
+        fp=max_fixed_points(A.shape[0]),
+        patience=_scaled_patience(args, p, "iterations"))
+    return state
+
+
 def _run_population(A, seed, args, module, method):
     import importlib
     mod = importlib.import_module(module)
     p = _params(method)
     p.pop("metric", None)
+    # The tuned pickles carry `n_runs` (4 for DE, 4 for PSO), which collides with
+    # the probe's own `n_runs=1`: one restart inside the wall budget is what makes
+    # the arms comparable, so the probe's value wins and the tuned one is dropped.
+    p.pop("n_runs", None)
     if getattr(args, "knob", None):
         p["patience"] = _scaled_patience(args, p, "max_iter")
         p["max_iter"] = int(args.knob)
@@ -437,12 +572,12 @@ ADAPTERS = {
     "pso": lambda A, s, a: _run_population(A, s, a, "src.pso.pso", "pso"),
     "pso_centrality": lambda A, s, a: _run_population(
         A, s, a, "src.pso.pso_centrality", "pso_centrality"),
+    "tabu_hybrid": lambda A, s, a: _tabu_hybrid(A, s, a),
+    "qsa_centrality": _run_qsa_centrality,
+    "basin_centrality": _run_basin_centrality,
     "de": lambda A, s, a: _run_population(A, s, a, "src.de.de", "de"),
     "de_centrality": lambda A, s, a: _run_population(
         A, s, a, "src.de.de_centrality", "de_centrality"),
-    "aco": lambda A, s, a: _run_population(A, s, a, "src.aco.aco", "aco"),
-    "aco_centrality": lambda A, s, a: _run_population(
-        A, s, a, "src.aco.aco_centrality", "aco_centrality"),
 }
 
 
@@ -474,8 +609,11 @@ def run_child(args):
     if args.method in ("ga", "ga_cg"):
         rss_children = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024.0
         rss = max(rss, rss_children)
-    print("PROBE_RESULT " + json.dumps(
-        {"seconds": elapsed, "s": s, "sprime": sp, "fixed_points": F, "rss_mb": rss}))
+    payload = {"seconds": elapsed, "s": s, "sprime": sp,
+               "fixed_points": F, "rss_mb": rss}
+    if getattr(args, "planted", False):
+        payload.update(planted_recovery(A, perm))
+    print("PROBE_RESULT " + json.dumps(payload))
     return 0
 
 
@@ -520,7 +658,7 @@ class _CoreBudget:
 
 
 def run_task(task, args, env, budget=None):
-    path, idx, gtype, n, dens, method = task
+    path, idx, gtype, n, dens, rew, method = task
     weight = METHOD_CORES.get(method, 1)
     if budget is not None:
         budget.acquire(weight)
@@ -633,7 +771,7 @@ def _better(a, b):
 
 
 def _run_task(task, args, env, knob=None, timeout=None, seed=None):
-    path, idx, gtype, n, dens, method = task
+    path, idx, gtype, n, dens, rew, method = task
     if timeout is None:
         timeout = METHOD_TIMEOUT.get(method, args.timeout)
     cmd = [sys.executable, os.path.abspath(__file__), "--child",
@@ -644,10 +782,17 @@ def _run_task(task, args, env, knob=None, timeout=None, seed=None):
         cmd += ["--knob", str(int(knob))]
     if getattr(args, "params_json", None):
         cmd += ["--params-json", args.params_json]
+    # Only the two planted families have a map to recover. Passed per task
+    # rather than set globally, so a mixed corpus scores each family correctly.
+    planted = gtype in ("LRM_ER_rewired", "MMM_swapped")
+    if planted:
+        cmd += ["--planted"]
     row = {"method": method, "graph_type": gtype, "n": n, "density": dens,
-           "index": idx, "status": "ok", "seconds": "", "sprime": "", "s": "",
-           "fixed_points": "", "rss_mb": "", "knob": "", "rung": "",
-           "runs": 1, "detail": ""}
+           "rew": rew, "index": idx, "status": "ok", "seconds": "",
+           "sprime": "", "s": "", "fixed_points": "", "rss_mb": "", "knob": "",
+           "rung": "", "runs": 1, "detail": "",
+           "planted_exact": "", "planted_frac": "", "planted_cayley": "",
+           "planted_sprime": ""}
     t0 = time.time()
     pgid = None
     try:
@@ -688,6 +833,10 @@ def _run_task(task, args, env, knob=None, timeout=None, seed=None):
         res = json.loads(line[-1][len("PROBE_RESULT "):])
         row.update(seconds=round(res["seconds"], 2), s=res["s"], sprime=res["sprime"],
                    fixed_points=res["fixed_points"], rss_mb=round(res["rss_mb"], 1))
+        for k in ("planted_exact", "planted_frac", "planted_cayley",
+                  "planted_sprime"):
+            if k in res:
+                row[k] = res[k]
     except Exception as exc:  # noqa: BLE001 -- a probe must record its own failures
         row.update(status="error", detail=f"{type(exc).__name__}: {exc}"[:300])
     finally:
@@ -733,8 +882,21 @@ def main():
     ap.add_argument("--families", default="BA,ER,LRM_ER_rewired",
                     help="graph families, comma-separated")
     ap.add_argument("--rewiring", type=int, default=3,
-                    help="LRM rewiring level, as a percentage of n "
-                         "(matches the rew{k} strata of the test set)")
+                    help="LRM rewiring level (single-level spelling, kept so "
+                         "the cost-curve invocation is unchanged)")
+    ap.add_argument("--rewirings", default=None,
+                    help="LRM rewiring levels, comma-separated. Overrides "
+                         "--rewiring and is the form the quality probe uses: "
+                         "rew0 is the rung whose planted half-swap is an exact "
+                         "automorphism, so a non-zero S' there is search "
+                         "failure and not instance hardness.")
+    ap.add_argument("--rew-mode", choices=("nodes", "edges"), default="nodes",
+                    help="how to read the rewiring percentage. 'nodes' is the "
+                         "V1 reading this probe shipped with; 'edges' is the "
+                         "adopted v7 one and also brings the connectivity "
+                         "filter, so the corpus matches data/test/. Use a "
+                         "distinct --data-dir: the filenames are the same.")
+    ap.add_argument("--planted", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--generate-only", action="store_true",
                     help="write the corpus and exit. Run this once before "
                          "submitting per-method jobs: they share one corpus "
@@ -763,9 +925,12 @@ def main():
         raise SystemExit(f"unknown methods: {unknown}")
 
     families = [f.strip() for f in args.families.split(",") if f.strip()]
+    rewirings = ([int(r) for r in args.rewirings.split(",") if r.strip()]
+                 if args.rewirings else None)
     files = generate_corpus(sizes, densities, args.per_type, args.seed,
                             os.path.join(PROJECT_ROOT, args.data_dir),
-                            families=families, rewiring=args.rewiring)
+                            families=families, rewiring=args.rewiring,
+                            rewirings=rewirings, rew_mode=args.rew_mode)
     if args.generate_only:
         print(f"corpus ready: {len(files)} graphs")
         return 0
@@ -775,7 +940,8 @@ def main():
     # deferred within that order; the sort is stable, so everything else keeps
     # the order it was requested in.
     methods = sorted(methods, key=lambda m: m in METHOD_LAST)
-    tasks = [(p, i, t, n, d, m) for m in methods for (p, i, t, n, d) in files]
+    tasks = [(p, i, t, n, d, r, m)
+             for m in methods for (p, i, t, n, d, r) in files]
 
     cores = args.workers or available_cores()
     # Tasks cost different numbers of cores -- the GA's islands() opens a pool of
@@ -791,7 +957,9 @@ def main():
     # plus the fill rung's own overrun allowance -- hence the 2x in the estimate.
     per_task = 2 * args.budget if args.budget else args.timeout
     print(f"probe: {len(tasks)} tasks ({len(files)} graphs x {len(methods)} methods)")
-    print(f"  families  : {families}   rewiring: {args.rewiring}%")
+    print(f"  families  : {families}   rewiring: "
+          f"{rewirings or [args.rewiring]}% of "
+          f"{'edges (v7)' if args.rew_mode == 'edges' else 'nodes (V1)'}")
     print(f"  sizes     : {sizes}   densities: {densities}   per cell: {args.per_type}")
     if args.budget:
         print(f"  budget    : {args.budget}s wall clock per (method, graph), calibrated")
@@ -802,9 +970,11 @@ def main():
     print(f"  out       : {args.out}")
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    fields = ["method", "graph_type", "n", "density", "index", "status",
-              "seconds", "s", "sprime", "fixed_points", "rss_mb", "knob",
-              "rung", "runs", "detail"]
+    fields = ["method", "graph_type", "n", "density", "rew", "index",
+              "status", "seconds", "s", "sprime", "fixed_points", "rss_mb",
+              "knob", "rung", "runs", "detail",
+              "planted_exact", "planted_frac", "planted_cayley",
+              "planted_sprime"]
     env = _child_env()
     done = 0
     # Written row by row and flushed: a probe that is killed halfway must still

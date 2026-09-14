@@ -24,7 +24,6 @@ PAIRS = [
     ("tabu", "tabu_centrality", "TS / SGTS"),
     ("pso", "pso_centrality", "PSO / SGPSO"),
     ("de", "de_centrality", "DE / SGDE"),
-    ("aco", "aco_centrality", "ACO / SGACO"),
 ]
 
 

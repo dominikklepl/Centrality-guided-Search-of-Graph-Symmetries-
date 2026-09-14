@@ -6,7 +6,6 @@ Lateral Random Model (LRM) and applies multiple algorithms to find symmetries:
 - Random permutation (baseline)
 - Simulated Annealing (SA)
 - Particle Swarm Optimization (PSO)
-- Ant Colony Optimization (ACO)
 - BASIN (Bilinear Approximate Symmetry INference)
 - QSA (Quadratic Symmetry Approximator)
 
@@ -28,7 +27,6 @@ sys.path.append(PROJECT_ROOT)
 from src.data.graph_sampling import sample_erdos_renyi, sample_lateral_random_model  # noqa: E402
 from src.annealing.sa_eigenvector_two_step import annealing  # noqa: E402
 from src.pso.pso_centrality import optimize_multiple_runs as optimize_pso  # noqa: E402
-from src.aco.aco import optimize_multiple_runs as optimize_aco  # noqa: E402
 from src.basin.opt import BASIN, multi_restart  # noqa: E402
 from src.qsa.opt import QSA  # noqa: E402
 from scipy.optimize import linear_sum_assignment  # noqa: E402
@@ -182,44 +180,8 @@ def main():
     print(f"Fixed points: {fixed_points_pso}")
     print(f"Time taken: {pso_time:.4f} seconds")
 
-    # 4. Ant Colony Optimization
-    print("\n4. Running ACO...")
-    start_time = time.time()
-
-    # ACO parameters
-    aco_params = {
-        "n_ants": 100,
-        "alpha": 0.5,
-        "rho": 0.5,
-        "max_iter": N_ITERS,
-        "verbose": False,
-    }
-
-    P_aco, score_aco, fixed_points_aco = optimize_aco(
-        A=A, n_runs=2, seed=42, **aco_params
-    )
-
-    aco_time = time.time() - start_time
-
-    perm_aco = permutation_matrix_to_vector(P_aco)
-
-    results.append(
-        {
-            "algorithm": "ACO",
-            "score": score_aco,
-            "fixed_points": fixed_points_aco,
-            "time": aco_time,
-        }
-    )
-    permutations.append(perm_aco)
-    titles.append(f"ACO (Score: {score_aco:.6f})")
-
-    print(f"ACO score: {score_aco:.6f}")
-    print(f"Fixed points: {fixed_points_aco}")
-    print(f"Time taken: {aco_time:.4f} seconds")
-
-    # 5. BASIN
-    print("\n5. Running BASIN...")
+    # 4. BASIN
+    print("\n4. Running BASIN...")
     start_time = time.time()
 
     # BASIN parameters
@@ -267,8 +229,8 @@ def main():
     print(f"Fixed points: {fixed_points_basin}")
     print(f"Time taken: {basin_time:.4f} seconds")
 
-    # 6. Quadratic Symmetry Approximator (QSA)
-    print("\n6. Running QSA...")
+    # 5. Quadratic Symmetry Approximator (QSA)
+    print("\n5. Running QSA...")
     start_time = time.time()
 
     # Initialize the QSA solver

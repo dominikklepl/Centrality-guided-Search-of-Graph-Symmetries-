@@ -36,8 +36,13 @@ textbook UCB1 applies -- over four arms (`plain`, two bias strengths, one mask
 fraction), selected on the S' each restart returns. It exists because the optimal
 `bias_strength` has *opposite signs across families*, so a single tuned scalar
 measures the composition of `data/training/` rather than a property of the
-method; the adopted static SGTS config (mask 0.96, bias 0.011) has both channels
-switched off, which is the correct answer for a BA+ER+LRM training set.
+method. The adopted static SGTS config is `guidance_mode='both'`,
+`candidate_fraction` 0.9967, `bias_strength` 0.0722 (v7 corpus, i.e. with the MMM
+in training) -- guidance is *on* but faint: the mask keeps 99.7% of the candidate
+swaps and the bias is two orders of magnitude below the per-family optima, which
+is what a single scalar tuned across families that disagree on its sign looks
+like. (Under the earlier gen6 corpus the same search returned mask 0.96 / bias
+0.011, i.e. both channels effectively off.)
 
 Everything about it is defended by **equal total budget**: `runs * iterations`,
 never equal restarts, asserted in `hybrid_tabu(budget=...)` and again in the
@@ -49,9 +54,8 @@ best guided arm on MMM and plain TS on BA/ER without being told the family, and
 because it selects the mask arm there, which no `bias_strength` can reach.
 
 PSO existed in V1 but was unreported and untuned; it is tuned and reported in V2.
-ACO also existed in V1 and is **dropped** from V2 — V1 did not report it and no
-reviewer asked for it. `src/aco/`, `run_aco.py` and `run_aco_centrality.py` stay in
-the tree but are not tuned, run or collected.
+ACO also existed in V1 and is dropped from V2 — V1 did not report it and no
+reviewer asked for it. `src/aco/` and its runners were removed from the tree.
 
 ## Setup
 
@@ -343,7 +347,6 @@ Rscript -e "rmarkdown::render('analyse.Rmd')"  # statistical analysis + figures
 - **`src/annealing/sa_eigenvector_two_step.py`** — SA with centrality guidance (`SymmetryAproximator` extends `Annealer`). Logarithmic cooling, biased swap moves using eigenvector/betweenness/degree/clustering similarity matrix.
 - **`src/genetic_algorithm/`** — Islands-model GA. `Individual`, `Population`, `Fitness` classes. Centrality biases mutation toward swapping nodes with similar centrality values.
 - **`src/pso/`** — PSO. Continuous relaxation + greedy argmax to get a discrete permutation; `pso_centrality.py` adds a velocity term pulling toward centrality-similar assignments.
-- **`src/aco/`** — ACO. Not part of the reported set in V2 (see above); left in the tree unused.
 - **`src/de/`** — Differential evolution over the same continuous relaxation as PSO; `de_centrality.py` is the guided arm. Added for R4.2.
 - **`src/tabu/`** — Robust taboo search (Taillard 1991) over SA's swap neighbourhood. `delta.py` holds the O(1) delta evaluation, `tabu.py` the plain arm, `tabu_centrality.py` the guided arm (SGTS), which restricts the candidate list to the most centrality-similar swaps. Moves are ranked on S', not the raw QAP cost, and `F <= n-2` is enforced throughout — with `B = A` the identity is a global optimum of the raw cost, which is also why off-the-shelf graph matchers are unusable here (R2.5). `hybrid.py` is SGTS-A: it replaces the *allocation schedule* over restarts, not the search, so `guidance` and `bias` stay per-call arguments of `robust_tabu` and the three arms cannot drift apart. Two policies, one hyperparameter each — `racing` (explore `r0_frac` of the restarts, then all to the leader by best observed S') and `ucb1`. `centrality_type="all"` is refused there: a matrix that changes per pull is a second per-pull axis the bandit cannot separate from the arm.
 - **`src/data/modular_mirror.py`** — the MMM generator. `sample_modular_mirror(n, num_modules, mean_density, lateral_density, perturbations, seed)` returns `(A, sigma)`; the split stores only `A`, since `sigma` is regenerable from the seed and a stored planted answer would be a leak.
@@ -352,6 +355,21 @@ Rscript -e "rmarkdown::render('analyse.Rmd')"  # statistical analysis + figures
   `SYM_BASIN_MAX_ITER`, **4000 since 2026-08-09** (was 10000): BASIN is the long
   pole of the v7 restart, and 4000 is still twice V1's *deployed* 2000 and —
   unlike V1 — is the same number in the search and at evaluation.
+
+  **`m` stays in the tuner and the adopted form is a ratio, `m = 13.25n`**
+  (2026-09-08). Four 500-trial searches on the v7 corpus decided it, on
+  `best_value`: integer log-sampled over [100, 5000] 0.123546, ratio `13.2463n`
+  **0.123716 (adopted)**, ratio `36.06n` 0.123776, `m = n` 0.128771 — `m = n` is
+  the worst by 4%. The ratio was adopted over the marginally better integer
+  because a constant width is not scale-free: `m = 2007` is `0.4n` at the
+  4941-node power grid, i.e. inside the rank floor, and the 0.0002 gap is inside
+  the top-ten plateau. The adopted configuration has `lambda_l2 = lambda_ortho =
+  centrality_loss_weight = 0`, so **the reported arm is plain BASIN and three of
+  R3's named ablation components are moot by construction**; the ratio-anchored
+  ablation (44000 rows) leaves only the doubly-stochastic projection, the
+  fixed-point penalty (as *feasibility*, not as ΔS′) and `m < n` load-bearing.
+  L2 is gauge-invariant here — `forward()` row-normalises S and T, so it acts as
+  an implicit learning-rate schedule through Adam, not as a capacity regulariser.
 - **`src/utils/experiment_utils.py`** — Shared utilities: `get_all_test_files()`, `is_already_processed()`, `save_permutation_result()`, `collect_results_for_file()`.
 
 ### Results Storage (`solutions/`)

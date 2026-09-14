@@ -1,4 +1,4 @@
-"""Shared Optuna search machinery for PSO, ACO, DE and their guided variants.
+"""Shared Optuna search machinery for PSO, DE and their guided variants.
 
 Six methods, one file, for the same reason the six ``run_*.py`` entry points
 share a driver: an ablation that compares a guided method with its unguided
@@ -7,17 +7,17 @@ and independent copies of a search script drift.
 
 Two decisions are deliberate and are what keep the ablation clean:
 
-**The iteration budget is not tuned.** ``max_iter``, ``patience`` and the inner
+The iteration budget is not tuned. ``max_iter``, ``patience`` and the inner
 restart count are fixed at the values below, identical for both arms of a family
 (patience differs *between* families, at the plateau each was measured to reach,
 which is a property of the method rather than of the ablation). Letting the search
 choose them would let one arm buy a larger budget than the other and report the
-difference as an effect of guidance -- which is precisely the failure compute-08
-found in the original runners, where the unguided PSO ran 150x the guided one's
+difference as an effect of guidance -- the failure in the original runners,
+where the unguided PSO ran 150x the guided one's
 iterations. Fixing the budget means a tuned configuration differs from another
 only in how it spends a common allowance.
 
-**The guided arms search the guidance parameters and nothing else extra.** The
+The guided arms search the guidance parameters and nothing else extra. The
 guided space is the unguided space plus ``guidance_space`` below -- the strength,
 the shape, and how the four centrality measures are combined. Every other bound
 is shared, so a guided win cannot come from a wider search space over the common
@@ -50,12 +50,12 @@ from src.utils.objective import CENTRALITY_TYPES, GUIDANCE_BLENDS  # noqa: E402
 # than something a search can do to itself.
 MAX_ITER = int(os.environ.get("SYM_POP_MAX_ITER", 40_000))
 
-# Patience is per family, because the stopping sweep of 2026-08-01 found the two
+# Patience is per family, because the stopping sweep found the two
 # families plateau at different points: PSO is flat by 3200 (delta < 0.0004) and
 # DE from 800, so 1600 is a doubling of the observed plateau. The old shared 400
 # stopped both well inside their descent. A single environment override still
 # forces one value on every family, for the sweeps that need that.
-_PATIENCE_DEFAULTS = {"pso": 3200, "aco": 1600, "de": 1600}
+_PATIENCE_DEFAULTS = {"pso": 3200, "de": 1600}
 
 
 def patience_for(family: str) -> int:
@@ -155,19 +155,6 @@ def pso_space(trial) -> Dict:
     }
 
 
-def aco_space(trial) -> Dict:
-    return {
-        "n_ants": trial.suggest_int("n_ants", 10, 80),
-        "alpha": trial.suggest_float("alpha", 0.1, 5.0),
-        # beta scales the heuristic, which is the constant 1 in the unguided arm.
-        # It is searched there too, so that both arms have the same number of
-        # free parameters over the shared space even though it is inert without
-        # a heuristic to scale.
-        "beta": trial.suggest_float("beta", 0.1, 5.0),
-        "rho": trial.suggest_float("rho", 0.005, 0.5, log=True),
-    }
-
-
 def de_space(trial) -> Dict:
     return {
         "pop_size": trial.suggest_int("pop_size", 10, 80),
@@ -176,7 +163,7 @@ def de_space(trial) -> Dict:
     }
 
 
-SPACES = {"pso": pso_space, "aco": aco_space, "de": de_space}
+SPACES = {"pso": pso_space, "de": de_space}
 
 
 def evaluate_graph(A, params, metric, optimize, seed):
@@ -246,7 +233,7 @@ def build_objective(family: str, optimize: Callable, guided: bool, state: Dict):
 
 
 def run(method: str, family: str, optimize: Callable, guided: bool) -> None:
-    """Body of every ``scripts/hyperopt_{pso,aco,de}[_centrality].py``."""
+    """Body of every ``scripts/hyperopt_{pso,de}[_centrality].py``."""
     cfg = hc.parse_args(method, default_trials=N_TRIALS, default_seed=SEED)
 
     print(f"==== {cfg.method} hyperparameter search ====")
