@@ -1,0 +1,145 @@
+#!/bin/bash
+#PBS -N basinref
+#PBS -q qlong
+#PBS -l select=1:ncpus=32:mem=120gb
+#PBS -l walltime=72:00:00
+#PBS -j oe
+
+# Everything that has to be redone once the BASIN retune adopts a new
+# best_params.pkl, in the order it has to happen, as ONE job.
+#
+# It is one job rather than a dependency chain of four because every stage
+# shares the same precondition (the new pickle) and the same guard (the stale
+# solution trees must be moved aside exactly once). A chain would have to
+# repeat that guard in four places and would hold four chunks against a cap
+# that is needed elsewhere; this holds one.
+#
+#   qsub -W depend=afterok:<hpo job> pbs/basin_refresh.pbs
+#
+# `afterok` is deliberate: pbs/hyperopt.pbs exits non-zero if the search failed,
+# and a run against a half-written pickle is worse than one that never starts.
+#
+# Every stage is resumable. The runners skip graphs that already have results in
+# $SOLUTIONS_DIR, and the archive step is guarded by its own marker file, so a
+# walltime kill is recovered by resubmitting this exact script -- it will not
+# re-archive a tree that is now half-new.
+#
+# Variables:
+#   ARCHIVE   where the superseded BASIN trees go   (default solutions_superseded_basin_mratio)
+#   SKIP      space-separated stages to skip: synthetic sc bench score  (default none)
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+# The adopted set, never a suffixed one -- this job exists to propagate the
+# adopted pickle, and a suffix would load a different search entirely.
+export SYM_PARAMS_SUFFIX=""
+
+ARCHIVE="${ARCHIVE:-solutions_superseded_basin_mratio}"
+SKIP="${SKIP:-}"
+
+exec > "$PROJECT_DIR/logs/basin_refresh.out" 2> "$PROJECT_DIR/logs/basin_refresh.err"
+
+skipped () { [[ " $SKIP " == *" $1 "* ]]; }
+
+PICKLE="hyperparameters/basin_hyperopt/best_params.pkl"
+OLD_PICKLE="hyperparameters/superseded_basin_mratio/basin_hyperopt/best_params.pkl"
+
+# ---------------------------------------------------------------- preconditions
+# The retune must have actually written a pickle, and it must not be the one it
+# superseded. Without the second check a failed re-rank that restored the old
+# file would silently re-run 5000 graphs to reproduce the numbers already on
+# disk.
+if [[ ! -f "$PICKLE" ]]; then
+    echo "FATAL: $PICKLE does not exist -- the search wrote no adopted set"
+    exit 1
+fi
+if [[ -f "$OLD_PICKLE" ]] && cmp -s "$PICKLE" "$OLD_PICKLE"; then
+    echo "FATAL: $PICKLE is byte-identical to the superseded set -- nothing to redo"
+    exit 1
+fi
+
+echo "=============================================================="
+echo "adopted BASIN configuration"
+python - <<'PY'
+import pickle, pathlib
+p = pickle.load(open("hyperparameters/basin_hyperopt/best_params.pkl", "rb"))
+for k in sorted(p):
+    print(f"  {k:28s} {p[k]}")
+info = pathlib.Path("hyperparameters/basin_hyperopt/rerank_info.json")
+print("  re-rank record:", "present" if info.exists() else "ABSENT (journal pick stands)")
+PY
+echo "=============================================================="
+
+# ------------------------------------------------------------------- archiving
+# is_already_processed() keys on the output filename, so a stale tree makes the
+# runner skip every graph and the retune would produce nothing. Guarded by a
+# marker so a resubmission after a walltime kill does not archive the partially
+# rebuilt trees on top of the superseded ones.
+if [[ ! -f "$ARCHIVE/.archived" ]]; then
+    echo "archiving superseded BASIN trees -> $ARCHIVE"
+    mkdir -p "$ARCHIVE"
+    for tree in solutions_v2 solutions_real_v2 solutions_bench; do
+        if [[ -d "$tree/basin" ]]; then
+            mkdir -p "$ARCHIVE/$tree"
+            mv "$tree/basin" "$ARCHIVE/$tree/basin"
+            echo "  moved $tree/basin"
+        else
+            echo "  $tree/basin absent, nothing to move"
+        fi
+    done
+    touch "$ARCHIVE/.archived"
+else
+    echo "archive marker present, trees already moved -- resuming"
+fi
+
+# ------------------------------------------------------------ 1. synthetic test
+# 44 cells x 100 graphs. ~75 core-hours at the timing corpus's measured 62 s per
+# graph, i.e. ~3 h on this chunk.
+if ! skipped synthetic; then
+    echo "--- stage 1/4: synthetic test set  $(date -Is)"
+    SOLUTIONS_DIR=solutions_v2 SYM_TEST_DIR=data/test \
+        python run_basin.py --all --parallel
+    echo "--- stage 1 done  $(date -Is)"
+fi
+
+# --------------------------------------------------------------------- 2. SC
+# 8 graph sets x 88 subjects, 5 restarts -- matching what the tree held.
+# Legacy seeding (SYM_DERIVED_SEEDS unset), because every other method's SC
+# numbers were produced that way and this one is compared against them.
+if ! skipped sc; then
+    echo "--- stage 2/4: SC connectomes  $(date -Is)"
+    SOLUTIONS_DIR=solutions_real_v2 SYM_TEST_DIR=data/real/graphs \
+        python run_basin.py --graph-type SC --restarts 5 --parallel
+    echo "--- stage 2 done  $(date -Is)"
+fi
+
+# ------------------------------------------------------------- 3. benchmarks
+# SYM_COLLAPSE_FRACTION=1.0 is not optional here: these networks' exact
+# automorphisms are near-identity (F/n >= 0.93), so the adopted 0.25n cap
+# forbids every automorphism they have.
+if ! skipped bench; then
+    echo "--- stage 3/4: benchmark networks  $(date -Is)"
+    for net in JAZZ PDZ NETSCIENCE; do
+        echo "  $net  $(date -Is)"
+        SOLUTIONS_DIR=solutions_bench SYM_TEST_DIR=data/real/graphs/BENCH \
+        SYM_COLLAPSE_FRACTION=1.0 \
+            python run_basin.py --graph-type "$net" --restarts 20 --parallel
+    done
+    echo "--- stage 3 done  $(date -Is)"
+fi
+
+# ---------------------------------------------------------------- 4. rescoring
+# Each scorer rebuilds its whole output, so these are safe to repeat and pick up
+# every other method that landed meanwhile.
+if ! skipped score; then
+    echo "--- stage 4/4: rescoring  $(date -Is)"
+    python scripts/collect_results.py --solutions-dir solutions_v2
+    python scripts/hemispheric_alignment.py --graph-type SC \
+        --graphs-dir data/real/graphs/SC \
+        --solutions-dir solutions_real_v2 --prefix real_sc_v2
+    python scripts/benchmark_ground_truth.py \
+        --solutions-dir solutions_bench --prefix bench
+    echo "--- stage 4 done  $(date -Is)"
+fi
+
+echo "finished   : $(date -Is)"

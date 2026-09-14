@@ -1,0 +1,36 @@
+#!/bin/bash
+#PBS -N symscalqgen
+#PBS -q qprodu
+#PBS -l select=1:ncpus=4:mem=64gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+
+# Build the rew0/rew10 v7 LRM corpus for pbs/scalability_quality.pbs once, so
+# the per-method jobs (which share the directory) never race to create it.
+# Chain them with -W depend=afterok:<this job>.
+#
+# 24 h, not 8: the n=5000 rew0 cell alone took 3.5 h (rejection sampling for
+# connectivity on a 1 GB pickle), so the first attempt (47089) was killed with
+# 9 of the 10 cells written and took the nine dependent method jobs with it.
+# --generate-only skips a cell that exists, so a resubmission finishes the tail.
+#
+# Variables: SIZES DENSITIES PER_TYPE REWIRINGS FAMILIES DATADIR
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+SIZES="${SIZES:-200,500,1000,2000,5000}"
+DENSITIES="${DENSITIES:-0.15}"
+PER_TYPE="${PER_TYPE:-5}"
+REWIRINGS="${REWIRINGS:-0,10}"
+FAMILIES="${FAMILIES:-LRM_ER_rewired}"
+DATADIR="${DATADIR:-data/scalability_v7}"
+
+exec > "$PROJECT_DIR/logs/large_quality_gen.out" 2> "$PROJECT_DIR/logs/large_quality_gen.err"
+echo "node: $(hostname)  started: $(date -Is)"
+
+python scripts/probe_scalability.py --generate-only \
+    --families "$FAMILIES" --rewirings "$REWIRINGS" --rew-mode edges \
+    --sizes "$SIZES" --densities "$DENSITIES" --per-type "$PER_TYPE" \
+    --data-dir "$DATADIR"
+
+echo "finished: $(date -Is)"

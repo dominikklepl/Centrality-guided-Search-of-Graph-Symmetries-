@@ -1,0 +1,22 @@
+#!/bin/bash
+#PBS -N symarms
+#PBS -q qprodu
+#PBS -l walltime=12:00:00
+#PBS -l select=1:ncpus=32:mem=120gb
+
+# Rerun SGTS-A on the full test set to persist the per-restart arm selections,
+# which the first pass computed and discarded. Written to its own tree rather
+# than into solutions_v2/: hybrid_tabu is deterministic in its seed, so the
+# permutations must come back identical, and comparing the two trees is a free
+# determinism check before the arm CSVs are merged back.
+WORKDIR=~/projects/finding-graph-symmetries
+cd $WORKDIR
+source .venv/bin/activate
+mkdir -p logs
+exec > logs/symarms.out 2> logs/symarms.err
+
+export OMP_NUM_THREADS=1
+export SOLUTIONS_DIR=solutions_armlog
+echo "Node: $(hostname) | NCPUS=$NCPUS | Start: $(date)"
+python run_tabu_hybrid.py --all
+echo "Done: $(date)"

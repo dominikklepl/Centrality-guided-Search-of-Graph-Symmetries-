@@ -1,0 +1,98 @@
+#!/bin/bash
+#PBS -N symscalq
+#PBS -q qprodu
+#PBS -l select=1:ncpus=32:mem=120gb
+#PBS -l walltime=48:00:00
+#PBS -j oe
+
+# Scalability of the *answer*, not of the clock.
+#
+# pbs/scalability.pbs already measures cost against n at an equal 900 s
+# per-graph budget. What it cannot answer is the question the user actually
+# asked: at what n does an instance that every method solves exactly at n=100
+# stop being solvable? So this job runs the LRM at rew0 -- where the planted
+# half-swap sigma(i) = i + n/2 is an *exact* automorphism, S'(sigma) = 0 -- and
+# any non-zero S' returned is search failure, never instance hardness. rew10 is
+# the secondary rung: there sigma is approximate, its S' is computable, and the
+# method can be scored as beating, tying or losing to it.
+#
+# Two things make this corpus different from the cost-curve one and both are
+# required for the numbers to be comparable to the paper's:
+#   --rew-mode edges   the adopted v7 reading of the rewiring percentage (k is
+#                      a share of the LRM's edges, not of n) *and* the
+#                      connectivity filter, i.e. sample_connected, the same
+#                      call data/test/ was built with.
+#   --data-dir         distinct, because the two vintages write the same
+#                      filenames and would silently mix on disk.
+#
+# Beyond S' the probe records planted-map recovery -- exact hit, share of nodes
+# mapped correctly, normalised Cayley distance to sigma -- the same S' can come
+# from very different permutations, which no S' column can show.
+#
+# Generate the corpus ONCE before submitting, or the per-method jobs race:
+#   python scripts/probe_scalability.py --generate-only \
+#       --families LRM_ER_rewired --rewirings 0,10 --rew-mode edges \
+#       --sizes 200,500,1000,2000,5000 --densities 0.15 --per-type 5 \
+#       --data-dir data/scalability_v7
+#
+# Then one job per method:
+#   qsub -v METHOD=tabu pbs/scalability_quality.pbs
+#
+# Variables:
+#   METHOD    one method name                                    (required)
+#   BUDGET    wall-clock seconds per graph                       (default 600)
+#   PER_TYPE  graphs per (family, size, density, rung)           (default 5)
+#   BIG       1 -> sizes 200,500,1000,2000,5000                 (default 0)
+#   SIZES     comma-separated node counts             (default 200,500,1000,2000)
+#   DENSITIES comma-separated edge densities                     (default 0.15)
+#   FAMILIES  comma-separated graph families         (default LRM_ER_rewired)
+#   REWIRINGS comma-separated LRM rungs, % of edges              (default 0,10)
+#   DATADIR   corpus directory                   (default data/scalability_v7)
+#   OUT       output CSV                  (default results/large_quality_$METHOD.csv)
+#
+# OUT must not match results/scalability_*.csv: analyse.Rmd globs that pattern
+# for the cost-curve figures and would pool two different corpora.
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+METHOD="${METHOD:?set METHOD=<one method name>}"
+BUDGET="${BUDGET:-600}"
+PER_TYPE="${PER_TYPE:-5}"
+# PBS -v splits its value on commas, so a size list cannot be passed that way.
+# BIG=1 selects the list that includes n=5000 instead.
+if [ "${BIG:-0}" = "1" ]; then
+    SIZES="${SIZES:-200,500,1000,2000,5000}"
+else
+    SIZES="${SIZES:-200,500,1000,2000}"
+fi
+DENSITIES="${DENSITIES:-0.15}"
+FAMILIES="${FAMILIES:-LRM_ER_rewired}"
+REWIRINGS="${REWIRINGS:-0,10}"
+DATADIR="${DATADIR:-data/scalability_v7}"
+OUT="${OUT:-results/large_quality_${METHOD}.csv}"
+
+TAG="large_quality_${METHOD}"
+exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
+
+echo "method     : $METHOD"
+echo "budget     : ${BUDGET}s per graph"
+echo "families   : $FAMILIES   rungs: ${REWIRINGS}% of edges (v7)"
+echo "sizes      : $SIZES   densities: $DENSITIES   per cell: $PER_TYPE"
+echo "corpus     : $DATADIR"
+echo "out        : $OUT"
+echo "node       : $(hostname)"
+echo "started    : $(date -Is)"
+
+python scripts/probe_scalability.py \
+    --methods "$METHOD" \
+    --budget "$BUDGET" \
+    --per-type "$PER_TYPE" \
+    --sizes "$SIZES" \
+    --densities "$DENSITIES" \
+    --families "$FAMILIES" \
+    --rewirings "$REWIRINGS" \
+    --rew-mode edges \
+    --data-dir "$DATADIR" \
+    --out "$OUT"
+
+echo "finished   : $(date -Is)"

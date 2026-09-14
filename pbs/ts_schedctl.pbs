@@ -1,0 +1,27 @@
+#!/bin/bash
+#PBS -N symsched
+#PBS -q qprodu
+#PBS -l walltime=12:00:00
+#PBS -l select=1:ncpus=32:mem=120gb
+
+# The schedule control: plain robust_tabu at SGTS-A's 12 x 10000 split and
+# tenure, so the only remaining difference from SGTS-A is that it never switches
+# arms. See scripts/make_schedule_control_params.py for what it separates.
+#
+# LRM is skipped: both reported arms solve all 1600 of its graphs exactly, so a
+# third arm on the same cells cannot move anything.
+WORKDIR=~/projects/finding-graph-symmetries
+cd $WORKDIR
+source .venv/bin/activate
+mkdir -p logs
+exec > logs/symsched.out 2> logs/symsched.err
+
+export OMP_NUM_THREADS=1
+export SOLUTIONS_DIR=solutions_schedctl
+export SYM_PARAMS_SUFFIX=_schedctl
+echo "Node: $(hostname) | NCPUS=$NCPUS | Start: $(date)"
+for fam in BA ER MMM_swapped; do
+    echo "=== $fam ==="
+    python run_tabu.py --all --graph-type $fam
+done
+echo "Done: $(date)"

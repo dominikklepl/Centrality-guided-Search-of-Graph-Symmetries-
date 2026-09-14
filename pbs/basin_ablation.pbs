@@ -1,0 +1,60 @@
+#!/bin/bash
+#PBS -N basinabl
+#PBS -q qprodu
+#PBS -l select=1:ncpus=32:mem=120gb
+#PBS -l walltime=48:00:00
+#PBS -j oe
+
+# Component ablation of the adopted SGBASIN configuration.
+#
+# One shard of the full test set, all non-moot arms, over the whole chunk:
+# `scripts/basin_ablation.py` parallelises over (graph, arm) tasks with
+# available_cores(). Sharding is by *cell*, but unlike the runners this script
+# owns its own CSV per shard, so the shards never contend -- the cell-level rule
+# is inherited only to keep `--num-tasks` meaning the same thing everywhere.
+#
+# Measured cost, one arm on one n=100 graph at the adopted budget (max_iter 4000,
+# 5 recorded restarts x 4 inner runs): ~102 s, and roughly flat in n because the
+# cost is dominated by the tuned embedding m=4668. So 4400 graphs x 8 arms is
+# ~1000 core-h; at NUM_TASKS=4 that is ~8 h per 32-core chunk.
+#
+#   for i in $(seq 0 3); do
+#       qsub -v NUM_TASKS=4,TASK_INDEX=$i pbs/basin_ablation.pbs
+#   done
+#
+# Resumable: each shard skips (arm, file, index) rows already in its CSV, so a
+# walltime kill is recovered by resubmitting the same command.
+#
+# Variables:
+#   NUM_TASKS   shards to split the test set into        (default 1)
+#   TASK_INDEX  which shard this job runs, 0-based       (default 0)
+#   ARMS        comma-separated arm names, or "all"      (default all)
+#   TESTDIR     corpus to evaluate                       (default data/test)
+#   EXTRA       extra flags for scripts/basin_ablation.py (default empty)
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+NUM_TASKS="${NUM_TASKS:-1}"
+TASK_INDEX="${TASK_INDEX:-0}"
+ARMS="${ARMS:-all}"
+TESTDIR="${TESTDIR:-data/test}"
+EXTRA="${EXTRA:-}"
+
+TAG="basin_ablation_${TASK_INDEX}of${NUM_TASKS}"
+exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
+
+export SYM_TEST_DIR="$TESTDIR"
+
+echo "arms       : $ARMS"
+echo "corpus     : $TESTDIR"
+echo "cores      : $CORES"
+echo "shard      : $TASK_INDEX / $NUM_TASKS"
+echo "started    : $(date -Is)"
+
+# shellcheck disable=SC2086  # EXTRA is a deliberate word list
+python scripts/basin_ablation.py \
+    --arms "$ARMS" \
+    --num-tasks "$NUM_TASKS" --task-index "$TASK_INDEX" \
+    --workers "$CORES" $EXTRA
+
+echo "finished   : $(date -Is)"

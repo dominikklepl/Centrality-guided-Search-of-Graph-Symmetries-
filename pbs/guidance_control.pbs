@@ -1,0 +1,55 @@
+#!/bin/bash
+#PBS -N symctrl
+#PBS -q qprodu
+#PBS -l select=1:ncpus=32:mem=120gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+
+# The guidance-information ablation: run one guided arm four times over the same
+# graphs, degrading only what the guidance knows (real / shuffled / uniform_fp /
+# uniform). See scripts/guidance_control_ab.py for what each arm is and how to
+# read the comparison.
+#
+# qprodu rather than qlong: the four arms of one method over the 60 training
+# graphs are hours, not days, and qprodu outranks qlong (60 vs 40) so this does
+# not queue behind the tuning searches it is meant to interpret.
+#
+# Submit with:
+#   qsub -v METHOD=tabu_centrality pbs/guidance_control.pbs
+#   qsub -v METHOD=tabu_centrality,DIR=data/test/,LIMIT=120 pbs/guidance_control.pbs
+
+set -euo pipefail
+
+WORKDIR=~/projects/finding-graph-symmetries
+cd "$WORKDIR"
+source .venv/bin/activate
+mkdir -p logs results
+
+METHOD="${METHOD:-tabu_centrality}"
+DIR="${DIR:-data/training/}"
+LIMIT="${LIMIT:-0}"
+RUNS="${RUNS:-4}"
+SEED="${SEED:-42}"
+TAG="${TAG:-$(basename "${DIR%/}")}"
+OUT="results/guidance_control_${METHOD}_${TAG}.csv"
+
+exec > "logs/guidance_control_${METHOD}_${TAG}.out" 2>&1
+
+echo "method  : $METHOD"
+echo "graphs  : $DIR (limit $LIMIT)"
+echo "out     : $OUT"
+echo "node    : $(hostname) | ncpus $NCPUS | start $(date)"
+echo
+
+# --workers is left unset so the script calls available_cores(), which reads
+# $NCPUS; cpu_count() reports 64 on a 32-ncpus chunk (see CLAUDE.md).
+python scripts/guidance_control_ab.py \
+    --method "$METHOD" \
+    --dir "$DIR" \
+    --limit "$LIMIT" \
+    --runs "$RUNS" \
+    --seed "$SEED" \
+    --out "$OUT"
+
+echo
+echo "done: $(date)"
