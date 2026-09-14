@@ -1,1 +1,0 @@
-/home/dklepl/projects/finding-graph-symmetries/data/training/BA/BA_nNodes20_density15.p
