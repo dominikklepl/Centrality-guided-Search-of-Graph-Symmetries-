@@ -1,0 +1,61 @@
+{
+  "method": "ga_cg",
+  "metric": "sprime",
+  "weighting": "graph",
+  "feasibility": "constraint",
+  "study_name": "ga_cg_optimization",
+  "best_value": 0.13265441770624875,
+  "best_params": {
+    "pcx": 0.05032052165935917,
+    "pmut": 0.3135550390969883,
+    "elite_frac": 0.39281699037410517,
+    "tournament_size": 2,
+    "random_mutation_p": 0.34409464438273824,
+    "mismatch_norm": "published",
+    "guidance_weight": 8.323609967885796
+  },
+  "resolved_params": {
+    "pcx": 0.05032052165935917,
+    "pmut": 0.3135550390969883,
+    "elite_frac": 0.39281699037410517,
+    "tournament_size": 2,
+    "random_mutation_p": 0.34409464438273824,
+    "mismatch_norm": "published",
+    "guidance_weight": 8.323609967885796,
+    "stagnation_limit": 50,
+    "restart_period": 10,
+    "cx_order_p": 0.3,
+    "N": 90,
+    "steps": 100,
+    "elite_size": 35,
+    "islands": 10
+  },
+  "best_constraint": [
+    0.0,
+    0.0
+  ],
+  "best_is_feasible": true,
+  "best_n_collapsed": -1,
+  "best_max_violation": 0.0,
+  "collapse_fraction": 0.25,
+  "n_trials_feasible": 41,
+  "unconstrained_best_value": 0.13265441770624875,
+  "constraint_quantiles": {
+    "q0": 0.0,
+    "q10": 0.0,
+    "q25": 0.0,
+    "q50": 0.0,
+    "q75": 0.0,
+    "q90": 0.0,
+    "q100": 0.0
+  },
+  "n_trials_total": 200,
+  "n_trials_complete": 41,
+  "n_trials_pruned": 159,
+  "seed": 42,
+  "data_dir": "data/training/",
+  "pruner": "median",
+  "prune_batches": 2,
+  "graph_workers": 32,
+  "concurrent_trials": 1
+}

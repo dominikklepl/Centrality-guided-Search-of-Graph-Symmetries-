@@ -1,0 +1,56 @@
+{
+  "method": "pso",
+  "metric": "sprime",
+  "weighting": "graph",
+  "feasibility": "constraint",
+  "study_name": "pso_optimization",
+  "best_value": 0.18487429941882436,
+  "best_params": {
+    "inertia_weight": 0.6431900237724153,
+    "n_particles": 55,
+    "inertia_decay": 0.9617497917791973,
+    "cognitive_weight": 2.598337217430096,
+    "social_weight": 1.08063659958457,
+    "v_max": 0.9007744667385209
+  },
+  "resolved_params": {
+    "n_particles": 55,
+    "inertia_weight": 0.6431900237724153,
+    "inertia_weight_final": 0.6185878714375773,
+    "cognitive_weight": 2.598337217430096,
+    "social_weight": 1.08063659958457,
+    "v_max": 0.9007744667385209,
+    "max_iter": 40000,
+    "patience": 3200,
+    "n_runs": 4,
+    "metric": "sprime"
+  },
+  "best_constraint": [
+    0.0,
+    0.0
+  ],
+  "best_is_feasible": true,
+  "best_n_collapsed": 0,
+  "best_max_violation": 0.0,
+  "collapse_fraction": 0.25,
+  "n_trials_feasible": 161,
+  "unconstrained_best_value": 0.18295704147111508,
+  "constraint_quantiles": {
+    "q0": 0.0,
+    "q10": 0.0,
+    "q25": 0.0,
+    "q50": 0.0,
+    "q75": 0.0,
+    "q90": 0.0,
+    "q100": 0.5
+  },
+  "n_trials_total": 201,
+  "n_trials_complete": 164,
+  "n_trials_pruned": 36,
+  "seed": 42,
+  "data_dir": "data/training/",
+  "pruner": "median",
+  "prune_batches": 2,
+  "graph_workers": 32,
+  "concurrent_trials": 1
+}

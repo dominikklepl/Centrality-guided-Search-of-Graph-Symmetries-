@@ -1,0 +1,73 @@
+{
+  "method": "pso_centrality",
+  "metric": "sprime",
+  "weighting": "graph",
+  "feasibility": "constraint",
+  "study_name": "pso_centrality_optimization",
+  "best_value": 0.17478317243962976,
+  "best_params": {
+    "inertia_weight": 0.9394041329720614,
+    "n_particles": 60,
+    "inertia_decay": 0.3437010091102411,
+    "cognitive_weight": 2.997570994387412,
+    "social_weight": 1.2639663922192785,
+    "v_max": 0.1327264219788344,
+    "centrality_division_constant": 0.00166665508079381,
+    "guidance_blend": "mixture",
+    "centrality_weight": 0.14559481364167848,
+    "w_eigenvector": 0.7222945738268695,
+    "w_betweenness": 0.45006616598243765,
+    "w_degree": 0.8798623468457721,
+    "w_clustering": 0.3523676185146054
+  },
+  "resolved_params": {
+    "n_particles": 60,
+    "inertia_weight": 0.9394041329720614,
+    "inertia_weight_final": 0.3228741484648286,
+    "cognitive_weight": 2.997570994387412,
+    "social_weight": 1.2639663922192785,
+    "v_max": 0.1327264219788344,
+    "centrality_division_constant": 0.00166665508079381,
+    "guidance_blend": "mixture",
+    "centrality_weight": 0.14559481364167848,
+    "weights": {
+      "eigenvector": 0.7222945738268695,
+      "betweenness": 0.45006616598243765,
+      "degree": 0.8798623468457721,
+      "clustering": 0.3523676185146054
+    },
+    "centrality_type": "mixture",
+    "max_iter": 40000,
+    "patience": 3200,
+    "n_runs": 4,
+    "metric": "sprime"
+  },
+  "best_constraint": [
+    0.0,
+    0.0
+  ],
+  "best_is_feasible": true,
+  "best_n_collapsed": 0,
+  "best_max_violation": 0.0,
+  "collapse_fraction": 0.25,
+  "n_trials_feasible": 155,
+  "unconstrained_best_value": 0.17478317243962976,
+  "constraint_quantiles": {
+    "q0": 0.0,
+    "q10": 0.0,
+    "q25": 0.0,
+    "q50": 0.0,
+    "q75": 0.0,
+    "q90": 0.0,
+    "q100": 0.0
+  },
+  "n_trials_total": 203,
+  "n_trials_complete": 155,
+  "n_trials_pruned": 45,
+  "seed": 42,
+  "data_dir": "data/training/",
+  "pruner": "median",
+  "prune_batches": 2,
+  "graph_workers": 32,
+  "concurrent_trials": 1
+}
