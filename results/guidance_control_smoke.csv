@@ -1,5 +1,0 @@
-graph,n,sprime_real,fp_real,sprime_shuffled,fp_shuffled,sprime_uniform,fp_uniform
-BA_nNodes100_density15:0,100,0.136189,2,0.136162,1,0.136566,1
-ER_nNodes100_density40:0,100,0.312298,4,0.313535,1,0.314343,0
-LRM_ER_nNodes100_density15_rew2:0,100,0.001616,0,0.001616,0,0.056344,25
-LRM_ER_nNodes50_density15_rew1:0,50,0.000000,0,0.000000,0,0.000000,0
