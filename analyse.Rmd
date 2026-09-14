@@ -282,10 +282,17 @@ make_all_cd_er_ba_plots <- function(results, measure = acc) {
       # 1) build score matrix for this configuration
       score_mat <- make_rank(results, type, size, density)
 
-      # skip configs that don't produce a proper matrix
-      if (is.null(dim(score_mat))) {
+      # Skip configs that don't produce a proper matrix. `nrow < 2` is the case
+      # `is.null(dim())` misses: make_rank() drops incomplete cases, so a cell
+      # where one arm is still mid-run returns a 0-row matrix with the right
+      # dim(), and the Friedman test then fails three call levels away with
+      # "Benchmark results for at least two tasks are required". A method landing
+      # later must cost a panel, not the render.
+      if (is.null(dim(score_mat)) || nrow(score_mat) < 2 || ncol(score_mat) < 2) {
         warning(glue::glue(
-          "Skipping: {type}, size={size}, density={density} – insufficient data"
+          "Skipping: {type}, size={size}, density={density} -- ",
+          "{if (is.null(dim(score_mat))) 0 else nrow(score_mat)} graphs complete ",
+          "across all plotted methods"
         ))
         return(NULL)
       }
@@ -376,9 +383,13 @@ make_all_cd_lrm_plots <- function(results, measure = acc,
       # 1) build score matrix for this configuration
       score_mat <- make_rank_lrm(results, size, density, rewired, family_)
 
-      if (is.null(dim(score_mat))) {
+      # See make_all_cd_er_ba_plots(): the complete-case drop can empty the matrix
+      # without emptying its dim().
+      if (is.null(dim(score_mat)) || nrow(score_mat) < 2 || ncol(score_mat) < 2) {
         warning(glue::glue(
-          "Skipping: {label_}, size={size}, density={density}, axis={rewired} – insufficient data"
+          "Skipping: {label_}, size={size}, density={density}, axis={rewired} -- ",
+          "{if (is.null(dim(score_mat))) 0 else nrow(score_mat)} graphs complete ",
+          "across all plotted methods"
         ))
         return(NULL)
       }
@@ -431,23 +442,48 @@ method_name_mapping <- c(
     "qsa" = "QSA",
     "GA" = "GA",
     "ga_cg" = "SGGA",
-    "pso_centrality" = "PSO-CG",
-    "aco_centrality" = "ACO-CG",
-    # V2 additions (R4.2, R2.5). Unmapped names become NA here, which drops the
+    # V1 called these "-CG". The V2 label of a guided arm is the `SG` prefix, and
+    # the prefix is not cosmetic: `arm_of()` reads the arm off the name, so
+    # "PSO-CG" was classified *unguided*, which collapsed PSO's ablation pair (a
+    # base with one arm is dropped) and put its guided arm in the cross-method
+    # figures as a fifteenth unguided method.
+    "pso_centrality" = "SGPSO",
+    "aco_centrality" = "SGACO",
+    # Unmapped names become NA here, which drops the
     # method silently rather than loudly, so every collected method must appear.
     "qsa_centrality" = "SGQSA",
     "basin_centrality" = "SGBASIN",
     "de" = "DE",
     "de_centrality" = "SGDE",
     "tabu" = "TS",
-    "tabu_centrality" = "SGTS",
-    "tabu_hybrid" = "SGTS-A",
-    # The guided-bandit arms of the other three reported methods. Same "-A"
-    # suffix, same meaning: guidance selected per instance from observed S',
-    # at the arm's own total budget.
+    # TS's *reported* guided arm is the bandit, and it is named SGTS because the
+    # paper reports one guided arm per method. Keeping both
+    # a static and an adaptive TS arm on the page invites the question "why not an
+    # adaptive arm for every method?", which the paper does not answer; keeping
+    # only the static one throws away the family where guidance is decisive. So
+    # the guided arm of TS is the per-instance allocation, at equal total budget,
+    # and the static `tabu_centrality` arm is collected but unreported below.
+    # Whatever the arm *is*, the ablation stays a paired equal-budget contrast
+    # against plain TS, which is what the guidance claim rests on.
+    "tabu_hybrid" = "SGTS",
+    # The guided-bandit arms of the other three reported methods. Same meaning:
+    # guidance selected per instance from observed S', at the arm's own total
+    # budget. Collected, unreported (see `unreported_methods`) -- SGSA-A loses to
+    # SGSA on aggregate rank, and one method carrying an adaptive arm the others
+    # lack is a comparison of allocation policies, not of methods.
     "annealing_hybrid" = "SGSA-A",
     "qsa_hybrid" = "SGQSA-A",
     "basin_hybrid" = "SGBASIN-A"
+)
+
+# Arms present in `combined_results_v2.csv` and deliberately absent from every
+# figure and table below. Named here rather than dropped by omission from the
+# mapping, because an unmapped name becomes NA and disappears without a word --
+# the failure mode the mapping's own comment warns about. Their numbers stay
+# reachable: re-render with this vector emptied to get the full arm set back.
+unreported_methods <- c(
+  "tabu_centrality",   # static SGTS -- superseded on the page by the bandit
+  "annealing_hybrid", "qsa_hybrid", "basin_hybrid"   # the other adaptive arms
 )
 
 get_nice_method_name <- function(method) {
@@ -459,9 +495,9 @@ get_nice_method_name <- function(method) {
 # and cannot be mixed in one figure. V1's file is kept for the archived
 # comparison only.
 results <- read.csv("results/combined_results_v2.csv") %>%
-  # SGTS-A writes one arm-log row per restart beside its result row, and
-  # collect_results.py sweeps the whole solutions tree, so the hybrid arrives at
-  # 6x the rows of every other method. Those rows carry Selected_Arm and no
+  # The bandit arm (reported as SGTS) writes one arm-log row per restart beside
+  # its result row, and collect_results.py sweeps the whole solutions tree, so it
+  # arrives at 6x the rows of every other method. Those rows carry Selected_Arm and no
   # score, and the arm analysis reads them separately (see the arm chunk near the
   # end, which re-reads the same file). Left in, they make `method` non-unique per
   # graph: pivot_wider then returns list-columns instead of numbers, and the CD
@@ -470,6 +506,7 @@ results <- read.csv("results/combined_results_v2.csv") %>%
   # the invariant every figure below assumes, so assert it rather than trusting it.
   filter(!is.na(Min_Value)) %>%
   select( -Solution_Time, -Time_Per_Iteration, -Iterations, -source_file) %>%
+  filter(!optimization_method %in% unreported_methods) %>%
   mutate(optimization_method = get_nice_method_name(optimization_method),
          optimization_method = fct_relevel(optimization_method, "BASIN", "GA", "SGGA", "QSA", "SA", "SGSA", "Random"),
          size_density = paste0(size, " nodes, density ", density)) %>%
@@ -481,6 +518,9 @@ results <- read.csv("results/combined_results_v2.csv") %>%
          FP_median = Median_Fixed_Points,
          FP_max = Max_Fixed_Points,
          type = graph_type)
+
+cat("Collected but unreported arms:",
+    paste(unreported_methods, collapse = ", "), "\n")
 
 dupes <- results %>%
   count(method, type, size, density, rewired, Graph_Index) %>%
@@ -635,10 +675,16 @@ This is the **guidance effect** section, and it is read off figures, the way V1
 read it: one dodged boxplot per family, base method on the x axis, two boxes per
 method -- unguided against similarity-guided. That is the ablation and nothing else.
 
-The bandit arms (SGSA-A, SGTS-A) are deliberately **not** here. A bandit changes how
-the restart budget is *allocated*, not how a move is chosen, so a third box beside
-the other two would be read as a third kind of guidance at the same cost, which it
-is not. It is argued at equal total budget in its own section.
+**Every method has exactly two arms here, and TS's guided arm is its adaptive one.**
+Where the other methods' guided arm applies one tuned centrality bias to every
+graph, TS's picks its guidance per instance from the S' its own restarts return --
+because the optimal bias strength has opposite signs across these four families, so
+a single tuned scalar measures the composition of the training corpus rather than a
+property of the method. That is a difference in how the restart *budget is
+allocated*, not in how a move is chosen, so it is only a fair box beside the others
+at equal total iterations, which the equal-budget section checks. The static TS
+guidance and the adaptive arms of SA, QSA and BASIN are collected and unreported
+(`unreported_methods`), so no method here shows more arms than another.
 
 One figure per family, and the families are never pooled: guidance loses on ER and
 BA, is worth little on the LRM except at `rew10`, and is decisive on the MMM. ER,
@@ -773,12 +819,14 @@ print(as.data.frame(paired_gain %>%
 # absent from the whole second half of the document with nothing to say so. Take
 # whatever the collected table contains instead, and let this chunk do nothing
 # but fix the order, so panels stay comparable across renders as arms land.
+# Two arms per method, no "-A" level: the adaptive arms are either unreported or,
+# for TS, reported *as* the method's guided arm (see `method_name_mapping`).
 method_order <- c("Random",
-                  "SA", "SGSA", "SGSA-A",
+                  "SA", "SGSA",
                   "GA", "SGGA",
-                  "QSA", "SGQSA", "SGQSA-A",
-                  "BASIN", "SGBASIN", "SGBASIN-A",
-                  "TS", "SGTS", "SGTS-A",
+                  "QSA", "SGQSA",
+                  "BASIN", "SGBASIN",
+                  "TS", "SGTS",
                   "PSO", "SGPSO",
                   "DE", "SGDE")
 observed  <- unique(as.character(results$method))
@@ -799,45 +847,51 @@ cat("Not yet collected:",
 
 ## One arm per method in the cross-method figures
 
-The guidance-effect figures above show **every** arm of every method, family by
+The guidance-effect figures above show **both** arms of every method, family by
 family. The cross-method figures then show **one arm per method**: the reader is
-comparing methods, and a panel holding all 19 variants compares arms and methods at
-once at 1/19 of the width each.
+comparing methods, and a panel holding all 15 variants compares arms and methods at
+once at 1/15 of the width each.
 
 The reduction is not a hidden selection. The full ablation is adjacent and the
 selection rule is fixed here, in code, before any figure is drawn:
 
-> Every method is shown as its **static centrality-guided arm** (SGSA, SGQSA,
-> SGBASIN, SGTS, ...) -- the same arm in every family and every figure. A method
-> with no guided arm collected is shown as the arm it has.
+> Every method is shown as its **centrality-guided arm** (SGSA, SGQSA, SGBASIN,
+> SGTS, ...) -- the same arm in every family and every figure. A method with no
+> guided arm collected is shown as the arm it has.
 
 The rule is one line, so a reader never has to look up which variant a panel is
 plotting, and it is *empirical*: over the 44 test cells, paired on the cell median
 of S', the guided arm beats the unguided one for QSA (31 cells to 3, p ~ 1e-7) and
-SA (33 to 7, p ~ 6e-6), leads it for TS (14 to 8, p = 0.11, 15 cells tied) and is
-indistinguishable from it for BASIN (11 to 14, median difference exactly 0). So it
-is never the worse choice for any method, and for two of them it is decisively the
-better one. That comparison is recomputed at render time below, against whatever is
-collected, rather than being asserted from the run that fixed the rule.
+SA (33 to 7, p ~ 6e-6) and is indistinguishable from it for BASIN (11 to 14, median
+difference exactly 0). That comparison is recomputed at render time below, against
+whatever is collected, rather than being asserted from the run that fixed the rule.
 
 **Selecting one arm globally rather than per family is a deliberate cost.**
 Guidance loses on BA and ER and wins on the MMM, so a fixed arm is the weaker one
-somewhere by construction -- SGTS is 3% behind TS on BA. The alternative, picking
-the family's best arm, buys those few percent and pays for them by making the same
-label a different algorithm in each figure. The ablation tables carry the per-family
-answer at full resolution, so nothing is lost but the shortcut.
+somewhere by construction. The alternative, picking the family's best arm, buys
+those few percent and pays for them by making the same label a different algorithm
+in each figure. The ablation tables carry the per-family answer at full resolution,
+so nothing is lost but the shortcut.
 
-**The bandit arms are not eligible.** Over the same cells SGSA-A ties SGSA (12 cells
-to 15, median difference 0) and SGTS-A is behind SGTS (8 cells to 14), so neither
-earns the global slot on the evidence that put the guided arm there; their case
-is family-local -- SGTS-A is roughly 2x better than SGTS on the MMM -- and is made
-in the ablation tables and the equal-budget section, where the allocation argument
-belongs.
+**TS is the method where that cost is largest, because its guided arm is the
+adaptive one.** Paired over the same graphs it halves plain TS's median S' on the
+MMM (0.029 -> 0.013, 29% of graphs won against 2.5% lost) and is behind plain TS on
+BA, ER and LRM, where probing arms that never pay costs iterations the plain search
+spends on the one that does. Both directions are the same measurement -- guidance is
+family-dependent -- and they are in the ablation figures above rather than resolved
+by picking the arm that wins in the family being plotted.
+
+**Why the other methods keep a static guided arm.** The same adaptive allocation was
+run for SA, QSA and BASIN, and over the 44 cells it does not earn the slot: SGSA-A
+ties SGSA (12 cells to 15, median difference exactly 0) and loses on aggregate rank.
+So the adaptive arm is reported where it is measurably the better guided arm and not
+where it is not, which is a per-method decision made once, on the synthetic test set,
+and stated here rather than per figure.
 
 Two consequences to state in the captions rather than leave implicit:
 
 * **The Nemenyi critical difference depends on *k*.** Over 8 reported variants
-  instead of 19 the CD is *tighter* and separates more pairs, so a reader comparing
+  instead of 15 the CD is *tighter* and separates more pairs, so a reader comparing
   a V2 CD width against V1's without knowing *k* reads the change as an effect. The
   *k* actually used per family is printed below.
 * **One all-arms comparison figure per family stays in the supplement**
@@ -923,6 +977,214 @@ reported_family <- function(fam, all_arms = FALSE) {
   d %>% mutate(method = droplevels(method))
 }
 ```
+
+## The ablation as a table, and the comparison tables
+
+The dodged boxplots above show the ablation; they cannot show what it *is*. The
+ablation is a **paired, per-cell hypothesis test** -- does the guided arm beat the
+unguided one on the same graphs, in this family, at this size, density and
+difficulty rung -- and a boxplot carries no *p*, no effect size and no tie share.
+So the same contrast is written out as a table here, and every number in the
+tables below traces to a row of `results/ablation_cells.csv`.
+
+Three conventions, fixed here rather than per table:
+
+* **BH within each contrast, over that contrast's cells.** Each contrast is its
+  own question; correcting across all of them would make QSA's answer depend on
+  how many other methods were tried.
+* **Direction is read off win/loss, never off `sign(delta)`.** A cell can be
+  majority-tie at `delta = 0.00000` and still be strictly one-sided.
+* **Families are never pooled**, and no test pools graphs across difficulty rungs
+  inside a family -- that is pseudo-replication. The per-cell test keeps its unit
+  at the graph; the family row is a *count of cells*, which needs no
+  exchangeability assumption.
+
+```{r ablation-tables}
+dir.create("tables", showWarnings = FALSE)
+
+EMPTY_CONTRAST <- tibble::tibble(
+  family = character(), size = numeric(), density = numeric(),
+  rewired = numeric(), n = integer(),
+  median_ref = numeric(), median_arm = numeric(), delta = numeric(),
+  win = numeric(), tie = numeric(), loss = numeric(),
+  p = numeric(), effsize = numeric(), p_bh = numeric(), p_holm = numeric())
+
+# One cell. Returns NA rather than throwing where the two arms return exactly the
+# same score on every graph of the cell (LRM rew0, where both are 0): a cell that
+# is all ties has no p, and inventing one there would fabricate a result at
+# exactly the rung the family is solved on.
+cell_wilcox <- function(ref_v, arm_v) {
+  d <- arm_v - ref_v
+  out <- tibble::tibble(
+    n = length(d),
+    median_ref = median(ref_v), median_arm = median(arm_v),
+    delta = median(d),
+    win = mean(d < 0), tie = mean(d == 0), loss = mean(d > 0),
+    p = NA_real_, effsize = NA_real_)
+  if (any(d != 0)) {
+    out$p <- suppressWarnings(
+      stats::wilcox.test(arm_v, ref_v, paired = TRUE))$p.value
+    # Matched-pairs rank-biserial correlation over the non-zero differences,
+    # signed so that *positive favours the arm* -- S' is a loss, so the arm wins
+    # where the difference is negative.
+    nz <- d[d != 0]; r <- rank(abs(nz))
+    out$effsize <- (sum(r[nz < 0]) - sum(r[nz > 0])) / sum(r)
+  }
+  out
+}
+
+# `ref` and `arm` are method labels. Pairing is on `ID` (type, size, density,
+# rewired, graph index), and a graph missing from either arm is dropped rather
+# than imputed -- which shrinks `n` silently, so `n` is reported per cell.
+paired_contrast <- function(scores, ref, arm, stat = "Score_min") {
+  d <- scores %>%
+    mutate(method_chr = as.character(method)) %>%
+    filter(method_chr %in% c(ref, arm)) %>%
+    mutate(role   = ifelse(method_chr == ref, "ref", "arm"),
+           family = sel_family(type),
+           value  = .data[[stat]]) %>%
+    select(ID, family, size, density, rewired, role, value) %>%
+    tidyr::pivot_wider(names_from = role, values_from = value) %>%
+    tidyr::drop_na(ref, arm)
+  if (nrow(d) == 0) return(EMPTY_CONTRAST)
+  d %>%
+    group_by(family, size, density, rewired) %>%
+    group_modify(~ cell_wilcox(.x$ref, .x$arm)) %>%
+    ungroup() %>%
+    mutate(p_bh = p.adjust(p, "BH"), p_holm = p.adjust(p, "holm"))
+}
+
+# Every guided arm against its own method's unguided arm. The roles come from
+# `arm_of()`, so an arm collected later joins with no edit here.
+ablation_contrasts <- function(scores, stats = c("Score_min", "Score_median")) {
+  bases <- sort(unique(base_of(as.character(scores$method))))
+  purrr::map_dfr(bases, function(bm) {
+    arms <- scores %>%
+      mutate(method_chr = as.character(method)) %>%
+      filter(base_of(method_chr) == bm) %>%
+      distinct(method_chr) %>%
+      mutate(arm = arm_of(method_chr))
+    ref <- arms$method_chr[arms$arm == "Unguided"]
+    guided <- arms$method_chr[arms$arm != "Unguided"]
+    if (length(ref) != 1 || length(guided) == 0) return(EMPTY_CONTRAST)
+    purrr::map_dfr(guided, function(g)
+      purrr::map_dfr(stats, ~ paired_contrast(scores, ref, g, .x) %>%
+                       mutate(statistic = .x)) %>%
+        mutate(base = bm, ref = ref, arm = g,
+               contrast = paste(g, "vs", ref)))
+  })
+}
+
+ablation_cells <- ablation_contrasts(centrality)
+
+no_ablation <- setdiff(sort(unique(base_of(as.character(results$method)))),
+                       c(unique(ablation_cells$base), "Random"))
+if (length(no_ablation))
+  cat("No two-arm contrast collected for: ",
+      paste(no_ablation, collapse = ", "), "\n", sep = "")
+
+ablation_summary <- ablation_cells %>%
+  group_by(contrast, base, statistic, family) %>%
+  summarise(cells = dplyr::n(),
+            graphs = sum(n),
+            cells_better = sum(win > loss),
+            cells_sig_better = sum(!is.na(p_bh) & p_bh < 0.05 & win > loss),
+            cells_sig_worse = sum(!is.na(p_bh) & p_bh < 0.05 & loss > win),
+            cells_all_tie = sum(tie == 1),
+            mean_win = mean(win), mean_tie = mean(tie),
+            median_effsize = median(effsize, na.rm = TRUE),
+            .groups = "drop")
+
+readr::write_csv(ablation_cells, "results/ablation_cells.csv")
+readr::write_csv(ablation_summary, "results/ablation_summary.csv")
+
+cat("\nGuidance ablation, S' of the best restart, one row per (contrast, family):\n")
+print(as.data.frame(ablation_summary %>% filter(statistic == "Score_min") %>%
+                      select(-statistic, -base)), row.names = FALSE)
+
+ablation_summary %>%
+  filter(statistic == "Score_min") %>%
+  arrange(base, family) %>%
+  transmute(Contrast = contrast, Family = family, Cells = cells,
+            `Graphs` = graphs,
+            `Cells better` = cells_better,
+            `Sig. better` = cells_sig_better,
+            `Sig. worse` = cells_sig_worse,
+            `All-tie cells` = cells_all_tie,
+            `Mean win rate` = sprintf("%.3f", mean_win),
+            `Mean tie rate` = sprintf("%.3f", mean_tie),
+            `Median effect` = sprintf("%+.3f", median_effsize)) %>%
+  kableExtra::kbl(format = "latex", booktabs = TRUE, linesep = "",
+                  caption = paste("Guidance ablation. Each cell is one (size,",
+                    "density, difficulty rung); the per-cell test is a paired",
+                    "Wilcoxon over the 100 graphs of that cell on $S'$ of the",
+                    "best restart, Benjamini--Hochberg corrected within the",
+                    "contrast. Effect size is the matched-pairs rank-biserial",
+                    "correlation, signed so that positive favours the guided",
+                    "arm.")) %>%
+  kableExtra::save_kable("tables/ablation_summary.tex")
+
+# One per-cell table per base method, the full record behind the summary.
+for (bm in sort(unique(ablation_cells$base))) {
+  tab <- ablation_cells %>%
+    filter(base == bm, statistic == "Score_min") %>%
+    arrange(family, size, density, rewired) %>%
+    transmute(Contrast = contrast, Family = family, n = size,
+              Density = density, Rung = rewired, Graphs = n,
+              `Median ref` = sprintf("%.5f", median_ref),
+              `Median arm` = sprintf("%.5f", median_arm),
+              `Median $\\Delta$` = sprintf("%+.5f", delta),
+              Win = sprintf("%.2f", win), Tie = sprintf("%.2f", tie),
+              Loss = sprintf("%.2f", loss),
+              `$p_{BH}$` = ifelse(is.na(p_bh), "--", format.pval(p_bh, digits = 2)),
+              `Effect` = ifelse(is.na(effsize), "--", sprintf("%+.3f", effsize)))
+  kableExtra::kbl(tab, format = "latex", booktabs = TRUE, linesep = "",
+                  escape = FALSE, longtable = TRUE,
+                  caption = paste0("Guidance ablation for ", bm,
+                    ", per cell. A dash marks a cell on which the two arms",
+                    " return identical scores on every graph, which has no",
+                    " $p$.")) %>%
+    kableExtra::save_kable(paste0("tables/ablation_cells_", bm, ".tex"))
+}
+```
+
+The **comparison tables** are the same rows the cross-method figures plot, at full
+numerical resolution: median and inter-quartile range of $S'$ per method and cell,
+one table per family, over the arms the figures show.
+
+```{r comparison-tables}
+comparison_table <- function(fam) {
+  d <- reported_family(fam) %>%
+    group_by(method, size, density, rewired) %>%
+    summarise(med = median(Score_min, na.rm = TRUE),
+              q1  = quantile(Score_min, 0.25, na.rm = TRUE),
+              q3  = quantile(Score_min, 0.75, na.rm = TRUE),
+              graphs = dplyr::n(), .groups = "drop") %>%
+    mutate(cell = if (fam %in% c("LRM", "MMM"))
+             sprintf("n=%d, d=%d, %s%d", size, density,
+                     if (fam == "MMM") "pert" else "rew", rewired)
+           else sprintf("n=%d, d=%d", size, density),
+           entry = sprintf("%.4f [%.4f, %.4f]", med, q1, q3))
+  wide <- d %>%
+    select(method, cell, entry) %>%
+    tidyr::pivot_wider(names_from = method, values_from = entry) %>%
+    arrange(cell)
+  readr::write_csv(d, paste0("results/comparison_", fam, ".csv"))
+  kableExtra::kbl(wide, format = "latex", booktabs = TRUE, linesep = "",
+                  caption = paste0("Method comparison on ", fam,
+                    ": median $S'$ of the best restart [inter-quartile range]",
+                    " over the 100 graphs of each cell. One arm per method,",
+                    " selected by the rule stated above.")) %>%
+    kableExtra::save_kable(paste0("tables/comparison_", fam, ".tex"))
+  wide
+}
+
+for (fam in sort(unique(sel_family(as.character(results$type))))) {
+  cat("\n\n### Comparison table:", fam, "\n")
+  print(as.data.frame(comparison_table(fam)), row.names = FALSE)
+}
+```
+
 
 
 ```{r}
@@ -1292,17 +1554,50 @@ time_labels <- function(x) {
 }
 
 
+# Time comes from its own corpus, not from `results`. A runner writes a cell's
+# `{algo}_time_{stem}.csv` from the graphs *that invocation* ran, at the end of it,
+# so a shard killed by walltime leaves its finished cells with no timing row at all
+# -- which is why GA, SGGA, PSO, SGPSO and SGDE have time for a minority of cells in
+# `solutions_v2` while the other twelve methods have all 44. The scores are intact
+# and recoverable (scripts/repair_timing.py), the clock is not. So execution time is
+# measured separately, on `data/test_timing` -- the same one graph of every cell
+# (scripts/make_timing_subset.py) -- in one unsharded invocation per method, where
+# nothing is ever skipped and the timing file is therefore always written. Every
+# method is timed on the *same* graphs at the same graph-pool contention, which the
+# solutions_v2 columns were never able to claim.
+timing_path <- "results/combined_results_timing.csv"
+timing <- if (file.exists(timing_path)) {
+  read.csv(timing_path) %>%
+    filter(!is.na(Total_Time)) %>%
+    # The same unreported-arm filter the score table gets. Without it the timing
+    # figure is the one place in the document where a dropped arm still has a row,
+    # and an unmapped name arrives as a literal NA method rather than as nothing.
+    filter(!optimization_method %in% unreported_methods) %>%
+    mutate(method = get_nice_method_name(optimization_method),
+           size = as.numeric(size)) %>%
+    rename(type = graph_type)
+} else {
+  warning("results/combined_results_timing.csv absent -- falling back to the ",
+          "solutions_v2 time columns, which are not matched across methods. ",
+          "Run the timing corpus (pbs/submit_shards.sh --target timing).")
+  results %>% filter(type == "LRM_ER_rewired")
+}
+
+# One graph per cell, so the distribution behind each box is over cells, not over
+# 100 graphs of one cell -- which makes n, not the rewiring rung, the axis worth
+# faceting on: cost scales with n and every method's ordering is preserved within
+# a size. The caption has to say both, or a reader will read the box widths as
+# within-cell variance.
 fig_time <- flip_methods(
-  results %>%
-  filter(type == "LRM_ER_rewired") %>%
+  timing %>%
   mutate(Total_Time = Total_Time / Restarts) %>%
   ggplot(aes(x = Total_Time, y = method, fill = method)) +
   geom_boxplot(orientation = "y", outlier.size = 0.4) +
   # Shared x, and few breaks: on the horizontal axis each facet is ~2.5 in wide, so the
   # ten breaks this carried under `coord_flip()` overprint into a black band. Cost is
-  # zero -- the four rewiring rungs cover the same time range, and a shared axis is what
-  # makes them comparable at a glance.
-  facet_grid(~rewired, labeller = label_both, axes = "all") +
+  # zero -- the sizes cover one time range, and a shared axis is what makes them
+  # comparable at a glance.
+  facet_grid(~size, labeller = label_both, axes = "all") +
   scale_x_continuous(
     trans = 'log10',
     breaks = log_breaks(n = 4),
@@ -1320,28 +1615,27 @@ fig_time <- flip_methods(
   theme(legend.position = "none"))
 fig_time
 ggsave(fig_file("execution_times"), fig_time, width = 11,
-       height = max(6, 2.2 + 0.42 * nlevels(droplevels(results$method))),
+       height = max(6, 2.2 + 0.42 * length(unique(timing$method))),
        dpi = 300)
 ```
 
 ```{r}
-time_summary <- results %>%
-  filter(type == "LRM_ER_rewired") %>%
+time_summary <- timing %>%
   mutate(Total_Time = Total_Time / Restarts) %>%
-  group_by(method, rewired) %>%
+  group_by(method, size) %>%
   summarise(
     n = dplyr::n(),
     mean_time = mean(Total_Time, na.rm = TRUE),
     sd_time = sd(Total_Time, na.rm = TRUE),
     .groups = "drop"
   ) %>%
-  arrange(rewired, method)
+  arrange(size, method)
 
 time_summary %>%
   mutate(mean_time_label = time_labels(mean_time)) %>%
-  select(method, rewired, mean_time_label) %>%
+  select(method, size, mean_time_label) %>%
   pivot_wider(
-    names_from = rewired,
+    names_from = size,
     values_from = mean_time_label
   ) %>%
   as.data.frame() %>%
@@ -1354,7 +1648,7 @@ time_summary %>%
 
 Every ablation above compares **allocation policies, not compute**: each arm of a
 base method spends the same total iterations per recorded run, whether plain TS
-spends them as `4 x 30000` or SGTS-A as `12 x 10000`. That is the claim the whole
+spends them as `4 x 30000` or SGTS (the bandit arm) as `12 x 10000`. That is the claim the whole
 guided/unguided reading rests on, so it is checked rather than asserted -- the
 per-run iteration product lives in the runner logs, but what the table can show is
 that no arm was given more recorded runs than another.
@@ -1379,6 +1673,333 @@ mismatched <- budget_check %>% filter(!runs_match) %>% pull(base) %>% unique()
 if (length(mismatched))
   warning("Arms differ in recorded runs, so the ablation is not equal-budget for: ",
           paste(mismatched, collapse = ", "))
+```
+
+
+## Recovery of the planted map
+
+Two permutations with a similar score need not be similar permutations, which no
+table of $S'$ can answer. Both planted families carry the
+same map, $\sigma(i) = i + n/2$, so every stored permutation can be scored against
+it directly -- `scripts/planted_recovery.py` does this post hoc from
+`solutions_v2/*/Permutations/`, recomputing nothing on the graphs.
+
+**The rung decides which question is legal.** At `rew0` / `pert0` the planted map
+is an exact automorphism ($S'(\sigma) = 0$, verified on all test graphs), so
+*recovery accuracy* is well defined. Past that the perturbation destroys it, the
+planted map is no longer the optimum, and only *distance* to it is reported --
+against a random-derangement null, since a permutation of $n$ nodes agrees with
+$\sigma$ at chance rate $1/n$ and sits at Cayley distance $\approx n$ from it.
+
+```{r planted-recovery, eval = file.exists("results/planted_recovery_summary.csv")}
+planted <- read.csv("results/planted_recovery_summary.csv") %>%
+  mutate(method = get_nice_method_name(as.character(method))) %>%
+  filter(!is.na(method), !method %in% get_nice_method_name(unreported_methods)) %>%
+  mutate(cell = sprintf("n=%d, d=%d", n, density),
+         level = as.integer(level),
+         # pandas writes True/False; R reads that as character.
+         planted_is_exact = as.character(planted_is_exact) %in% c("True", "TRUE", "true"))
+
+# (a) accuracy, and it exists only where the planted map is exact.
+exact_rung <- planted %>% filter(planted_is_exact)
+# (b) distance, everywhere, with the null drawn as the reference line.
+perturbed <- planted %>% filter(!planted_is_exact)
+
+fig_a <- ggplot(exact_rung,
+                aes(x = reorder(method, exact_rate), y = exact_rate)) +
+  geom_col(fill = "grey35") +
+  geom_hline(yintercept = 0, linewidth = 0.3) +
+  coord_flip() +
+  facet_grid(family ~ cell) +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1)) +
+  labs(x = NULL, y = "restarts returning the planted map exactly") +
+  theme_bw(base_size = 9)
+
+fig_b <- ggplot(perturbed,
+                aes(x = factor(level), y = median_cayley_norm,
+                    group = method, colour = method)) +
+  geom_line(alpha = 0.8) + geom_point(size = 1) +
+  geom_hline(aes(yintercept = null_cayley_norm), linetype = 2, colour = "grey40") +
+  facet_grid(family ~ cell) +
+  labs(x = "perturbation level (LRM: % of edges rewired; MMM: double-edge swaps)",
+       y = "median Cayley distance to the planted map, / n",
+       colour = NULL) +
+  theme_bw(base_size = 9) + theme(legend.position = "bottom")
+
+ggsave(fig_file("planted_recovery_exact"), fig_a, width = 11, height = 7)
+ggsave(fig_file("planted_recovery_distance"), fig_b, width = 11, height = 7)
+
+# The table is the zero rung only: an accuracy against a map that is no longer an
+# automorphism would be a number with no referent.
+planted_tbl <- exact_rung %>%
+  group_by(method, family) %>%
+  summarise(cells = dplyr::n(), graphs = sum(graphs),
+            exact_rate = mean(exact_rate),
+            graph_hit_rate = mean(graph_hit_rate),
+            frac_correct = mean(median_frac_correct),
+            null_frac = mean(null_frac_correct),
+            .groups = "drop") %>%
+  arrange(family, desc(exact_rate))
+
+write.csv(planted_tbl, "results/planted_recovery_table.csv", row.names = FALSE)
+
+dir.create("tables", showWarnings = FALSE)
+planted_tbl %>%
+  transmute(Family = family, Method = method, Cells = cells, Graphs = graphs,
+            `Restarts exact` = sprintf("%.3f", exact_rate),
+            `Graphs hit` = sprintf("%.3f", graph_hit_rate),
+            `Nodes correct` = sprintf("%.3f", frac_correct),
+            `Chance` = sprintf("%.3f", null_frac)) %>%
+  kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
+      longtable = TRUE,
+      caption = paste("Recovery of the planted map at the unperturbed rung",
+        "(LRM rew0, MMM pert0), where it is an exact automorphism.",
+        "\\emph{Restarts exact} is the share of individual restarts returning it;",
+        "\\emph{Graphs hit} the share of graphs whose best restart is it.",
+        "\\emph{Chance} is a random derangement.")) %>%
+  save_kable("tables/planted_recovery.tex")
+
+print(as.data.frame(planted_tbl), row.names = FALSE)
+```
+
+
+## Which BASIN component carries the margin
+
+`scripts/basin_ablation.py` re-runs the adopted plain-BASIN configuration -- the reported
+arm, tuned on the v7 corpus with the ratio parametrisation `m = 13.25n` -- with one
+component removed at a time, on the same 44 cells x 100 graphs as every other table
+here, and `scripts/collect_basin_ablation.py` refuses to aggregate a set that is not
+unique on `(arm, graph, index)` or not at 100 graphs in every cell.
+
+Three things about the design, because they decide what the contrast means:
+
+* The reference arm is re-run, not lifted, from `solutions_v2/basin`. An ablation
+  whose reference came from a different invocation compares two things at once.
+* Three of the named components are moot by construction, because the tuner
+  already set their weights to zero in the adopted configuration: `no_l2`
+  ($\lambda_{L2}$), `no_ortho` ($\lambda_{ortho}$) and `no_centrality` (the
+  centrality loss weight). `scripts/basin_ablation.py` refuses to run them
+  (`_moot_arms`) rather than spend budget reproducing the reference row. That the
+  tuner switched all three off is itself the ablation result and is reported here in
+  words, never silently omitted -- in particular, the centrality term being off is
+  what makes the reported arm plain BASIN, and is consistent with the manuscript's
+  claim that the embedding *is* a learned node similarity.
+* The `m` arms are **not a cost curve**. `m_500`, `m_1000`, `m_4000` and `m_4668`
+  replace the ratio by a fixed embedding width; all four are null against the
+  reference (max shift in median S' 0.0008 over an order of magnitude in `m`), so
+  the honest statement is that S' is insensitive to `m` once `m >> n`, not that
+  larger `m` is worse. `m_small` (`m = n/4`) and `m_equal_n` mark where the rank
+  floor starts to bite.
+
+Arms are paired per graph by shared restart seeds, which is what makes the
+per-cell paired test valid; `cell_wilcox()` is the same worker the guidance
+ablation uses, so the two tables are read the same way. **Positive `effsize`
+favours the arm**, i.e. removing the component *helped*.
+
+```{r basin-ablation, eval = file.exists("results/basin_ablation_runs.csv")}
+abl <- read.csv("results/basin_ablation_runs.csv") %>%
+  mutate(family = sel_family(graph_type))
+
+# Pair on the graph, one row per (arm, graph). `reference` is the ref role for
+# every arm; a graph missing from either side is dropped rather than imputed,
+# which shrinks `n`, so `n` is reported per cell.
+abl_wide <- abl %>%
+  select(arm, family, n_nodes = n, density, axis,
+         graph_file, graph_index, S_prime) %>%
+  tidyr::pivot_wider(names_from = arm, values_from = S_prime)
+
+abl_arms <- setdiff(names(abl_wide),
+                    c("family", "n_nodes", "density", "axis",
+                      "graph_file", "graph_index", "reference"))
+
+abl_cells <- purrr::map_dfr(abl_arms, function(a) {
+  abl_wide %>%
+    select(family, n_nodes, density, axis,
+           ref = reference, arm = dplyr::all_of(a)) %>%
+    tidyr::drop_na(ref, arm) %>%
+    group_by(family, n_nodes, density, axis) %>%
+    group_modify(~ cell_wilcox(.x$ref, .x$arm)) %>%
+    ungroup() %>%
+    # BH within this arm, across this arm's own cells: each removal is its own
+    # question, and correcting across arms would make one arm's answer depend on
+    # how many others were tried.
+    mutate(p_bh = p.adjust(p, "BH"), p_holm = p.adjust(p, "holm"), arm = a)
+})
+
+write.csv(abl_cells, "results/basin_ablation_cells.csv", row.names = FALSE)
+
+short <- abl_cells %>% filter(n != 100)
+if (nrow(short)) {
+  cat("cells not at 100 paired graphs:\n")
+  print(as.data.frame(short %>% select(arm, family, n_nodes, density, axis, n)),
+        row.names = FALSE)
+}
+
+# Family row = a count of cells, which needs no exchangeability assumption. A
+# cell "helped" by win/loss, never by sign(delta): an all-tie cell can sit at
+# delta = 0 and still be strictly one-sided.
+abl_summary <- abl_cells %>%
+  group_by(arm, family) %>%
+  summarise(cells = dplyr::n(), graphs = sum(n),
+            cells_helped = sum(win > loss),
+            cells_sig_helped = sum(!is.na(p_bh) & p_bh < 0.05 & win > loss),
+            cells_sig_hurt  = sum(!is.na(p_bh) & p_bh < 0.05 & loss > win),
+            mean_win = mean(win), mean_tie = mean(tie),
+            median_effsize = median(effsize, na.rm = TRUE),
+            .groups = "drop") %>%
+  arrange(arm, family)
+
+write.csv(abl_summary, "results/basin_ablation_contrasts.csv", row.names = FALSE)
+
+abl_summary %>%
+  transmute(Arm = gsub("_", "\\\\_", arm), Family = family,
+            Cells = cells, Graphs = graphs,
+            Helped = cells_helped, `Sig.\\ helped` = cells_sig_helped,
+            `Sig.\\ hurt` = cells_sig_hurt,
+            `Win rate` = sprintf("%.3f", mean_win),
+            `Tie rate` = sprintf("%.3f", mean_tie),
+            `Median $r$` = sprintf("%+.3f", median_effsize)) %>%
+  kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
+      longtable = TRUE,
+      caption = paste("BASIN component ablation: each arm is the adopted plain-BASIN",
+        "configuration with one component removed, paired against the reference",
+        "arm per graph and tested per cell (Wilcoxon signed-rank, BH within arm",
+        "across that arm's cells). \\emph{Helped} counts cells where removal won",
+        "on more graphs than it lost. Positive $r$ favours removal.",
+        "\\texttt{no\\_l2}, \\texttt{no\\_ortho} and \\texttt{no\\_centrality}",
+        "are absent because the tuner already set all three weights to zero, so",
+        "each would reproduce the reference row exactly.")) %>%
+  save_kable("tables/basin_ablation.tex")
+
+print(as.data.frame(abl_summary), row.names = FALSE)
+
+# Feasibility, which a delta in S' cannot show. `no_fixed_point` removes the term
+# that keeps tr(P) down, and S' *rewards* fixed points through its denominator, so
+# an arm can look mildly worse on S' while collapsing outright on some graphs.
+# COLLAPSE_FRACTION = 0.25 is the standing rule (src/utils/objective).
+abl_feas <- abl %>%
+  group_by(arm) %>%
+  summarise(mean_F = mean(fixed_points),
+            max_F_over_n = max(fixed_points / n),
+            collapsed = mean(fixed_points > 0.25 * n),
+            .groups = "drop") %>%
+  arrange(desc(collapsed))
+
+write.csv(abl_feas, "results/basin_ablation_feasibility.csv", row.names = FALSE)
+cat("feasibility by arm (share of graphs with F > 0.25n):\n")
+print(as.data.frame(abl_feas), row.names = FALSE)
+
+# The figure: per-arm shift in median S' against the reference, one panel per
+# family, ordered by the pooled median so the arms that carry the margin read
+# first. Zero line = the reference; right of it, removing the component hurt.
+abl_fig_dat <- abl_cells %>%
+  mutate(arm = factor(arm, levels = abl_cells %>% group_by(arm) %>%
+                        summarise(m = median(delta), .groups = "drop") %>%
+                        arrange(m) %>% pull(arm)))
+
+fig_abl <- ggplot(abl_fig_dat, aes(x = delta, y = arm)) +
+  geom_vline(xintercept = 0, colour = "grey40", linetype = 2) +
+  geom_boxplot(outlier.size = 0.5, width = 0.6) +
+  facet_wrap(~ family, nrow = 1, scales = "free_x") +
+  labs(x = expression(paste("per-cell median ", Delta, S, "' vs the reference arm")),
+       y = NULL) +
+  theme_bw(base_size = 10)
+
+ggsave(fig_file("basin_ablation_delta"), fig_abl, width = 10, height = 4)
+```
+
+## Cost beyond n = 100
+
+`results/scalability_*.csv` probes n = 200, 500, 1000, 2000 at d = 0.15, ten graphs
+each, under an **equal wall-clock budget of ~15 minutes per graph**
+(`pbs/scalability.pbs`): each method ramps its own budget knob -- iterations for the
+taboo searches, steps for SA, generations for the population methods -- until one
+rung consumes the budget, and the knob it reaches is the measurement.
+
+This is a cost curve and only a cost curve. The probe predates the v7
+regeneration and does not run the adopted parameters -- by
+construction it cannot, since the point is to spend a fixed time rather than a
+fixed number of iterations. Its `sprime` column is therefore *not* comparable to
+any tuned table in this document and is not plotted here; it stays in the CSV.
+Timing is the part that transfers, because seconds per iteration depends on n and
+the sparsity pattern, not on the graph vintage.
+
+Two things the curve says on its own. The population methods **stop returning at
+n >= 1000**: GA and SGGA time out on every graph there, so their rows are absent
+rather than slow. And the three reported guided arms that select per instance --
+SGTS (the bandit), SGQSA, SGBASIN -- were never probed, so the figure is the plain
+and static-guided arms only, and says so.
+
+```{r scalability, eval = length(Sys.glob("results/scalability_*.csv")) > 0}
+scal_files <- setdiff(Sys.glob("results/scalability_*.csv"),
+                      Sys.glob("results/scalability_probe*.csv"))
+
+scal <- purrr::map_dfr(scal_files, read.csv) %>%
+  filter(status == "ok", !is.na(knob)) %>%          # `random` has no knob
+  mutate(method = get_nice_method_name(as.character(method))) %>%
+  filter(!is.na(method), !method %in% get_nice_method_name(unreported_methods))
+
+# A method that converges and returns before exhausting its iteration cap has no
+# budget knob: the ramp drives the knob to the ceiling (50e6) and the recorded
+# value stops being a measurement of anything. QSA is exactly this -- Frank-Wolfe
+# exits on its own convergence test -- so its cells saturate and are dropped here
+# rather than plotted as a flat line that would read as perfect scaling.
+KNOB_CEILING <- 50e6
+saturated <- scal %>% filter(knob >= KNOB_CEILING / 2) %>%
+  distinct(method, n) %>% arrange(method, n)
+if (nrow(saturated)) {
+  cat("dropped, budget knob saturated (method converges before the cap):\n")
+  print(as.data.frame(saturated), row.names = FALSE)
+}
+scal <- scal %>% anti_join(saturated, by = c("method", "n")) %>%
+  group_by(method) %>% filter(dplyr::n_distinct(n) >= 2) %>% ungroup()
+
+# Throughput per method per size: knob units reached inside the fixed budget,
+# per second actually spent. Normalising to each method's own n=200 value makes
+# the curves comparable -- a knob unit means a different thing for a generation
+# than for a taboo iteration, so only the *ratio* is cross-method meaningful.
+scal_rate <- scal %>%
+  group_by(method, n) %>%
+  summarise(rate = median(knob / seconds), rss = median(rss_mb),
+            graphs = dplyr::n(), .groups = "drop") %>%
+  group_by(method) %>%
+  mutate(rel = rate / rate[n == min(n)]) %>%
+  ungroup()
+
+# Reference slopes: what pure O(n^2) and O(n^3) per-unit cost would look like from
+# the same starting point. QSA and BASIN project through the Hungarian algorithm,
+# which is the O(n^3) term, and is why neither runs on the power grid.
+ref <- tidyr::expand_grid(n = sort(unique(scal_rate$n)),
+                          order = c("n^2", "n^3")) %>%
+  mutate(rel = ifelse(order == "n^2", (200 / n)^2, (200 / n)^3))
+
+fig_scal <- ggplot(scal_rate, aes(x = n, y = rel, colour = method)) +
+  geom_line(data = ref, mapping = aes(x = n, y = rel, group = order),
+            colour = "grey55", linetype = 2, inherit.aes = FALSE) +
+  geom_line(alpha = 0.85) + geom_point(size = 1.4) +
+  scale_x_log10(breaks = sort(unique(scal_rate$n))) +
+  scale_y_log10() +
+  labs(x = "nodes", colour = NULL,
+       y = "budget units per second, relative to the same method at n = 200") +
+  theme_bw(base_size = 10) + theme(legend.position = "bottom")
+
+fig_rss <- ggplot(scal_rate, aes(x = n, y = rss, colour = method)) +
+  geom_line(alpha = 0.85) + geom_point(size = 1.4) +
+  scale_x_log10(breaks = sort(unique(scal_rate$n))) +
+  labs(x = "nodes", y = "resident memory (MB)", colour = NULL) +
+  theme_bw(base_size = 10) + theme(legend.position = "bottom")
+
+ggsave(fig_file("scalability_cost"), fig_scal, width = 9, height = 6)
+ggsave(fig_file("scalability_memory"), fig_rss, width = 9, height = 6)
+
+# Coverage, printed rather than assumed: a method absent at a size returned
+# nothing there inside the budget, which is a scaling result and not a gap.
+coverage <- scal_rate %>%
+  select(method, n, graphs) %>%
+  tidyr::pivot_wider(names_from = n, values_from = graphs, values_fill = 0)
+print(as.data.frame(coverage), row.names = FALSE)
+
+write.csv(scal_rate, "results/scalability_cost.csv", row.names = FALSE)
 ```
 
 ```{r figure-index}

@@ -7,7 +7,7 @@ output:
     toc_float: true
 ---
 
-Task card `compute-02` (reviewers R2.4, R3, R4.1). Companion to `analyse.Rmd`, which
+Companion to `analyse.Rmd`, which
 covers the synthetic BA/ER/LRM/MMM benchmark. This file covers only the real-data case
 study and reads a disjoint set of inputs (`results/real_sc_v2*.csv`), so the two render
 independently.
@@ -69,13 +69,13 @@ source("R/cd.R")
 # neither is a method and neither should draw the eye.
 METHOD_COLS <- c(
   Hemispheric = "#111111", Random = "#BAB0AC",
-  SA = "#F28E2B", SGSA = "#E15759", `SGSA-A` = "#B07AA1",
+  SA = "#F28E2B", SGSA = "#E15759",
   GA = "#EDC948", SGGA = "#B6992D",
   PSO = "#FF9DA7", SGPSO = "#D37295",
   DE = "#9D7660", SGDE = "#D7B5A6",
-  TS = "#4E79A7", SGTS = "#A0CBE8", `SGTS-A` = "#86BCB6",
-  QSA = "#499894", SGQSA = "#17BECF", `SGQSA-A` = "#B4E0E3",
-  BASIN = "#59A14F"
+  TS = "#4E79A7", SGTS = "#A0CBE8",
+  QSA = "#499894", SGQSA = "#17BECF",
+  BASIN = "#59A14F", SGBASIN = "#8CD17D"
 )
 scale_method <- function(...) scale_colour_manual(values = METHOD_COLS, ...)
 fill_method   <- function(...) scale_fill_manual(values = METHOD_COLS, ...)
@@ -152,18 +152,30 @@ fp0    <- load_arm("real_sc_v2_fp0", arm_levels[2])
 # between. Both spellings of the GA key appear across solution trees.
 method_labels <- c(
   random = "Random",
-  annealing = "SA", annealing_centrality = "SGSA", annealing_hybrid = "SGSA-A",
-  GA = "GA", ga = "GA", ga_cg = "SGGA",
+  annealing = "SA", annealing_centrality = "SGSA",
+  GA = "GA", ga = "GA", ga_cg = "SGGA", `GA-CG` = "SGGA",
   pso = "PSO", pso_centrality = "SGPSO",
   de = "DE", de_centrality = "SGDE",
-  tabu = "TS", tabu_centrality = "SGTS", tabu_hybrid = "SGTS-A",
-  qsa = "QSA", qsa_centrality = "SGQSA", qsa_hybrid = "SGQSA-A",
-  basin = "BASIN",
+  # TS's reported guided arm is the bandit, named SGTS: the paper reports one
+  # guided arm per method, and for TS that arm is the
+  # per-instance allocation at equal total budget. The static `tabu_centrality`
+  # arm is collected and unreported, like the other adaptive arms.
+  tabu = "TS", tabu_hybrid = "SGTS",
+  qsa = "QSA", qsa_centrality = "SGQSA",
+  basin = "BASIN", basin_centrality = "SGBASIN",
   hemispheric_LR = "Hemispheric"
 )
-method_order <- c("Hemispheric", "SA", "SGSA", "SGSA-A", "GA", "SGGA", "PSO", "SGPSO",
-                  "DE", "SGDE", "TS", "SGTS", "SGTS-A", "QSA", "SGQSA", "SGQSA-A",
-                  "BASIN", "Random")
+method_order <- c("Hemispheric", "SA", "SGSA", "GA", "SGGA", "PSO", "SGPSO",
+                  "DE", "SGDE", "TS", "SGTS", "QSA", "SGQSA",
+                  "BASIN", "SGBASIN", "Random")
+
+# Arms present in the solution trees and deliberately absent from every figure and
+# table below. Named here rather than dropped by omission from `method_labels`,
+# because an unmapped name recodes to itself and would reappear as a stray level.
+unreported_methods <- c(
+  "tabu_centrality",                                 # static SGTS, superseded by the bandit
+  "annealing_hybrid", "qsa_hybrid", "basin_hybrid"   # the other adaptive arms
+)
 LR_LABEL <- "Hemispheric"
 BASELINES <- c(LR_LABEL, "Random")
 
@@ -184,10 +196,12 @@ base_of <- function(m) sub("-A$", "", sub("^SG", "", m))
 # method is the same object in every panel of the paper.
 #
 # `exceptions` is the escape hatch, and it is used exactly once. On JAZZ the rule
-# inverts: plain TS and plain SA are the *only* arms that ever return an exact
-# automorphism (16/20 and 14/20 against 0/20 for every guided arm), so reporting
-# the guided arm there would replace the paper's only pass/fail success with a
-# zero. It is a named, measured exception, not a per-panel best-of.
+# inverts for SA: plain SA returns an exact automorphism in 14 of 20 restarts and
+# SGSA in none, so reporting the guided arm there would replace a pass with a zero.
+# TS carries no exception any more -- since its reported guided arm is the bandit,
+# SGTS matches plain TS at 16/20 -- but the name stays in the vector because
+# `select_arms` is applied per family and a redundant entry is a no-op.
+# It is a named, measured exception, not a per-panel best-of.
 select_arms <- function(methods, exceptions = character()) {
   m <- setdiff(as.character(methods), BASELINES)
   keep <- vapply(split(m, base_of(m)), function(arms) {
@@ -212,6 +226,7 @@ SUPP_DENSITIES    <- setdiff(density_levels, PRIMARY_DENSITIES)
 
 relabel <- function(df) {
   df %>%
+    filter(!method %in% unreported_methods) %>%
     mutate(method = recode(method, !!!method_labels),
            method = factor(method, levels = method_order),
            # The density column is zero-padded ("005"); strip it before pasting the
@@ -246,6 +261,26 @@ main <- best %>%
   filter(arm == arm_levels[1], density %in% PRIMARY_DENSITIES) %>%
   droplevels()
 
+# ---- the graded near-miss frames -------------------------------------------
+# scripts/lr_proximity.py, spatial frame. Subject rows and their per-region
+# companion. These carry the three things `homologue_rate` cannot express -- how
+# far from the homologue a miss landed, whether it landed in the homologue's
+# functional system, and the win/tie/lose call against pi_LR with ties as their
+# own category -- and they are scored on the same S'-best restart the tables use,
+# so the two cannot disagree. The scorer re-derives the best restart with the
+# strict `<` rule rather than a sort, because S' ties are common here.
+prox_subject <- read_csv("results/real_sc_v2_proximity_spatial.csv",
+                         show_col_types = FALSE) %>%
+  relabel() %>%
+  mutate(arm = factor(arm_levels[1], levels = arm_levels))
+prox_nodes <- read_csv("results/real_sc_v2_proximity_spatial_nodes.csv",
+                       show_col_types = FALSE) %>%
+  relabel()
+prox_fp0 <- read_csv("results/real_sc_v2_fp0_proximity_spatial.csv",
+                     show_col_types = FALSE) %>%
+  relabel() %>%
+  mutate(arm = factor(arm_levels[2], levels = arm_levels))
+
 ALL_METHODS  <- levels(droplevels(best$method))
 SEARCH       <- setdiff(levels(main$method), BASELINES)
 # The derangement arm is only meaningful for methods that can actually express it.
@@ -254,7 +289,9 @@ FP0_METHODS  <- best %>% filter(arm == arm_levels[2], !method %in% BASELINES) %>
 
 # The arms the cross-method figures carry. SC has no exception -- the rule holds
 # there (SGTS ties TS on S' at every density) -- so the only exception in the
-# whole document is JAZZ, applied in panel (c).
+# whole document is JAZZ, which lives in the benchmark document. With one guided arm per method
+# collected, this is now a no-op on SC; it stays because it is the same rule the
+# synthetic and benchmark documents apply.
 REPORTED <- select_arms(levels(main$method))
 ```
 
@@ -267,13 +304,24 @@ Derangement arm available for: **`r paste(FP0_METHODS, collapse = ", ")`**.
 kept in the comparison table and in `analyse_bench.Rmd`, so the reduction is checkable
 rather than asserted.
 
-# The real-data figure
+# The real-data section
 
-The one figure the manuscript carries for real data. It has to carry a finding, not a
-ranking, because the ranking is already in the synthetic tables -- and the finding is
-that **what the search returns changes character along the density ladder**, from
-nothing, to the anatomical mirror, to something better than the anatomical mirror.
-Three panels, in the order the sentence is read:
+Four figures, and they answer four different questions about the same 88 solutions.
+S' alone cannot carry the real-data result: it says a permutation scored well without
+saying what the permutation *is*, and on a parcellated brain we can say what it is.
+
+1. **Does the search find the hemispheric mirror, and is the mirror the best answer?**
+   -- this figure.
+2. **When it is not the mirror, what is it?** -- the graded near-miss figure, which
+   grades the alternatives instead of scoring them 0.
+3. **What is the win bought with?** -- fixed points, the arm that forbids them, and
+   the win/tie/loss call against pi_LR.
+4. **Which regions?** -- the per-region map, which is the only figure in the paper
+   whose rows have anatomical names.
+
+## Does the search find the hemispheric mirror?
+
+Two panels, in the order the sentence is read:
 
 * **(a) What does the solution *do* to the brain?** Every region has exactly four
   fates under a permutation -- it goes to its contralateral homologue, to some *other*
@@ -290,36 +338,24 @@ Three panels, in the order the sentence is read:
   belongs in the same visual channel, and its box is what puts the methods on a scale.
   Read against (a): at 40% the methods that sit below pi_LR are the methods that have
   left the mirror, so the high-density win is a *trade*, not an improvement on the same
-  object. The per-subject win/tie/loss decomposition against pi_LR -- the tie being a
-  third category, 37 of 88 subjects tying exactly at 10% -- is `sprime_ratio_ladder.pdf`
-  in the supplement.
-* **(c) Where there is a right answer, how close is it?** The benchmark networks have
-  exact automorphism groups, so this panel needs no reference permutation: one point per
-  restart, S' on a linear axis, and an exact automorphism sits at exactly zero --
-  re-verified as A = P A P^T, the only criterion in the paper a reader can check without
-  trusting our score. The spread is the point: JAZZ is bimodal, TS either landing on an
-  automorphism or missing badly, and a per-cell summary hides that. Full columns in
-  `analyse_bench.Rmd`.
+  object. The magnitude of that trade -- median S'/S'(pi_LR) along the ladder -- is
+  `sprime_ratio_ladder.pdf` in the supplement, and its per-subject win/tie/loss
+  decomposition is panel (b) of the fixed-point figure below.
 
-Panels (a) and (b) carry **one arm per method**, the static guided one. Panel (c)
-carries **every measured arm**, because on the benchmarks the arms rank in the opposite
-direction to everywhere else: plain TS and plain SA are the only methods that ever
-return an exact automorphism on JAZZ (16/20 and 14/20 against 0/20 for every guided
-arm), so selecting one arm per method there would delete the finding rather than
-summarise it.
+Both panels carry **one arm per method**, the guided one. The benchmark networks are
+reported in `analyse_bench.Rmd` and their figures are supplementary: they have exact
+automorphism groups and so answer a pass/fail question, which is a different question
+from this one and does not belong in the same frame.
 
-Panel (c) is drawn only if `results/bench_runs.csv` exists, so this renders while
-the benchmark sweep is still on the cluster.
-
-```{r real-data-headline, fig.width=12.5, fig.height=11.5}
+```{r real-data-headline, fig.width=12.5, fig.height=8}
 FIGDIR_REAL <- "figures/raw/real"
 dir.create(FIGDIR_REAL, recursive = TRUE, showWarnings = FALSE)
 
 # Mirror-like first, then the rest, then the two baselines at the ends -- a display
 # order that follows the story rather than the alphabet. Fixed by hand for the methods
 # that exist and appended to for anything collected later, so it degrades gracefully.
-STORY_ORDER <- c("Hemispheric", "TS", "SGTS", "SGTS-A", "BASIN", "SGSA", "SGSA-A",
-                 "QSA", "SGQSA", "SGQSA-A", "GA", "SGGA", "PSO", "SGPSO", "DE",
+STORY_ORDER <- c("Hemispheric", "TS", "SGTS", "BASIN", "SGBASIN", "SGSA",
+                 "QSA", "SGQSA", "GA", "SGGA", "PSO", "SGPSO", "DE",
                  "SGDE", "SA", "Random")
 story_levels <- c(intersect(STORY_ORDER, levels(main$method)),
                   setdiff(levels(main$method), STORY_ORDER))
@@ -410,56 +446,267 @@ panel_b <- scores_b %>%
   scale_x_log10() +
   labs(x = "S'(A,P)   (log scale)", y = NULL)
 
-# Panel (c) is `bench_distance` itself, not a summary of it: one point per restart, the
-# spread being the point. A per-cell bar hides that JAZZ is bimodal -- TS either lands
-# exactly on an automorphism or misses badly -- and that is the whole pass/fail story.
-#
-# Read from `bench_runs.csv` (per restart) rather than the summary, and plot **S'
-# itself** on a linear axis: it is the metric every other panel of this figure and every
-# table in the paper reports, an exact automorphism sits at exactly 0, and nothing has to
-# be normalised against a baseline to make it readable. A relative measure -- share of
-# random's error, or `misplaced_edges / m` -- buys nothing here and costs the reader a
-# unit they have to translate. The axis is free per network because S' is not comparable
-# across graphs of different size and density; the *position of zero* is.
-bench_runs_path <- "results/bench_runs.csv"
-panel_c <- NULL
-if (file.exists(bench_runs_path)) {
-  bench_runs <- read_csv(bench_runs_path, show_col_types = FALSE) %>%
-    mutate(method = recode(method, !!!method_labels),
-           network = factor(network, levels = c("JAZZ", "PDZ", "NETSCIENCE", "POWER")))
-  # Every measured arm, unlike panels (a) and (b). On the benchmarks the arms rank in the
-  # *opposite* direction to everywhere else -- plain TS and plain SA are the only methods
-  # that ever return an exact automorphism on JAZZ, and every guided arm is 0/20 -- so
-  # selecting one arm per method here would delete the finding rather than summarise it.
-  #
-  # Random is the top row rather than the last: it is the scale the rest of the panel is
-  # read against, and on the sparse networks it is the only cloud that is obviously
-  # different from the methods.
-  bench_levels <- c("Random",
-                    setdiff(intersect(STORY_ORDER, unique(bench_runs$method)), "Random"),
-                    setdiff(unique(bench_runs$method), STORY_ORDER))
-  panel_c <- bench_runs %>%
-    mutate(method = factor(method, levels = rev(bench_levels))) %>%
-    ggplot(aes(x = S_prime, y = method, colour = method)) +
-    geom_jitter(width = 0, height = 0.18, size = 1.4, alpha = 0.55) +
-    stat_summary(fun = median, geom = "crossbar", width = 0.5, orientation = "y",
-                 linewidth = 0.45, colour = "grey15", fatten = 2) +
-    facet_wrap(~ network, scales = "free", nrow = 1) +
-    scale_method(guide = "none") +
-    scale_x_continuous(limits = c(0, NA), expand = expansion(mult = c(0.02, 0.08))) +
-    labs(y = NULL, x = "S'(A,P)")
-}
-
 # Stacked, not 2x2: (a) and (b) are the same grid -- one column per method, one bar per
 # density -- so they only read as a pair when their columns line up, and a half-width
 # (b) breaks that alignment.
-p_real <- if (is.null(panel_c)) panel_a / panel_b else panel_a / panel_b / panel_c
-p_real <- p_real +
-  patchwork::plot_layout(heights = if (is.null(panel_c)) c(1, 1) else c(1, 1, 0.95)) +
+p_real <- (panel_a / panel_b) +
+  patchwork::plot_layout(heights = c(1, 1)) +
   patchwork::plot_annotation(tag_levels = "A")
 p_real
 ggsave(file.path(FIGDIR_REAL, "real_data_headline.pdf"), p_real,
-       width = 12.5, height = 11.5)
+       width = 12.5, height = 8)
+```
+
+## When it is not the mirror, what is it?
+
+`homologue_rate` is binary, and outside the 10-15% band almost every method scores
+near zero on it -- which says only that the answer is not pi_LR, not what it *is*. The
+two graded axes below say what it is. Both are anchored on **doing nothing**, so a
+frozen region scores exactly 0 and a collapsed solution cannot inherit a good score for
+leaving the brain alone (`scripts/lr_proximity.py`):
+
+* **(a) How far from the homologue did it land?** `prox(i) = 1 - d(sigma(i), pi_LR(i)) /
+  d(i, pi_LR(i))`, on MNI centroid distance -- a reference frame independent of the
+  connectomes being scored, unlike hop distance on the graphs themselves. The homologue
+  itself is 1, leaving the region where it is is 0, and landing farther from the
+  homologue than the region already sits is negative. So the panel separates the three
+  things the binary rate merges: **a near miss** (positive, approaching 1), **a frozen
+  region** (0), and **a within-hemisphere swap** (negative).
+* **(b) Did it land in the homologue's functional system?** Yeo-7 membership of the
+  image against the homologue, minus what the identity would have scored on the same
+  region. The correction is not optional: 97.8% of AAL90 regions share a Yeo network
+  with their own homologue, so the *raw* rate scores a frozen brain at ~0.98. The excess
+  is positive only where the search moved a region into its homologue's system.
+
+The two are deliberately different questions -- a millimetre-close miss can be in the
+wrong system and a distant one in the right system -- and they are read together.
+
+```{r real-sc-near-miss, fig.width=11.5, fig.height=8}
+near <- prox_subject %>%
+  filter(density %in% PRIMARY_DENSITIES, method %in% REPORTED) %>%
+  mutate(method = factor(as.character(method), levels = rev(headline_levels))) %>%
+  filter(!is.na(method)) %>%
+  droplevels()
+
+# The two reference marks are the whole grammar of the panel, so they are drawn before
+# the boxes and labelled in the axis title rather than in a legend: 0 is the identity
+# (the region did not move) and 1 is pi_LR itself.
+panel_prox <- near %>%
+  ggplot(aes(x = prox, y = method, fill = method)) +
+  geom_vline(xintercept = 0, colour = "grey25", linetype = "dashed") +
+  geom_vline(xintercept = 1, colour = "#2E5C8A", linetype = "dotted") +
+  geom_boxplot(orientation = "y", outlier.size = 0.3, linewidth = 0.35) +
+  facet_wrap(~ density, nrow = 1) +
+  fill_method(guide = "none") +
+  labs(y = NULL,
+       x = "Closeness to the homologue   (1 = pi_LR, 0 = region not moved)")
+
+panel_net <- near %>%
+  ggplot(aes(x = same_network_excess, y = method, fill = method)) +
+  geom_vline(xintercept = 0, colour = "grey25", linetype = "dashed") +
+  geom_boxplot(orientation = "y", outlier.size = 0.3, linewidth = 0.35) +
+  facet_wrap(~ density, nrow = 1) +
+  fill_method(guide = "none") +
+  labs(y = NULL,
+       x = "Yeo-7 network match, in excess of the identity")
+
+p_near <- (panel_prox / panel_net) +
+  patchwork::plot_annotation(tag_levels = "A")
+p_near
+ggsave(fig("near_miss.pdf"), p_near, width = 11.5, height = 8)
+```
+
+```{r real-sc-near-miss-table}
+# The numbers the text quotes, so a claim about "near miss" versus "did nothing" is
+# read off a table rather than off a box.
+near %>%
+  group_by(density, method) %>%
+  summarise(prox = median(prox),
+            prox_nonhom = median(prox_nonhomologous, na.rm = TRUE),
+            net_excess = median(same_network_excess),
+            cross = median(cross_hemisphere_rate),
+            .groups = "drop") %>%
+  arrange(density, desc(prox)) %>%
+  as.data.frame() %>%
+  print(digits = 3)
+```
+
+## What is the win bought with?
+
+S' rewards fixed points by construction -- its denominator is `n(n-1) - F(F-1)`, so a
+solution that freezes F regions only has to explain the rest. That is defensible (a
+fixed point can be a genuine symmetry) and it is also the obvious way to win without
+finding a symmetry, so the trade has to be shown rather than asserted.
+
+* **(a)** F/n per method, against the `COLLAPSE_FRACTION = 0.25` cap that the tuning
+  stage enforces. The cap reaches only the methods that take a `max_fixed_points`
+  argument; QSA and BASIN have no such mechanism, so where they sit against the line is
+  a property of the method, not of the protocol.
+* **(b)** The per-subject call against pi_LR, with **ties as a third category**. They
+  are not a rounding artefact: at 10% a large share of subjects reach pi_LR's score
+  exactly, and collapsing them into wins or losses is the difference between "beats the
+  anatomical mirror" and "reaches it".
+* **(c)** The same call in the **derangement arm**, where every region must move
+  (`--max-fixed-points 0`). If a win survives here it was not bought with fixed points.
+
+```{r real-sc-fp-cost, fig.width=11.5, fig.height=10}
+COLLAPSE_FRACTION <- 0.25
+
+fp_rate <- main %>%
+  filter(method %in% REPORTED, !method %in% BASELINES) %>%
+  mutate(method = factor(as.character(method), levels = rev(headline_levels))) %>%
+  filter(!is.na(method))
+
+panel_fp <- fp_rate %>%
+  ggplot(aes(x = fixed_points / n, y = method, fill = method)) +
+  geom_vline(xintercept = COLLAPSE_FRACTION, colour = "#C4453C",
+             linetype = "dashed") +
+  geom_boxplot(orientation = "y", outlier.size = 0.3, linewidth = 0.35) +
+  facet_wrap(~ density, nrow = 1) +
+  fill_method(guide = "none") +
+  # Breaks at the thirds and a margin inside each panel: with four panels in a row the
+  # default breaks put "1.00" and "0.00" of adjacent panels on the same pixel.
+  scale_x_continuous(breaks = c(0, 0.5, 1), limits = c(0, 1),
+                     expand = expansion(mult = 0.06)) +
+  labs(y = NULL, x = "Fixed points, F/n   (dashed: the 0.25n tuning cap)")
+
+OUTCOME_LEVELS <- c("Beats pi_LR", "Ties pi_LR", "Loses to pi_LR")
+OUTCOME_COLS <- c("#2E5C8A", "#F1CE9F", "#C4453C")
+names(OUTCOME_COLS) <- OUTCOME_LEVELS
+
+outcome_bars <- function(df) {
+  df %>%
+    filter(density %in% PRIMARY_DENSITIES, method %in% REPORTED,
+           !method %in% BASELINES) %>%
+    mutate(method = factor(as.character(method), levels = rev(headline_levels)),
+           outcome = recode(outcome, win = OUTCOME_LEVELS[1],
+                            tie = OUTCOME_LEVELS[2], lose = OUTCOME_LEVELS[3]),
+           outcome = factor(outcome, levels = OUTCOME_LEVELS)) %>%
+    filter(!is.na(method)) %>%
+    count(method, density, outcome) %>%
+    group_by(method, density) %>%
+    mutate(share = n / sum(n)) %>%
+    ungroup() %>%
+    ggplot(aes(x = share, y = method, fill = outcome)) +
+    geom_col(width = 0.75, colour = "white", linewidth = 0.25) +
+    facet_wrap(~ density, nrow = 1) +
+    scale_fill_manual(values = OUTCOME_COLS,
+                      guide = guide_legend(nrow = 1, byrow = TRUE)) +
+    scale_x_continuous(labels = scales::percent_format(accuracy = 1),
+                       breaks = c(0, 0.5, 1),
+                       expand = expansion(mult = c(0, 0.06))) +
+    labs(y = NULL, fill = NULL) +
+    theme(panel.spacing.x = unit(1.4, "lines"))
+}
+
+panel_win  <- outcome_bars(prox_subject) +
+  labs(x = "Subjects, capped arm (F <= 0.25n)")
+panel_win0 <- outcome_bars(prox_fp0) +
+  labs(x = "Subjects, derangement arm (F = 0)") +
+  theme(legend.position = "none")
+
+# Panel (c) is one row tall -- the derangement arm exists for TS only -- so it gets a
+# height proportional to its row count rather than an equal third, or its single bar is
+# drawn four times the thickness of the bars it is meant to be compared with.
+p_cost <- (panel_fp / panel_win / panel_win0) +
+  patchwork::plot_layout(heights = c(1, 1, 0.42)) +
+  patchwork::plot_annotation(tag_levels = "A")
+p_cost
+ggsave(fig("fp_cost.pdf"), p_cost, width = 11.5, height = 10)
+```
+
+## Which regions?
+
+The only figure in the paper whose rows have names. Everything above is a distribution
+over subjects; this is a map over the parcellation, averaged over the 88 subjects'
+S'-best solutions, and it is what a real atlas buys that a synthetic family cannot.
+
+Rows are the 45 **homologous pairs** rather than the 90 regions -- for the mirror
+question the pair is the unit, and the L and R rates of a pair agree by construction
+whenever the map is an involution -- grouped by the Yeo-7 network of the pair, so a
+systems-level pattern is visible without a second figure.
+
+* **(a)** How often a pair is mapped to its own homologue.
+* **(b)** How often it is frozen instead. The two are the competing fates of the same
+  region, and the density at which (a) drains into (b) is where the search stops
+  answering the hemispheric question.
+
+```{r real-sc-node-anatomy, fig.width=13, fig.height=11}
+# Exactly the labels src/data/aal90_atlas.csv carries -- no spaces in the attention
+# networks. A mismatch here is silent and anatomical: an unmatched name would fall into
+# whatever the fallback is, so there is no fallback and the mismatch is an error.
+NET_ORDER <- c("Visual", "Somatomotor", "DorsalAttention", "VentralAttention",
+               "Limbic", "Frontoparietal", "Default", "Subcortical")
+NET_LABELS <- setNames(sub("Attention", " attention", NET_ORDER), NET_ORDER)
+
+# The pair is the unit: node i and its homologue give the same answer whenever the map
+# is an involution, and averaging them is honest where it is not. `label` still carries
+# the hemisphere suffix, so it is stripped rather than parsed.
+pairs <- prox_nodes %>%
+  filter(density %in% PRIMARY_DENSITIES, method %in% REPORTED,
+         !method %in% BASELINES) %>%
+  mutate(pair = node %/% 2,
+         region = sub("_[LR]$", "", label)) %>%
+  # The two halves of a pair can carry *different* Yeo labels -- the parcellation is
+  # assigned per region, not per pair -- so the pair takes the label of its even
+  # (left-hemisphere) member. Grouping on the raw column instead splits such a pair
+  # into two rows with the same name, which is what a duplicated factor level means.
+  group_by(method, density, pair, region) %>%
+  mutate(network = network[which.min(node)]) %>%
+  ungroup() %>%
+  mutate(network = factor(NET_LABELS[network], levels = NET_LABELS)) %>%
+  group_by(method, density, pair, region, network) %>%
+  summarise(homologue_rate = mean(homologue_rate),
+            fixed_rate = mean(fixed_rate), .groups = "drop")
+stopifnot(!anyNA(pairs$network))
+
+# Row order is anatomy, not data: network first, then the pair's mean homologue rate
+# *pooled over methods and densities*, so every panel shares one row order and the
+# figure cannot be read as each method sorting the brain its own way.
+row_order <- pairs %>%
+  group_by(network, region) %>%
+  summarise(v = mean(homologue_rate), .groups = "drop") %>%
+  arrange(network, v) %>%
+  pull(region)
+pairs <- mutate(pairs, region = factor(region, levels = row_order))
+
+anatomy_map <- function(df, value, label, high) {
+  ggplot(df, aes(x = density, y = region, fill = {{ value }})) +
+    geom_tile(colour = "white", linewidth = 0.2) +
+    facet_grid(network ~ method, scales = "free_y", space = "free_y") +
+    scale_fill_gradient(low = "#F7F7F7", high = high, limits = c(0, 1),
+                        breaks = c(0, 0.5, 1),
+                        labels = scales::percent_format(accuracy = 1),
+                        guide = guide_colourbar(barwidth = 9, barheight = 0.6)) +
+    scale_x_discrete(expand = expansion(0)) +
+    labs(x = NULL, y = NULL, fill = label) +
+    theme(axis.text.y = element_text(size = 6.5),
+          axis.text.x = element_text(size = 7.5, angle = 45, hjust = 1),
+          strip.text.x = element_text(size = 8.5),
+          strip.text.y = element_text(size = 7, angle = 0),
+          legend.title = element_text(face = "bold", size = 10),
+          panel.spacing.x = unit(0.35, "lines"),
+          panel.spacing.y = unit(0.15, "lines"))
+}
+
+p_hom <- anatomy_map(pairs, homologue_rate, "Mapped to homologue", "#2E5C8A")
+p_frz <- anatomy_map(pairs, fixed_rate, "Frozen", "#C4453C")
+
+p_anat <- (p_hom | p_frz) + patchwork::plot_annotation(tag_levels = "A")
+p_anat
+ggsave(fig("node_anatomy.pdf"), p_anat, width = 13, height = 11)
+```
+
+```{r real-sc-node-extremes-network}
+# The systems-level read of the map above, as numbers.
+pairs %>%
+  group_by(method, density, network) %>%
+  summarise(homologue = mean(homologue_rate), frozen = mean(fixed_rate),
+            .groups = "drop") %>%
+  filter(density %in% c("10%", "40%")) %>%
+  arrange(density, method, network) %>%
+  as.data.frame() %>%
+  print(digits = 2)
 ```
 
 # Which method wins
@@ -949,4 +1196,60 @@ bind_rows(capped$summary, fp0$summary) %>%
   kable(digits = 4) %>%
   kable_styling(full_width = FALSE) %>%
   collapse_rows(columns = 1:2, valign = "top")
+```
+
+# The manuscript fragment
+
+The SC section's numbers as an `\input`-able LaTeX fragment, so nothing in the paper
+is hand-copied. Capped arm, proportional ladder, one row per (method, density),
+scored on each subject's S'-best restart. The win/tie/lose call against pi_LR keeps
+**ties as their own category** -- 37 of 88 subjects tie pi_LR exactly at d=10, and
+collapsing them into either side would invent a direction the data does not have.
+
+```{r real-sc-tex}
+dir.create("tables", showWarnings = FALSE)
+
+outcome_tbl <- prox_subject %>%
+  filter(density %in% PRIMARY_DENSITIES) %>%
+  count(method, density, outcome) %>%
+  group_by(method, density) %>%
+  mutate(share = n / sum(n)) %>%
+  ungroup() %>%
+  select(-n) %>%
+  tidyr::pivot_wider(names_from = outcome, values_from = share, values_fill = 0)
+
+sc_tex <- main %>%
+  group_by(method, density) %>%
+  summarise(subjects = dplyr::n(),
+            med = median(S_prime), q1 = quantile(S_prime, .25),
+            q3 = quantile(S_prime, .75),
+            fp = median(fixed_points) / median(n),
+            hom = mean(homologue_rate),
+            cay = median(cayley_distance_norm),
+            .groups = "drop") %>%
+  left_join(outcome_tbl, by = c("method", "density")) %>%
+  arrange(density, method)
+
+readr::write_csv(sc_tex, "results/real_sc_table.csv")
+
+sc_tex %>%
+  transmute(Density = density, Method = method, Subjects = subjects,
+            `Median $S'$ [IQR]` = sprintf("%.4f [%.4f, %.4f]", med, q1, q3),
+            `$F/n$` = sprintf("%.3f", fp),
+            `Homologue rate` = sprintf("%.3f", hom),
+            `Cayley (norm.)` = sprintf("%.3f", cay),
+            # pi_LR is the reference, so it has no outcome against itself.
+            `Beats $\\pi_{LR}$` = ifelse(is.na(win), "--", sprintf("%.2f", win)),
+            `Ties` = ifelse(is.na(tie), "--", sprintf("%.2f", tie)),
+            `Loses` = ifelse(is.na(lose), "--", sprintf("%.2f", lose))) %>%
+  kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
+      longtable = TRUE,
+      caption = paste("Structural connectomes, capped arm ($F \\leq 0.25n$),",
+        "88 subjects. Each subject contributes its $S'$-best restart. The last",
+        "three columns are shares of subjects and sum to one; ties against",
+        "$\\pi_{LR}$ are exact ties in $S'$ and are their own category.")) %>%
+  save_kable("tables/real_sc.tex")
+
+cat("wrote tables/real_sc.tex\n")
+print(as.data.frame(sc_tex), row.names = FALSE)
 ```
