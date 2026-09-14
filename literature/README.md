@@ -8,6 +8,7 @@ access or a preprint made available by the author. Nothing paywalled is stored.
 | `glover1989_tabu_search_part1.pdf` | Glover, F. (1989). Tabu Search — Part I. *ORSA Journal on Computing* 1(3), 190–206. | Author's copy, `https://leeds-faculty.colorado.edu/glover/TS - Part I-ORSA-aw.pdf` |
 | `glover1990_tabu_search_part2.pdf` | Glover, F. (1990). Tabu Search — Part II. *ORSA Journal on Computing* 2(1), 4–32. | Author's copy, `https://leeds-faculty.colorado.edu/glover/TS - Part II-ORSA-aw.pdf` |
 | `paul2010_efficient_rots_sparse_qap.pdf` | Paul, G. (2010). An efficient implementation of the robust tabu search heuristic for sparse quadratic assignment problems. *European Journal of Operational Research* 209(3), 215–218. | arXiv preprint 1009.4880 |
+| `pidnebesna2023_computing_approximate_symmetries.pdf` | Pidnebesna, A., Hartman, D., Pokorná, A., Straka, M., Hlinka, J. (2023). Computing approximate symmetries of complex networks. Published as *Information Systems Frontiers* (2025), doi:10.1007/s10796-025-10585-3, cited as `pidnebesna2025computing`. | arXiv preprint 2312.08042v1 |
 
 ## Not stored here
 
