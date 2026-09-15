@@ -68,6 +68,13 @@ def load_params(method: str) -> Dict:
     return dict(params)
 
 
+def _one_restart(optimize, A, run_seed, call_params):
+    """One restart, as a module-level function so a pool can pickle it."""
+    t0 = time.time()
+    P, value, fp = optimize(A, seed=int(run_seed), **call_params)
+    return np.asarray(P).argmax(axis=1), float(value), int(fp), time.time() - t0
+
+
 def process_graph(
     graph_file: str,
     graph_idx: int,
@@ -76,6 +83,7 @@ def process_graph(
     params: Dict,
     num_restarts: int,
     seed: int,
+    restart_workers: int = 1,
 ) -> Optional[Dict]:
     """Run one optimiser over one graph ``num_restarts`` times and save the lot."""
     print(f"Processing {graph_file}, graph index {graph_idx}")
@@ -103,13 +111,23 @@ def process_graph(
             call_params["weights"] = mixture_weights(params)
 
         perms, values, fixed_points, run_times = [], [], [], []
-        for i, run_seed in enumerate(seeds):
-            t0 = time.time()
-            P, value, fp = optimize(A, seed=int(run_seed), **call_params)
-            dt = time.time() - t0
-            perms.append(np.asarray(P).argmax(axis=1))
-            values.append(float(value))
-            fixed_points.append(int(fp))
+        # Restart `i` is a pure function of `seeds[i]`, so spreading the
+        # restarts over a pool is bit-identical to the sequential loop. It
+        # matters only when the outer pool has nothing to do: a benchmark
+        # network is one graph, so without this the 20 restarts run serially
+        # on one core of the 32 the job holds.
+        restart_args = [(optimize, A, s, call_params) for s in seeds]
+        if restart_workers > 1 and num_restarts > 1:
+            with multiprocessing.Pool(
+                processes=min(restart_workers, num_restarts)
+            ) as rpool:
+                outcomes = rpool.starmap(_one_restart, restart_args)
+        else:
+            outcomes = [_one_restart(*a) for a in restart_args]
+        for i, (perm, value, fp, dt) in enumerate(outcomes):
+            perms.append(perm)
+            values.append(value)
+            fixed_points.append(fp)
             run_times.append(dt)
             print(
                 f"  run {i + 1}/{num_restarts}: value={value:.6f} "
@@ -193,6 +211,12 @@ def build_parser(algorithm: str, guided: bool) -> argparse.ArgumentParser:
     p.add_argument("--file", type=str, help="only this file (full path)")
     p.add_argument("--index", type=int, help="only this graph index")
     p.add_argument("--no-parallel", action="store_true", help="run in a single process")
+    p.add_argument(
+        "--restart-workers",
+        type=int,
+        default=1,
+        help="spread one graph's restarts over this many processes",
+    )
     p.add_argument("--all", action="store_true", help="process every test file")
     add_shard_args(p)
     return p
@@ -248,13 +272,22 @@ def main(algorithm: str, optimize: Callable, param_method: Optional[str] = None,
         print("Nothing to do.")
         return
 
+    # A pool worker is a daemon and cannot start children, so restart pooling
+    # is only available when the outer pool is not used. That is exactly the
+    # case it exists for: a single graph.
+    use_outer_pool = not args.no_parallel and len(tasks) > 1
+    restart_workers = 1 if use_outer_pool else args.restart_workers
+    if use_outer_pool and args.restart_workers > 1:
+        print("--restart-workers ignored: more than one graph, pooling over graphs")
+
     call_args = [
-        (file, idx, algorithm, optimize, params, args.restarts, 42 + idx)
+        (file, idx, algorithm, optimize, params, args.restarts, 42 + idx,
+         restart_workers)
         for file, idx in tasks
     ]
 
     results = []
-    if not args.no_parallel and len(tasks) > 1:
+    if use_outer_pool:
         workers = available_cores(reserve=1)
         print(f"Using {workers} worker processes")
         with multiprocessing.Pool(processes=workers) as pool:
