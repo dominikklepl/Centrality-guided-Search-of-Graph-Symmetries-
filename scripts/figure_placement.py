@@ -109,7 +109,7 @@ RULES: list[tuple[int, str, str]] = [
     # Which BASIN component carries the margin. One panel per family,
     # per-cell median shift against the reference arm; the per-cell test and the
     # cell counts are the table, not the figure.
-    (APPENDIX, r"^basin_ablation_delta\.", "per-arm shift in S' against the adopted SGBASIN configuration, one component removed at a time"),
+    (APPENDIX, r"^basin_ablation_delta\.", "per-arm shift in S' against the adopted BASIN configuration, one component removed at a time"),
     (APPENDIX, r"^centrality_gain_boxplot_BA_S_FP\.", "guidance ablation on BA, the remaining unplanted family"),
     (APPENDIX, r"^centrality_gain_boxplot_(LRM|MMM)_15_S_FP\.", "guidance ablation at the other density, the remaining cells of the main-body ablation figure"),
     (APPENDIX, r"^CD_(ER|BA|LRM|MMM)", "CD ladder, one figure per family x difficulty rung"),
