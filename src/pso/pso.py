@@ -21,9 +21,10 @@ This is a rewrite. The first implementation was measurably non-functional -- on 
    assignment problem ``scipy.optimize.linear_sum_assignment`` solves optimally,
    so it discarded solution quality for no saving.
 
-Scoring is the fixed-point-normalised S' with the ``F > n/2`` rejection, taken
+Scoring is the fixed-point-normalised S' on the feasible set ``F <= n-2``, taken
 from ``src.utils.objective`` so that PSO, DE and the tuning harness all
-optimise one definition.
+optimise one definition. The tighter ``F > 0.25n`` cutoff is a tuning device and
+lives in ``scripts/hyperopt_common``, not here.
 
 The n x n encoding was chosen over the cheaper random-key alternative (a vector
 in R^n decoded by ``argsort``) after measuring both. At a matched iteration
