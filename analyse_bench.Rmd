@@ -200,7 +200,7 @@ summary_tbl %>%
          orbit_consistent_rate, mean_orbit_recovery, median_fixed_points,
          mean_moved_pendant_share) %>%
   kable(digits = 4,
-        caption = "20 restarts per cell, uncapped fixed-point arm. `mean_moved_pendant_share` says how much of what was moved was pendant nodes -- a high value with a high exact rate is the weak kind of success.") %>%
+        caption = "20 restarts per network, fixed points uncapped. `mean_moved_pendant_share` says how much of what was moved was pendant nodes -- a high value with a high exact rate is the weak kind of success.") %>%
   kable_styling(full_width = FALSE) %>%
   collapse_rows(columns = 1, valign = "top")
 ```
@@ -375,13 +375,13 @@ summary_tbl %>%
             `Min twin nodes to fix` = min_twin_nodes_to_fix) %>%
   kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
       longtable = TRUE,
-      caption = paste("Public benchmark networks, uncapped fixed-point arm.",
+      caption = paste("Public benchmark networks, fixed points uncapped.",
         "An absent row is an exclusion, not a zero. `Min nodes to fix' is the",
         "exact distance to the nearest automorphism and exists for JAZZ only;",
         "elsewhere the group is too large to enumerate, and `Min twin nodes to",
         "fix' -- the same distance to the twin subgroup, computable everywhere",
         "and equal to it on JAZZ -- is reported instead. $F/n$ is the median",
-        "fixed-point fraction of the uncapped arm.")) %>%
+        "fixed-point fraction when fixed points are uncapped.")) %>%
   save_kable("tables/bench.tex")
 
 cat("wrote tables/bench.tex\n")

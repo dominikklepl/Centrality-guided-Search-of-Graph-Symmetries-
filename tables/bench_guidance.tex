@@ -1,0 +1,23 @@
+\begin{table}[ht]
+\caption{\label{tab:bench-guidance}Guided against unguided on the benchmark networks where no configuration reaches an exact automorphism. The quantity is the distance to the nearest element of the twin subgroup, over the runs satisfying $F \leq 0.25n$. A negative rank-biserial correlation means the guided variant lands closer. Runs are the feasible restarts of 20.}
+\centering
+\begin{tabular}{llrrrrr}
+\toprule
+Network & Variants & Runs & Median plain & Median guided & $r$ & $p$\\
+\midrule
+PDZ & SA / SGSA & 20/20 & 157.0 & 156.0 & $-0.02$ & $0.913$\\
+PDZ & GA / SGGA & 20/20 & 157.5 & 130.0 & $-0.95$ & $<0.001$\\
+PDZ & QSA / SGQSA & 20/20 & 158.5 & 144.0 & $-0.77$ & $<0.001$\\
+PDZ & TS / SGTS & 20/20 & 156.5 & 129.0 & $-0.95$ & $<0.001$\\
+PDZ & PSO / SGPSO & 19/20 & 138.0 & 107.0 & $-0.94$ & $<0.001$\\
+PDZ & DE / SGDE & 15/20 & 120.0 & 125.5 & $+0.29$ & $0.151$\\
+\midrule
+NETSCIENCE & SA / SGSA & 20/20 & 377.5 & 376.5 & $-0.36$ & $0.049$\\
+NETSCIENCE & GA / SGGA & 20/20 & 375.5 & 337.5 & $-1.00$ & $<0.001$\\
+NETSCIENCE & QSA / SGQSA & 20/20 & 373.5 & 353.5 & $-0.91$ & $<0.001$\\
+NETSCIENCE & TS / SGTS & 20/20 & 372.5 & 357.0 & $-0.96$ & $<0.001$\\
+NETSCIENCE & PSO / SGPSO & 11/20 & 238.0 & 308.0 & $+1.00$ & $<0.001$\\
+NETSCIENCE & DE / SGDE & 0/20 & -- & -- & -- & --\\
+\bottomrule
+\end{tabular}
+\end{table}

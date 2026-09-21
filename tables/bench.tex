@@ -1,6 +1,6 @@
 
 \begin{longtable}[t]{llrlllllrlr}
-\caption{\label{tab:bench-tex}Public benchmark networks, uncapped fixed-point arm. An absent row is an exclusion, not a zero. `Min nodes to fix' is the exact distance to the nearest automorphism and exists for JAZZ only; elsewhere the group is too large to enumerate, and `Min twin nodes to fix' -- the same distance to the twin subgroup, computable everywhere and equal to it on JAZZ -- is reported instead. $F/n$ is the median fixed-point fraction of the uncapped arm.}\\
+\caption{\label{tab:bench-tex}Public benchmark networks, fixed points uncapped. An absent row is an exclusion, not a zero. `Min nodes to fix' is the exact distance to the nearest automorphism and exists for JAZZ only; elsewhere the group is too large to enumerate, and `Min twin nodes to fix' -- the same distance to the twin subgroup, computable everywhere and equal to it on JAZZ -- is reported instead. $F/n$ is the median fixed-point fraction when fixed points are uncapped.}\\
 \toprule
 Network & Method & Restarts & Exact rate & Best $S'$ & Median $S'$ & Median $F/n$ & Orbit recovery & Min misplaced edges & Min nodes to fix & Min twin nodes to fix\\
 \midrule
@@ -33,6 +33,7 @@ PDZ & SGSA & 20 & 0.00 & 0.02687 & 0.02756 & 0.006 & 0.039 & 346 & -- & 152\\
 PDZ & SA & 20 & 0.00 & 0.02782 & 0.02873 & 0.009 & 0.035 & 358 & -- & 148\\
 PDZ & Random & 20 & 0.00 & 0.03012 & 0.03043 & 0.006 & 0.031 & 388 & -- & 153\\
 NETSCIENCE & SGQSA & 20 & 0.00 & 0.00813 & 0.00866 & 0.008 & 0.133 & 582 & -- & 325\\
+NETSCIENCE & DE & 20 & 0.00 & 0.00628 & 0.00874 & 0.453 & 0.443 & 320 & -- & 97\\
 NETSCIENCE & SGTS & 20 & 0.00 & 0.00899 & 0.00899 & 0.011 & 0.105 & 644 & -- & 346\\
 NETSCIENCE & SGGA & 20 & 0.00 & 0.00846 & 0.00950 & 0.032 & 0.172 & 604 & -- & 316\\
 NETSCIENCE & QSA & 20 & 0.00 & 0.00910 & 0.00958 & 0.003 & 0.036 & 652 & -- & 363\\
@@ -40,6 +41,7 @@ NETSCIENCE & TS & 20 & 0.00 & 0.00963 & 0.01046 & 0.003 & 0.029 & 690 & -- & 363
 NETSCIENCE & GA & 20 & 0.00 & 0.01167 & 0.01263 & 0.001 & 0.016 & 836 & -- & 365\\
 NETSCIENCE & PSO & 20 & 0.00 & 0.01553 & 0.01655 & 0.248 & 0.283 & 1034 & -- & 214\\
 NETSCIENCE & SGDE & 20 & 0.00 & 0.01667 & 0.01718 & 0.050 & 0.378 & 1190 & -- & 283\\
+NETSCIENCE & SGPSO & 20 & 0.00 & 0.01837 & 0.01992 & 0.005 & 0.399 & 1316 & -- & 281\\
 NETSCIENCE & BASIN & 20 & 0.00 & 0.02281 & 0.02329 & 0.000 & 0.040 & 1634 & -- & 369\\
 NETSCIENCE & SGSA & 20 & 0.00 & 0.02426 & 0.02443 & 0.000 & 0.012 & 1738 & -- & 373\\
 NETSCIENCE & SA & 20 & 0.00 & 0.02451 & 0.02463 & 0.003 & 0.005 & 1756 & -- & 371\\
