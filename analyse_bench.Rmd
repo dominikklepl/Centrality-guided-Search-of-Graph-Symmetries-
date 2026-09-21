@@ -41,6 +41,30 @@ numbers on time.
 ```{r setup, include=FALSE}
 library(tidyverse)
 library(ggthemes)
+
+# One colour per method, shared by analyse.Rmd, analyse_real.Rmd and
+# analyse_bench.Rmd. `scale_*_tableau()` assigns colours in the order of the
+# levels present in *that* panel, so a method missing from one figure shifts
+# every colour after it in the next, and SGTS is blue here and orange there.
+# Keying the palette by name fixes a method's colour across all three documents.
+# Each guided variant sits on the same hue as its plain arm -- a light/dark pair
+# -- so the ablation reads as a pair even where the two are not adjacent, and the
+# two baselines are achromatic.
+METHOD_COLS <- c(
+  Hemispheric = "#111111", Random = "#BAB0AC",
+  SA = "#F28E2B", SGSA = "#E15759",
+  GA = "#EDC948", SGGA = "#B6992D",
+  PSO = "#FF9DA7", SGPSO = "#D37295",
+  DE = "#9D7660", SGDE = "#D7B5A6",
+  TS = "#4E79A7", SGTS = "#A0CBE8",
+  QSA = "#499894", SGQSA = "#17BECF",
+  BASIN = "#59A14F"
+)
+method_colours <- METHOD_COLS
+scale_fill_methods   <- function(...) ggplot2::scale_fill_manual(values = METHOD_COLS, ...)
+scale_colour_methods <- function(...) ggplot2::scale_colour_manual(values = METHOD_COLS, ...)
+scale_color_methods  <- scale_colour_methods
+
 library(kableExtra)
 library(jsonlite)
 
@@ -74,31 +98,25 @@ method_labels <- c(
   # equal total budget. The static `tabu_centrality` arm is collected, unreported.
   tabu = "TS", tabu_hybrid = "SGTS",
   qsa = "QSA", qsa_centrality = "SGQSA",
-  basin = "BASIN", basin_centrality = "SGBASIN"
+  basin = "BASIN"
 )
 method_order <- c("SA", "SGSA", "GA", "SGGA", "PSO", "SGPSO",
                   "DE", "SGDE", "TS", "SGTS", "QSA", "SGQSA",
-                  "BASIN", "SGBASIN", "Random")
+                  "BASIN", "Random")
 
 # Collected and deliberately unreported, matching analyse.Rmd and analyse_real.Rmd.
 # Filtered before the recode: an unmapped name recodes to itself and would arrive as
 # a stray, colourless factor level rather than being dropped.
 unreported_methods <- c(
+  # BASIN's guided arm: the adopted configuration sets the centrality loss
+  # weight to zero, so it is plain BASIN under another name.
+  "basin_centrality",
   "tabu_centrality",                                 # static SGTS, superseded by the bandit
   "annealing_hybrid", "qsa_hybrid", "basin_hybrid"   # the other adaptive arms
 )
 # Same named palette as analyse_real.Rmd, so a method is the same colour in the
 # benchmark supplement as in the connectome figures.
-METHOD_COLS <- c(
-  Hemispheric = "#111111", Random = "#BAB0AC",
-  SA = "#F28E2B", SGSA = "#E15759",
-  GA = "#EDC948", SGGA = "#B6992D",
-  PSO = "#FF9DA7", SGPSO = "#D37295",
-  DE = "#9D7660", SGDE = "#D7B5A6",
-  TS = "#4E79A7", SGTS = "#A0CBE8",
-  QSA = "#499894", SGQSA = "#17BECF",
-  BASIN = "#59A14F", SGBASIN = "#8CD17D"
-)
+# METHOD_COLS is defined once in the setup chunk above.
 network_order <- c("JAZZ", "PDZ", "NETSCIENCE", "POWER")
 ```
 

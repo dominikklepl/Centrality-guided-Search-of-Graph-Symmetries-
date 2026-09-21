@@ -17,6 +17,30 @@ library(rstatix)
 library(mlr)
 library(kableExtra)
 
+# One colour per method, shared by analyse.Rmd, analyse_real.Rmd and
+# analyse_bench.Rmd. `scale_*_tableau()` assigns colours in the order of the
+# levels present in *that* panel, so a method missing from one figure shifts
+# every colour after it in the next, and SGTS is blue here and orange there.
+# Keying the palette by name fixes a method's colour across all three documents.
+# Each guided variant sits on the same hue as its plain arm -- a light/dark pair
+# -- so the ablation reads as a pair even where the two are not adjacent, and the
+# two baselines are achromatic.
+METHOD_COLS <- c(
+  Hemispheric = "#111111", Random = "#BAB0AC",
+  SA = "#F28E2B", SGSA = "#E15759",
+  GA = "#EDC948", SGGA = "#B6992D",
+  PSO = "#FF9DA7", SGPSO = "#D37295",
+  DE = "#9D7660", SGDE = "#D7B5A6",
+  TS = "#4E79A7", SGTS = "#A0CBE8",
+  QSA = "#499894", SGQSA = "#17BECF",
+  BASIN = "#59A14F"
+)
+method_colours <- METHOD_COLS
+scale_fill_methods   <- function(...) ggplot2::scale_fill_manual(values = METHOD_COLS, ...)
+scale_colour_methods <- function(...) ggplot2::scale_colour_manual(values = METHOD_COLS, ...)
+scale_color_methods  <- scale_colour_methods
+
+
 theme_set(theme_tufte(base_size = 16)+
             theme(axis.line = element_line(),
                   plot.title = element_text(hjust = 0.5),
@@ -315,7 +339,7 @@ make_all_cd_er_ba_plots <- function(results, measure = acc) {
 
       # 4) plot
       p <- plotCD(cd) +
-        scale_colour_tableau() +
+        scale_colour_methods() +
         cd_theme +
         labs(title = glue::glue("n={size}, density={density}"))
 
@@ -412,7 +436,7 @@ make_all_cd_lrm_plots <- function(results, measure = acc,
 
       # 4) plot
       p <- plotCD(cd) +
-        scale_colour_tableau() +
+        scale_colour_methods() +
         cd_theme +
         labs(title = glue::glue("n={size}, density={density}"))
 
@@ -483,7 +507,13 @@ method_name_mapping <- c(
 # reachable: re-render with this vector emptied to get the full arm set back.
 unreported_methods <- c(
   "tabu_centrality",   # static SGTS -- superseded on the page by the bandit
-  "annealing_hybrid", "qsa_hybrid", "basin_hybrid"   # the other adaptive arms
+  "annealing_hybrid", "qsa_hybrid", "basin_hybrid",  # the other adaptive arms
+  # BASIN carries no guided arm. Its adopted configuration sets the centrality
+  # loss weight to zero, so the arm the tuner returned *is* plain BASIN, and a
+  # guided/unguided contrast for this method would compare a configuration with
+  # itself. Dropped here rather than reported under a label its parameters do
+  # not support.
+  "basin_centrality"
 )
 
 get_nice_method_name <- function(method) {
@@ -758,7 +788,7 @@ guidance_boxplot <- function(fam, metric, dens = NULL) {
     theme(strip.text = element_text(size = 13, face = "bold")) +
     labs(fill = NULL, x = NULL,
          y = if (metric == "Score_min") "S'(A,P)" else "S(A,P)") +
-    scale_fill_tableau()
+    scale_fill_tableau()  # keyed by guided/plain, not by method
 
   list(plot = p, rows = ceiling(nrow(lvl) / ncol_))
 }
@@ -825,10 +855,11 @@ method_order <- c("Random",
                   "SA", "SGSA",
                   "GA", "SGGA",
                   "QSA", "SGQSA",
-                  "BASIN", "SGBASIN",
+                  "BASIN",
                   "TS", "SGTS",
                   "PSO", "SGPSO",
                   "DE", "SGDE")
+
 observed  <- unique(as.character(results$method))
 unordered <- setdiff(observed, method_order)
 if (length(unordered)) {
@@ -855,9 +886,11 @@ once at 1/15 of the width each.
 The reduction is not a hidden selection. The full ablation is adjacent and the
 selection rule is fixed here, in code, before any figure is drawn:
 
-> Every method is shown as its **centrality-guided arm** (SGSA, SGQSA, SGBASIN,
-> SGTS, ...) -- the same arm in every family and every figure. A method with no
-> guided arm collected is shown as the arm it has.
+> Every method is shown as its **centrality-guided arm** (SGSA, SGQSA, SGTS,
+> ...) -- the same arm in every family and every figure. A method with no
+> guided arm reported is shown as the arm it has. BASIN is the one such method:
+> its adopted configuration zeroes the centrality loss weight, so it has no
+> guided arm to show.
 
 The rule is one line, so a reader never has to look up which variant a panel is
 plotting, and it is *empirical*: over the 44 test cells, paired on the cell median
@@ -1185,6 +1218,58 @@ for (fam in sort(unique(sel_family(as.character(results$type))))) {
 }
 ```
 
+## The ranking as a number, not a picture
+
+The critical-difference figures show the ranking; they cannot be quoted. The same
+ranking is written out here, so any statement in the paper about where a method
+sits in a family traces to a row of `results/family_ranks.csv` rather than to a
+reading of a figure.
+
+The unit is the **cell**, never the graph: each method gets the cell median of
+$S'$, the methods are ranked within the cell (ties averaged), and the family entry
+is the mean of those ranks over the family's cells. Ranking per cell first is what
+keeps a family whose cells differ by an order of magnitude in $S'$ from being
+decided by its hardest rung alone.
+
+```{r family-ranks}
+family_ranks <- function(fam) {
+  reported_family(fam) %>%
+    group_by(method, size, density, rewired) %>%
+    summarise(med = median(Score_min, na.rm = TRUE), .groups = "drop") %>%
+    group_by(size, density, rewired) %>%
+    mutate(rank = rank(med, ties.method = "average")) %>%
+    ungroup() %>%
+    group_by(method) %>%
+    summarise(family = fam,
+              cells = dplyr::n(),
+              mean_rank = mean(rank),
+              first = sum(rank == 1),
+              best_rank = min(rank),
+              .groups = "drop")
+}
+
+rank_tbl <- dplyr::bind_rows(
+  lapply(sort(unique(sel_family(as.character(results$type)))), family_ranks))
+readr::write_csv(rank_tbl, "results/family_ranks.csv")
+
+rank_wide <- rank_tbl %>%
+  mutate(entry = sprintf("%.2f (%d)", mean_rank, first)) %>%
+  select(method, family, entry) %>%
+  tidyr::pivot_wider(names_from = family, values_from = entry)
+
+kableExtra::kbl(rank_wide, format = "latex", booktabs = TRUE, linesep = "",
+                caption = paste0(
+                  "Mean rank per family over that family's cells, with the ",
+                  "number of cells the method ranks first in parentheses. ",
+                  "Methods are ranked within each cell on the cell median of ",
+                  "$S'$, ties averaged; rank 1 is the lowest $S'$. ",
+                  "One arm per method, by the rule stated above.")) %>%
+  kableExtra::save_kable("tables/family_ranks.tex")
+
+print(as.data.frame(rank_wide), row.names = FALSE)
+```
+
+
 
 
 ```{r}
@@ -1388,8 +1473,8 @@ for (fam in box_families) {
 
         p <- ggplot(d, aes(x = .data[[metric]], y = method, fill = method)) +
           geom_boxplot(orientation = "y", outlier.size = 0.4) +
-          scale_fill_tableau() +
-          scale_color_tableau() +
+          scale_fill_methods() +
+          scale_color_methods() +
           theme_get() +
           labs(y = NULL, x = lab, fill = NULL, colour = NULL) +
           theme(legend.position = "none")
@@ -1439,7 +1524,7 @@ fig = results %>%
   # filter(rewired > 0) %>%
   mutate(FP = FP_min / size) %>%
   ggscatter(x="S_min", y="FP", color="method", alpha=0.5)+
-  scale_color_tableau()+
+  scale_color_methods()+
   facet_wrap(size~rewired, axes="all", labeller = "label_both", nrow=2)+
   labs(x = "S(A,P)", y = "FP/size ratio")+
   theme_get()
@@ -1479,13 +1564,58 @@ fig_fp <- flip_methods(
     geom_vline(xintercept = COLLAPSE_FRACTION, linetype = "dashed",
                colour = "grey30", linewidth = 0.4) +
     facet_wrap(~ family, nrow = 1, axes = "all") +
-    scale_fill_tableau() +
+    scale_fill_methods() +
     theme_get() +
     labs(y = NULL, x = "F / n", fill = NULL) +
     theme(legend.position = "none"))
 fig_fp
 ggsave(fig_file("fixed_points_by_method"), fig_fp, width = 11,
        height = max(6, 2.2 + 0.42 * nlevels(droplevels(results$method))))
+
+# The main-body form. The boxplot above pools every cell, so a method that sits
+# on the cap in one cell and at zero in another shows as a long box and the
+# reader cannot tell which. The figure the text argues from therefore fixes the
+# cell -- n = 100, density 40%, and the hardest rung of the family's difficulty
+# axis where it has one -- so each distribution is one comparable population of
+# 100 graphs. The all-cells boxplot stays as its supplementary companion.
+fp_hard <- fp_by_method %>%
+  dplyr::filter(size == 100, density == 40) %>%
+  dplyr::group_by(family) %>%
+  dplyr::filter(rewired == max(rewired)) %>%
+  dplyr::ungroup() %>%
+  dplyr::mutate(panel = paste0(family,
+                               dplyr::if_else(family == "LRM",
+                                              paste0(", rew", rewired),
+                                       dplyr::if_else(family == "MMM",
+                                              paste0(", pert", rewired), ""))))
+
+cat("\nHardest-rung cells entering the main fixed-point figure:\n")
+fp_hard %>% dplyr::count(panel, method) %>% dplyr::count(panel) %>%
+  as.data.frame() %>% print(row.names = FALSE)
+
+fig_fpH <- flip_methods(
+  ggplot(fp_hard, aes(x = FP_ratio, y = method, fill = method)) +
+    geom_boxplot(orientation = "y", outlier.size = 0.4) +
+    geom_vline(xintercept = COLLAPSE_FRACTION, linetype = "dashed",
+               colour = "grey30", linewidth = 0.4) +
+    facet_wrap(~ panel, nrow = 1, axes = "all") +
+    scale_fill_methods() +
+    theme_get() +
+    labs(y = NULL, x = "F / n", fill = NULL) +
+    theme(legend.position = "none"))
+fig_fpH
+ggsave(fig_file("fixed_points_hardest"), fig_fpH, width = 11,
+       height = max(6, 2.2 + 0.42 * nlevels(droplevels(fp_hard$method))))
+
+cat("\nHardest-rung fixed-point use (F/n):\n")
+fp_hard %>%
+  dplyr::group_by(panel, method) %>%
+  dplyr::summarise(median_ratio = round(median(FP_ratio), 3),
+                   max_ratio  = round(max(FP_ratio), 3),
+                   at_cap = round(mean(FP_ratio >= COLLAPSE_FRACTION - 1e-9), 3),
+                   .groups = "drop") %>%
+  as.data.frame() %>%
+  print(row.names = FALSE)
 
 # The number the text quotes, rather than a shape the reader has to estimate off
 # the figure: how often each method lands at the cap, and its worst case.
@@ -1516,7 +1646,7 @@ fig_stable = flip_methods(
   ggplot(stability, aes(x = stability, y = method, fill = method))+
   geom_boxplot(orientation = "y", outlier.size = 0.4)+
   facet_wrap(density ~ rewired, axes="all", labeller = label_both, scales="free_x", nrow=2)+
-  scale_fill_tableau()+
+  scale_fill_methods()+
   labs(y = NULL, x = latex2exp::TeX("$S'(A,P)_{\\max} - S'(A,P)_{\\min}$"))+
   theme_get()+
   theme(legend.position = "none"))
@@ -1603,7 +1733,7 @@ fig_time <- flip_methods(
     breaks = log_breaks(n = 4),
     labels = time_labels
   ) +
-  scale_fill_tableau()+
+  scale_fill_methods()+
   # The log axis is the horizontal one -- hence "b", not "l".
   annotation_logticks(sides = "b") +
   labs(
@@ -1927,7 +2057,7 @@ the sparsity pattern, not on the graph vintage.
 Two things the curve says on its own. The population methods **stop returning at
 n >= 1000**: GA and SGGA time out on every graph there, so their rows are absent
 rather than slow. And the three reported guided arms that select per instance --
-SGTS (the bandit), SGQSA, SGBASIN -- were never probed, so the figure is the plain
+SGTS (the bandit) and SGQSA -- were never probed, so the figure is the plain
 and static-guided arms only, and says so.
 
 ```{r scalability, eval = length(Sys.glob("results/scalability_*.csv")) > 0}

@@ -40,6 +40,30 @@ method -- so this renders with two and with thirteen.
 ```{r setup, include=FALSE}
 library(tidyverse)
 library(ggthemes)
+
+# One colour per method, shared by analyse.Rmd, analyse_real.Rmd and
+# analyse_bench.Rmd. `scale_*_tableau()` assigns colours in the order of the
+# levels present in *that* panel, so a method missing from one figure shifts
+# every colour after it in the next, and SGTS is blue here and orange there.
+# Keying the palette by name fixes a method's colour across all three documents.
+# Each guided variant sits on the same hue as its plain arm -- a light/dark pair
+# -- so the ablation reads as a pair even where the two are not adjacent, and the
+# two baselines are achromatic.
+METHOD_COLS <- c(
+  Hemispheric = "#111111", Random = "#BAB0AC",
+  SA = "#F28E2B", SGSA = "#E15759",
+  GA = "#EDC948", SGGA = "#B6992D",
+  PSO = "#FF9DA7", SGPSO = "#D37295",
+  DE = "#9D7660", SGDE = "#D7B5A6",
+  TS = "#4E79A7", SGTS = "#A0CBE8",
+  QSA = "#499894", SGQSA = "#17BECF",
+  BASIN = "#59A14F"
+)
+method_colours <- METHOD_COLS
+scale_fill_methods   <- function(...) ggplot2::scale_fill_manual(values = METHOD_COLS, ...)
+scale_colour_methods <- function(...) ggplot2::scale_colour_manual(values = METHOD_COLS, ...)
+scale_color_methods  <- scale_colour_methods
+
 library(kableExtra)
 library(rstatix)
 library(mlr)
@@ -75,7 +99,7 @@ METHOD_COLS <- c(
   DE = "#9D7660", SGDE = "#D7B5A6",
   TS = "#4E79A7", SGTS = "#A0CBE8",
   QSA = "#499894", SGQSA = "#17BECF",
-  BASIN = "#59A14F", SGBASIN = "#8CD17D"
+  BASIN = "#59A14F"
 )
 scale_method <- function(...) scale_colour_manual(values = METHOD_COLS, ...)
 fill_method   <- function(...) scale_fill_manual(values = METHOD_COLS, ...)
@@ -162,17 +186,20 @@ method_labels <- c(
   # arm is collected and unreported, like the other adaptive arms.
   tabu = "TS", tabu_hybrid = "SGTS",
   qsa = "QSA", qsa_centrality = "SGQSA",
-  basin = "BASIN", basin_centrality = "SGBASIN",
+  basin = "BASIN",
   hemispheric_LR = "Hemispheric"
 )
 method_order <- c("Hemispheric", "SA", "SGSA", "GA", "SGGA", "PSO", "SGPSO",
                   "DE", "SGDE", "TS", "SGTS", "QSA", "SGQSA",
-                  "BASIN", "SGBASIN", "Random")
+                  "BASIN", "Random")
 
 # Arms present in the solution trees and deliberately absent from every figure and
 # table below. Named here rather than dropped by omission from `method_labels`,
 # because an unmapped name recodes to itself and would reappear as a stray level.
 unreported_methods <- c(
+  # BASIN's guided arm: the adopted configuration sets the centrality loss
+  # weight to zero, so it is plain BASIN under another name.
+  "basin_centrality",
   "tabu_centrality",                                 # static SGTS, superseded by the bandit
   "annealing_hybrid", "qsa_hybrid", "basin_hybrid"   # the other adaptive arms
 )
@@ -354,7 +381,7 @@ dir.create(FIGDIR_REAL, recursive = TRUE, showWarnings = FALSE)
 # Mirror-like first, then the rest, then the two baselines at the ends -- a display
 # order that follows the story rather than the alphabet. Fixed by hand for the methods
 # that exist and appended to for anything collected later, so it degrades gracefully.
-STORY_ORDER <- c("Hemispheric", "TS", "SGTS", "BASIN", "SGBASIN", "SGSA",
+STORY_ORDER <- c("Hemispheric", "TS", "SGTS", "BASIN", "SGSA",
                  "QSA", "SGQSA", "GA", "SGGA", "PSO", "SGPSO", "DE",
                  "SGDE", "SA", "Random")
 story_levels <- c(intersect(STORY_ORDER, levels(main$method)),
@@ -1140,7 +1167,7 @@ if (length(SEARCH) >= 3) {
       cd <- generateCritDifferencesData(bmr, test = "nemenyi")
       cd$data$short.name <- cd$data$learner.id
       list(density = as.character(cell$density[1]),
-           plot = plotCD(cd) + scale_colour_tableau() + cd_theme)
+           plot = plotCD(cd) + scale_colour_methods() + cd_theme)
     }) %>%
     compact()
 
@@ -1224,7 +1251,13 @@ sc_tex <- main %>%
             med = median(S_prime), q1 = quantile(S_prime, .25),
             q3 = quantile(S_prime, .75),
             fp = median(fixed_points) / median(n),
-            hom = mean(homologue_rate),
+            # The homologue rate is bimodal -- a subject either recovers the
+            # mirror or does not -- so the median is reported beside the share
+            # of subjects in each mode. A mean sits between the two modes and
+            # describes no subject.
+            hom = median(homologue_rate),
+            hom_hi = mean(homologue_rate > 0.9),
+            hom_lo = mean(homologue_rate < 0.1),
             cay = median(cayley_distance_norm),
             .groups = "drop") %>%
   left_join(outcome_tbl, by = c("method", "density")) %>%
@@ -1236,7 +1269,9 @@ sc_tex %>%
   transmute(Density = density, Method = method, Subjects = subjects,
             `Median $S'$ [IQR]` = sprintf("%.4f [%.4f, %.4f]", med, q1, q3),
             `$F/n$` = sprintf("%.3f", fp),
-            `Homologue rate` = sprintf("%.3f", hom),
+            `Median homologue rate` = sprintf("%.3f", hom),
+            `Share $>0.9$` = sprintf("%.2f", hom_hi),
+            `Share $<0.1$` = sprintf("%.2f", hom_lo),
             `Cayley (norm.)` = sprintf("%.3f", cay),
             # pi_LR is the reference, so it has no outcome against itself.
             `Beats $\\pi_{LR}$` = ifelse(is.na(win), "--", sprintf("%.2f", win)),
@@ -1247,7 +1282,9 @@ sc_tex %>%
       caption = paste("Structural connectomes, capped arm ($F \\leq 0.25n$),",
         "88 subjects. Each subject contributes its $S'$-best restart. The last",
         "three columns are shares of subjects and sum to one; ties against",
-        "$\\pi_{LR}$ are exact ties in $S'$ and are their own category.")) %>%
+        "$\\pi_{LR}$ are exact ties in $S'$ and are their own category.",
+        "The homologue rate is bimodal, so its median is given with the share",
+        "of subjects above 0.9 and below 0.1 rather than a mean.")) %>%
   save_kable("tables/real_sc.tex")
 
 cat("wrote tables/real_sc.tex\n")

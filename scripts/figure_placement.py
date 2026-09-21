@@ -67,8 +67,10 @@ RULES: list[tuple[int, str, str]] = [
     (MAIN, r"^ER_boxplot_S_FP_no_random\.", "method comparison on ER, the family with no planted orbit"),
     (MAIN, r"^LRM_density40_boxplot_S_FP_no_random\.", "method comparison along the LRM rewiring ladder"),
     (MAIN, r"^MMM_density40_boxplot_S_FP_no_random\.", "method comparison along the MMM perturbation ladder"),
-    (MAIN, r"^CD_ladder_MMM\.", "the ranking at every MMM rung, one Nemenyi panel per rung, size and density fixed a priori"),
-    (MAIN, r"^fixed_points_by_method\.", "F/n against the 0.25n cap"),
+    (MAIN, r"^CD_headline_hardest_cell\.", "the ranking with the difficulty rung fixed at the hardest and the family varying, one Nemenyi panel per family"),
+    (MAIN, r"^CD_ladder_LRM\.", "the ranking at every LRM rung, one Nemenyi panel per rung, size and density fixed a priori"),
+    (MAIN, r"^fixed_points_hardest\.", "F/n against the 0.25n cap, at the hardest cell of each family"),
+    (COMPANION, r"^fixed_points_by_method\.", "F/n against the 0.25n cap, pooled over every cell"),
     (MAIN, r"^execution_times\.", "cost of the comparison"),
     # The real-data section is four figures on one dataset, in the order it argues:
     # does the search find the mirror, how close does it get when it does not, what
@@ -80,13 +82,12 @@ RULES: list[tuple[int, str, str]] = [
     (MAIN, r"^real_sc/node_anatomy\.", "which homologous pairs are mirrored and which are frozen, by Yeo network"),
 
     # --- supplement: re-expressions of a main-body figure -----------------------
-    # Every comparison figure plots ONE arm per method -- the arm with the lowest
-    # median S' in that family. These are the same panels with every arm shown, so
-    # the reduction is checkable rather than asserted. Must precede the generic
+    # Every comparison figure plots ONE variant per method -- the similarity-guided
+    # one wherever the method has it. These are the same panels with every variant
+    # shown, so the reduction is checkable rather than asserted. Must precede the generic
     # comparison rules, which key on a literal dot after the tag.
     (COMPANION, r"_all_arms\.", "every arm of every method, the unreduced form of the comparison figure of the same name"),
-    (COMPANION, r"^CD_headline_hardest_cell\.", "the ranking with the rung fixed and the family varying, the transpose of the main-body ladder"),
-    (COMPANION, r"^CD_ladder_LRM\.", "the LRM rung ladder in the main-body form, for the family the main body shows as a comparison boxplot"),
+    (COMPANION, r"^CD_ladder_MMM\.", "the MMM rung ladder in the main-body form, for the family the main body shows as a comparison boxplot"),
 
     # --- supplement: raw-S and with-random companions ---------------------------
     # Raw S is the same rows without the fixed-point normalisation, so it is a
