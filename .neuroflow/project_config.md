@@ -31,8 +31,8 @@ revision_markup: >
   produces a clean copy for the final version.
 
 manuscript_variants: >
-  `REVISION/approx_sym_ga_ann.tex` (sn-mathphys-ay) is the **only** file edited during
-  the revision. `REVISION/approx_sym_ga_ann_numlit.tex` (sn-mathphys-num) differs from
+  `approx_sym_ga_ann.tex` (sn-mathphys-ay) is the **only** file edited during
+  the revision. `approx_sym_ga_ann_numlit.tex` (sn-mathphys-num) differs from
   it solely in the `\documentclass` line, so it is deliberately left at the V1 body and
   will have the body copied over once the revision is final. Do not edit it in the
   meantime.
@@ -88,7 +88,17 @@ from `results/combined_results.csv`. Running them is the cheapest answer to R2.5
 - V1 frozen: git tag `v1-submission`, branch `main`, tarball `archive/` (see archive/README.md)
 - Working branch: `v2-revision`
 - Reviewer comments broken into task cards in `.neuroflow/tasks/inbox/`
-- Not started: any V2 experiment
+- Task board was never moved past `inbox`; git and `docs/revision_dossier.md` are the
+  record of what was done. Do not read the empty `done/` as "nothing finished".
+- V2 compute is **complete** (as of 2026-09-14): four graph families with the MMM,
+  17 arms of which 14 are tuned, the real SC and HCP FC corpora, three benchmark
+  networks, the BASIN component ablation, planted recovery and scalability. Results
+  are in `results/`, the LaTeX fragments in `tables/`, the 82 numbered figures in
+  `figures/`, and the evidence base in `docs/revision_dossier.md`.
+- Remaining: the prose. `reply_ASOC-D-26-03956.tex` still has 40 `\hl{TBA}` blocks and
+  the manuscript's Methods, Data, Results, Discussion and Conclusion are still V1.
+- Known gaps: `tables/guidance_status.tex` is stale (2026-08-12, no SGGA/SGBASIN rows);
+  PSO, SGPSO, SGDE and SGBASIN were never run on the benchmark networks.
 
 known_issue_v1_provenance: >
   The submitted `results/combined_results.csv` (commit 0bb4daf, 2026-03-18) cannot be
@@ -109,7 +119,7 @@ known_issue_v1_provenance: >
 | data-analyze (code) | scripts/, src/ |
 | data-analyze (outputs) | results/ |
 | data-analyze (figures) | figures/ |
-| paper (V2) | 67851be11a3b6b283ba98815/REVISION/ |
+| paper (V2) | 67851be11a3b6b283ba98815/ |
 | archive | archive/ |
 
 recommended_phases: [data-analyze, paper, review, output]

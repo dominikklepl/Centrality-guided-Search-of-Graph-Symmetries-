@@ -25,14 +25,17 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 HP = ROOT / "hyperparameters"
 
-# Reported arms only. The unreported ones (static SGTS, SGSA-A) are named in
-# the dossier rather than tabulated, so a reader cannot mistake them for results.
+# Reported variants only. BASIN's guided variant is not among them: the adopted
+# configuration sets its centrality loss weight to zero, so it is plain BASIN
+# under another name and tabulating it would invent a method. The remaining
+# unreported variants (static SGTS, SGSA-A) are left out for the same reason --
+# a row in this table reads as a reported result.
 NAMES = {
     "sa": "SA", "sa_centrality": "SGSA",
     "ga": "GA", "ga_cg": "SGGA",
     "tabu": "TS", "tabu_hybrid": "SGTS",
     "qsa": "QSA", "qsa_centrality": "SGQSA",
-    "basin": "BASIN", "basin_centrality": "SGBASIN",
+    "basin": "BASIN",
     "pso": "PSO", "pso_centrality": "SGPSO",
     "de": "DE", "de_centrality": "SGDE",
 }
