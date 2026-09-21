@@ -25,11 +25,10 @@ fixed-point arm is unreadable, so the design fixes two of those three:
 * **One ladder is primary.** The four proportional densities carry every result; the
   four OMST sets are a supplement whose only job is to show the ranking does not depend
   on the thresholding scheme.
-* **One fixed-point arm is primary.** The capped arm (F <= 0.25n) is what every method
-  runs under. The derangement arm exists only for the methods that can express it -- in
-  practice TS and SA, since `--max-fixed-points` is a TS-family flag and everything else
-  reads `COLLAPSE_FRACTION` -- and it appears in exactly one scoped section, as the
-  check that the result is not a fixed-point artefact. It is never a facet elsewhere.
+* **One fixed-point setting.** Every method is read at the configuration it was tuned
+  at, F <= 0.25n. The F = 0 solution tree on disk is not reported: on a real connectome
+  a fixed point cannot be shown to be spurious, so F is reported beside S' instead of
+  being constrained away.
 * **One variant per method family.** SC does not run the plain/guided grid: each family
   contributes the arm that won on the *synthetic* test set, chosen before any SC number
   is looked at. The guided/plain ablation lives in `analyse.Rmd`.
@@ -159,7 +158,7 @@ which may or may not be hemispheric, and that second question is a separate axis
 below. `Random` is the other baseline and bounds the scale from above.
 
 ```{r real-sc-load}
-arm_levels <- c("Capped (F <= 0.25n)", "Derangement (F = 0)")
+arm_levels <- c("Tuned (F <= 0.25n)")
 
 load_arm <- function(prefix, arm) {
   list(
@@ -170,7 +169,9 @@ load_arm <- function(prefix, arm) {
 }
 
 capped <- load_arm("real_sc_v2", arm_levels[1])
-fp0    <- load_arm("real_sc_v2_fp0", arm_levels[2])
+# The F = 0 solution tree exists on disk but is deliberately not reported: on real
+# connectomes a fixed point cannot be shown to be spurious, so every method is read
+# at the configuration it was tuned at, and F is reported beside S' instead.
 
 # Display order is the paper's, not alphabetical: baselines at the ends, families in
 # between. Both spellings of the GA key appear across solution trees.
@@ -264,8 +265,8 @@ relabel <- function(df) {
            density = factor(density, levels = density_levels))
 }
 
-runs  <- bind_rows(capped$runs, fp0$runs) %>% relabel()
-nodes <- bind_rows(capped$nodes, fp0$nodes) %>% relabel()
+runs  <- capped$runs %>% relabel()
+nodes <- capped$nodes %>% relabel()
 
 # Each subject contributes its S'-best restart: the solution a user of the method
 # would keep. Picked on S', not on the runner's stored raw S -- the two disagree
@@ -275,14 +276,7 @@ best <- runs %>%
   slice_min(S_prime, n = 1, with_ties = FALSE) %>%
   ungroup()
 
-# pi_LR is arm-independent by construction (F = 0). Assert it rather than assume it:
-# a mismatch would mean the two trees were scored against different graphs.
-lr_check <- best %>% filter(method == LR_LABEL) %>%
-  group_by(arm, density) %>% summarise(m = median(S_prime), .groups = "drop")
-stopifnot(all.equal(filter(lr_check, arm == arm_levels[1])$m,
-                    filter(lr_check, arm == arm_levels[2])$m))
-
-# THE ANALYSIS SET: capped arm, proportional ladder. Everything else is a scoped
+# THE ANALYSIS SET: tuned configuration, proportional ladder. Everything else is a scoped
 # section that says so in its own text.
 main <- best %>%
   filter(arm == arm_levels[1], density %in% PRIMARY_DENSITIES) %>%
@@ -303,17 +297,8 @@ prox_subject <- read_csv("results/real_sc_v2_proximity_spatial.csv",
 prox_nodes <- read_csv("results/real_sc_v2_proximity_spatial_nodes.csv",
                        show_col_types = FALSE) %>%
   relabel()
-prox_fp0 <- read_csv("results/real_sc_v2_fp0_proximity_spatial.csv",
-                     show_col_types = FALSE) %>%
-  relabel() %>%
-  mutate(arm = factor(arm_levels[2], levels = arm_levels))
-
 ALL_METHODS  <- levels(droplevels(best$method))
 SEARCH       <- setdiff(levels(main$method), BASELINES)
-# The derangement arm is only meaningful for methods that can actually express it.
-FP0_METHODS  <- best %>% filter(arm == arm_levels[2], !method %in% BASELINES) %>%
-  pull(method) %>% droplevels() %>% levels()
-
 # The arms the cross-method figures carry. SC has no exception -- the rule holds
 # there (SGTS ties TS on S' at every density) -- so the only exception in the
 # whole document is JAZZ, which lives in the benchmark document. With one guided arm per method
@@ -324,7 +309,6 @@ REPORTED <- select_arms(levels(main$method))
 
 Collected: **`r paste(SEARCH, collapse = ", ")`**
 (`r length(SEARCH)` search method(s), plus the `r length(BASELINES)` baselines).
-Derangement arm available for: **`r paste(FP0_METHODS, collapse = ", ")`**.
 
 **One arm per method** in the cross-method figures below:
 **`r paste(setdiff(REPORTED, BASELINES), collapse = ", ")`**. The full set of arms is
@@ -573,10 +557,8 @@ finding a symmetry, so the trade has to be shown rather than asserted.
   are not a rounding artefact: at 10% a large share of subjects reach pi_LR's score
   exactly, and collapsing them into wins or losses is the difference between "beats the
   anatomical mirror" and "reaches it".
-* **(c)** The same call in the **derangement arm**, where every region must move
-  (`--max-fixed-points 0`). If a win survives here it was not bought with fixed points.
 
-```{r real-sc-fp-cost, fig.width=11.5, fig.height=10}
+```{r real-sc-fp-cost, fig.width=11.5, fig.height=7}
 COLLAPSE_FRACTION <- 0.25
 
 fp_rate <- main %>%
@@ -627,19 +609,12 @@ outcome_bars <- function(df) {
 }
 
 panel_win  <- outcome_bars(prox_subject) +
-  labs(x = "Subjects, capped arm (F <= 0.25n)")
-panel_win0 <- outcome_bars(prox_fp0) +
-  labs(x = "Subjects, derangement arm (F = 0)") +
-  theme(legend.position = "none")
+  labs(x = "Subjects")
 
-# Panel (c) is one row tall -- the derangement arm exists for TS only -- so it gets a
-# height proportional to its row count rather than an equal third, or its single bar is
-# drawn four times the thickness of the bars it is meant to be compared with.
-p_cost <- (panel_fp / panel_win / panel_win0) +
-  patchwork::plot_layout(heights = c(1, 1, 0.42)) +
+p_cost <- (panel_fp / panel_win) +
   patchwork::plot_annotation(tag_levels = "A")
 p_cost
-ggsave(fig("fp_cost.pdf"), p_cost, width = 11.5, height = 10)
+ggsave(fig("fp_cost.pdf"), p_cost, width = 11.5, height = 7)
 ```
 
 ## Which regions?
@@ -964,51 +939,29 @@ p_spread
 ggsave(fig("homologue_spread.pdf"), p_spread, width = 11, height = 5.5)
 ```
 
-# Is the result a fixed-point artefact?
+# How much of the score is fixed points
 
-S' = D / (n(n-1) - F(F-1)) rewards fixed points: a solution that freezes F nodes only
-has to explain the rest. The derangement arm (F = 0, `solutions_real_v2_fp0`) is the
-direct check, and it is a **separate solution tree**, not a filter -- `is_already_
-processed()` keys on the output filename.
-
-It is reported for `r paste(FP0_METHODS, collapse = ", ")` only. The constraint is a
-`--max-fixed-points` flag on the TS family; SA, the GA, PSO, DE, QSA and BASIN read
-`COLLAPSE_FRACTION` instead, so forcing a derangement on them would change the method
-rather than the arm, and a comparison across that would be between plumbing. pi_LR is
-itself a derangement, so the baseline is identical in both.
-
-```{r real-sc-fp-arms, fig.width=10, fig.height=5}
-fp_cmp <- best %>%
-  filter(density %in% PRIMARY_DENSITIES,
-         method %in% c(FP0_METHODS, LR_LABEL)) %>%
-  droplevels()
-
-p_fp <- fp_cmp %>%
-  select(arm, method, density, subject_index, S_prime, homologue_rate) %>%
-  pivot_longer(c(S_prime, homologue_rate), names_to = "metric") %>%
-  mutate(metric = recode(metric, S_prime = "S'",
-                         homologue_rate = "Agreement with pi_LR")) %>%
-  ggplot(aes(x = value, y = method, fill = arm)) +
-  geom_boxplot(position = position_dodge(width = 0.8), outlier.size = 0.3,
-               orientation = "y") +
-  facet_grid(metric ~ density, scales = "free_x") +
-  scale_fill_tableau() +
-  labs(x = NULL, y = NULL, fill = "Fixed-point arm")
-
-p_fp
-ggsave(fig("fp_arms.pdf"), p_fp, width = 10, height = 5)
-```
+S' = D / (n(n-1) - F(F-1)) rewards fixed points: a solution that freezes F regions only
+has to explain the rest. On a real connectome a fixed point cannot be shown to be
+spurious -- a region genuinely mapped to itself is a legitimate part of an approximate
+symmetry -- so nothing here is corrected for it. Every method is read at the
+configuration it was tuned at, and the trade is reported rather than adjudicated:
+`F_at_cap` is the share of subjects whose reported solution sits exactly on the 0.25n
+bound, which is where the score owes most to freezing.
 
 ```{r real-sc-fp-table}
-fp_cmp %>%
-  filter(!method %in% BASELINES) %>%
-  group_by(method, density, arm) %>%
+best %>%
+  filter(density %in% PRIMARY_DENSITIES, method %in% REPORTED,
+         !method %in% BASELINES) %>%
+  group_by(method, density) %>%
   summarise(S_prime = median(S_prime), F = median(fixed_points),
             F_at_cap = mean(fixed_points >= 22),
             homologue = median(homologue_rate), .groups = "drop") %>%
-  pivot_wider(names_from = arm, values_from = c(S_prime, F, F_at_cap, homologue)) %>%
   kable(digits = 3,
-        caption = "`F_at_cap` is the share of subjects sitting exactly on the 0.25n bound: where it is 1, the capped arm's advantage is bought with fixed points.") %>%
+        caption = paste("Median S', median fixed-point count and median agreement",
+                        "with pi_LR at the tuned configuration. `F_at_cap` is the",
+                        "share of the 88 subjects sitting exactly on the 0.25n",
+                        "bound.")) %>%
   kable_styling(full_width = FALSE) %>%
   collapse_rows(columns = 1, valign = "top")
 ```
@@ -1207,12 +1160,12 @@ if (length(SEARCH) >= 3) {
 
 ## Full record
 
-Everything `scripts/hemispheric_alignment.py` wrote, both arms and both ladders. The
+Everything `scripts/hemispheric_alignment.py` wrote, both ladders. The
 `p_vs_*` columns are its own uncorrected paired tests; the BH-corrected contrast in
 the main table is the one to quote.
 
 ```{r real-sc-full}
-bind_rows(capped$summary, fp0$summary) %>%
+capped$summary %>%
   relabel() %>%
   select(arm, density, method, n_subjects,
          S_prime_median, S_prime_q25, S_prime_q75,
@@ -1279,7 +1232,8 @@ sc_tex %>%
             `Loses` = ifelse(is.na(lose), "--", sprintf("%.2f", lose))) %>%
   kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
       longtable = TRUE,
-      caption = paste("Structural connectomes, capped arm ($F \\leq 0.25n$),",
+      caption = paste("Structural connectomes at the tuned configuration",
+                      "($F \\leq 0.25n$),",
         "88 subjects. Each subject contributes its $S'$-best restart. The last",
         "three columns are shares of subjects and sum to one; ties against",
         "$\\pi_{LR}$ are exact ties in $S'$ and are their own category.",

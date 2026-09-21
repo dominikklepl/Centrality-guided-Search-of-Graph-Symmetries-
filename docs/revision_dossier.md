@@ -115,7 +115,7 @@ sampling — an isolated node is interchangeable at zero structural cost, i.e. f
 symmetry (see Disclosures D3).
 
 **[9] Figure and table descriptions.** *Scaffolded.* `docs/figure_placement.md` is
-generated and gives, for each of the 13 main and 68 supplementary figures, its number and
+generated and gives, for each of the 13 main and 69 supplementary figures, its number and
 a one-line reason for its tier. Captions themselves are the author's to write; the
 manifest is what they are written from. Standing rule in this project: **no figure
 titles** — captions and facet strips carry the identification.
@@ -608,7 +608,7 @@ so every SGTS result before 2026-08-05 was mask-only.
 | `results/hyperparameter_searches.csv` + `tables/hyperparameter_searches.tex` | budget, metric, weighting, seed, best value per search | 16, 19 |
 | `uv.lock`, `pyproject.toml` | exact software resolution | 19 |
 | `data/{training,test}/manifest.json` | per-file SHA-256, derived seeds | 8, 19 |
-| `docs/figure_placement.md` | 13 main + 68 supplementary figures, each with its reason | 9 |
+| `docs/figure_placement.md` | 13 main + 69 supplementary figures, each with its reason | 9 |
 | `docs/selection_protocol.md`, `docs/guidance_status.md` | the arm-selection rule and the guidance audit | 18, 27 |
 | `docs/prereg_fc_sex.md` | the functional line, pre-registered, reported separately | 11 |
 | `results/guidance_control_bench.csv` + the per-cell partials | the four-arm guidance controls on JAZZ and PDZ, TS and SA — what guidance measures and when it hurts (§5) | 18, 27 |
