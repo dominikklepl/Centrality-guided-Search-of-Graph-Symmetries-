@@ -1,8 +1,8 @@
 
 \begin{longtable}[t]{llrrrrrlll}
-\caption{\label{tab:basin-ablation}BASIN component ablation: each arm is the adopted plain-BASIN configuration with one component removed, paired against the reference arm per graph and tested per cell (Wilcoxon signed-rank, BH within arm across that arm's cells). \emph{Helped} counts cells where removal won on more graphs than it lost. Positive $r$ favours removal. \texttt{no\_l2}, \texttt{no\_ortho} and \texttt{no\_centrality} are absent because the tuner already set all three weights to zero, so each would reproduce the reference row exactly.}\\
+\caption{\label{tab:basin-ablation}\new{BASIN component ablation: each configuration is the adopted plain-BASIN configuration with one component removed, paired against the reference per graph and tested per condition (Wilcoxon signed-rank, BH within a configuration across its conditions). \emph{Helped} counts conditions where removal won on more graphs than it lost. Positive $r$ favours removal. \texttt{no\_l2}, \texttt{no\_ortho} and \texttt{no\_centrality} are absent because the tuner already set all three weights to zero, so removing them changes nothing.}}\\
 \toprule
-Arm & Family & Cells & Graphs & Helped & Sig.\ helped & Sig.\ hurt & Win rate & Tie rate & Median $r$\\
+Configuration & Family & Conditions & Graphs & Helped & Sig.\ helped & Sig.\ hurt & Win rate & Tie rate & Median $r$\\
 \midrule
 m\_1000 & BA & 6 & 600 & 2 & 0 & 2 & 0.267 & 0.415 & -0.153\\
 m\_1000 & ER & 6 & 600 & 2 & 0 & 1 & 0.280 & 0.375 & -0.127\\

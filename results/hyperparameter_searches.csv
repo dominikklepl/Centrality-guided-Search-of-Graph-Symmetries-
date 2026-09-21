@@ -5,7 +5,6 @@ GA,ga,202,52,148,sprime,graph,constraint,0.25,0.1459716255991404,True,42
 PSO,pso,201,164,36,sprime,graph,constraint,0.25,0.18487429941882436,True,42
 QSA,qsa,500,262,238,sprime,graph,constraint,0.25,0.13847957463698712,True,42
 SA,sa,500,88,412,sprime,graph,constraint,0.25,0.1416342709460355,True,42
-SGBASIN,basin_centrality,501,264,236,sprime,graph,constraint,0.25,0.12401155438780331,True,42
 SGDE,de_centrality,202,101,99,sprime,graph,constraint,0.25,0.17565363905121703,True,42
 SGGA,ga_cg,200,41,159,sprime,graph,constraint,0.25,0.13265441770624875,True,42
 SGPSO,pso_centrality,203,155,45,sprime,graph,constraint,0.25,0.17478317243962976,True,42

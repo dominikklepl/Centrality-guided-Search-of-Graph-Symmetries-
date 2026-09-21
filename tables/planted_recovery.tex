@@ -1,11 +1,12 @@
 
 \begin{longtable}[t]{llrrllll}
-\caption{\label{tab:planted-recovery}Recovery of the planted map at the unperturbed rung (LRM rew0, MMM pert0), where it is an exact automorphism. \emph{Restarts exact} is the share of individual restarts returning it; \emph{Graphs hit} the share of graphs whose best restart is it. \emph{Chance} is a random derangement.}\\
+\caption{\label{tab:planted-recovery}\new{Recovery of the planted map at the unperturbed rung (LRM rew0, MMM pert0), where it is an exact automorphism. \emph{Restarts exact} is the share of individual restarts returning it; \emph{Graphs hit} the share of graphs whose best restart is it. \emph{Chance} is a random derangement.}}\\
 \toprule
-Family & Method & Cells & Graphs & Restarts exact & Graphs hit & Nodes correct & Chance\\
+Family & Method & Conditions & Graphs & Restarts exact & Graphs hit & Nodes correct & Chance\\
 \midrule
 LRM_ER & SGQSA & 4 & 400 & 0.998 & 0.998 & 1.000 & 0.015\\
 LRM_ER & SGTS & 4 & 400 & 0.981 & 0.980 & 1.000 & 0.015\\
+LRM_ER & SGGA & 4 & 400 & 0.980 & 0.980 & 1.000 & 0.015\\
 LRM_ER & BASIN & 4 & 400 & 0.980 & 0.978 & 1.000 & 0.015\\
 LRM_ER & SGPSO & 4 & 400 & 0.979 & 0.980 & 1.000 & 0.015\\
 LRM_ER & SGSA & 4 & 400 & 0.975 & 0.978 & 1.000 & 0.015\\
@@ -18,6 +19,7 @@ LRM_ER & PSO & 4 & 400 & 0.000 & 0.000 & 0.000 & 0.015\\
 LRM_ER & Random & 4 & 400 & 0.000 & 0.000 & 0.015 & 0.015\\
 LRM_ER & SGDE & 4 & 400 & 0.000 & 0.000 & 0.000 & 0.015\\
 MMM & SGQSA & 4 & 400 & 0.936 & 0.953 & 1.000 & 0.015\\
+MMM & SGGA & 4 & 400 & 0.930 & 0.930 & 1.000 & 0.015\\
 MMM & SGPSO & 4 & 400 & 0.929 & 0.925 & 1.000 & 0.015\\
 MMM & SGTS & 4 & 400 & 0.923 & 0.910 & 1.000 & 0.015\\
 MMM & SGSA & 4 & 400 & 0.854 & 0.935 & 1.000 & 0.015\\

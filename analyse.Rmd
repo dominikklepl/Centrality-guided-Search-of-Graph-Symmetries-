@@ -466,6 +466,10 @@ method_name_mapping <- c(
     "qsa" = "QSA",
     "GA" = "GA",
     "ga_cg" = "SGGA",
+    # `results/planted_recovery_summary.csv` is written by
+    # `scripts/planted_recovery.py`, which labels the guided GA "GA-CG". Without
+    # this key the name maps to NA and SGGA is dropped from that table alone.
+    "GA-CG" = "SGGA",
     # V1 called these "-CG". The V2 label of a guided arm is the `SG` prefix, and
     # the prefix is not cosmetic: `arm_of()` reads the arm off the name, so
     # "PSO-CG" was classified *unguided*, which collapsed PSO's ablation pair (a
@@ -1138,23 +1142,23 @@ print(as.data.frame(ablation_summary %>% filter(statistic == "Score_min") %>%
 ablation_summary %>%
   filter(statistic == "Score_min") %>%
   arrange(base, family) %>%
-  transmute(Contrast = contrast, Family = family, Cells = cells,
+  transmute(Contrast = contrast, Family = family, Conditions = cells,
             `Graphs` = graphs,
-            `Cells better` = cells_better,
+            `Conditions better` = cells_better,
             `Sig. better` = cells_sig_better,
             `Sig. worse` = cells_sig_worse,
-            `All-tie cells` = cells_all_tie,
+            `All-tie conditions` = cells_all_tie,
             `Mean win rate` = sprintf("%.3f", mean_win),
             `Mean tie rate` = sprintf("%.3f", mean_tie),
             `Median effect` = sprintf("%+.3f", median_effsize)) %>%
   kableExtra::kbl(format = "latex", booktabs = TRUE, linesep = "",
-                  caption = paste("Guidance ablation. Each cell is one (size,",
-                    "density, difficulty rung); the per-cell test is a paired",
-                    "Wilcoxon over the 100 graphs of that cell on $S'$ of the",
+                  caption = paste("Guidance ablation. Each condition is one (size,",
+                    "density, difficulty rung); the per-condition test is a paired",
+                    "Wilcoxon over the 100 graphs of that condition on $S'$ of the",
                     "best restart, Benjamini--Hochberg corrected within the",
                     "contrast. Effect size is the matched-pairs rank-biserial",
                     "correlation, signed so that positive favours the guided",
-                    "arm.")) %>%
+                    "variant.")) %>%
   kableExtra::save_kable("tables/ablation_summary.tex")
 
 # One per-cell table per base method, the full record behind the summary.
@@ -1174,7 +1178,8 @@ for (bm in sort(unique(ablation_cells$base))) {
   kableExtra::kbl(tab, format = "latex", booktabs = TRUE, linesep = "",
                   escape = FALSE, longtable = TRUE,
                   caption = paste0("Guidance ablation for ", bm,
-                    ", per cell. A dash marks a cell on which the two arms",
+                    ", per condition. A dash marks a condition on which the two",
+                    " variants",
                     " return identical scores on every graph, which has no",
                     " $p$.")) %>%
     kableExtra::save_kable(paste0("tables/ablation_cells_", bm, ".tex"))
@@ -1206,7 +1211,8 @@ comparison_table <- function(fam) {
   kableExtra::kbl(wide, format = "latex", booktabs = TRUE, linesep = "",
                   caption = paste0("Method comparison on ", fam,
                     ": median $S'$ of the best restart [inter-quartile range]",
-                    " over the 100 graphs of each cell. One arm per method,",
+                    " over the 100 graphs of each condition. One variant per",
+                    " algorithm,",
                     " selected by the rule stated above.")) %>%
     kableExtra::save_kable(paste0("tables/comparison_", fam, ".tex"))
   wide
@@ -1259,11 +1265,11 @@ rank_wide <- rank_tbl %>%
 
 kableExtra::kbl(rank_wide, format = "latex", booktabs = TRUE, linesep = "",
                 caption = paste0(
-                  "Mean rank per family over that family's cells, with the ",
-                  "number of cells the method ranks first in parentheses. ",
-                  "Methods are ranked within each cell on the cell median of ",
-                  "$S'$, ties averaged; rank 1 is the lowest $S'$. ",
-                  "One arm per method, by the rule stated above.")) %>%
+                  "Mean rank per graph family over that family's conditions, with ",
+                  "the number of conditions the algorithm ranks first in parentheses. ",
+                  "Algorithms are ranked within each condition on the condition median ",
+                  "of $S'$, ties averaged; rank 1 is the lowest $S'$. ",
+                  "One variant per algorithm, by the rule stated above.")) %>%
   kableExtra::save_kable("tables/family_ranks.tex")
 
 print(as.data.frame(rank_wide), row.names = FALSE)
@@ -1552,7 +1558,15 @@ is not using them at all.
 COLLAPSE_FRACTION <- 0.25   # src/utils/objective.py, imported by hyperopt_common
 
 fp_by_method <- results %>%
-  dplyr::mutate(FP_ratio = FP_min / size,
+  # The one-variant reduction every comparison figure gets (see the arm-selection
+  # chunk). Without it this figure is the only place in the Results where a
+  # dropped plain arm is still reported, and the two worst offenders against the
+  # cap -- plain TS and plain GA -- are exactly the arms the comparison drops.
+  dplyr::filter(as.character(method) %in% arm_choice$method) %>%
+  # `SPrime_min_fixed_points` is the fixed-point count of the restart that is
+  # actually reported -- the one with the lowest S' -- whereas `FP_min` is the
+  # smallest count over restarts and so describes a run the tables never quote.
+  dplyr::mutate(FP_ratio = SPrime_min_fixed_points / size,
                 family = dplyr::case_when(
                   type == "LRM_ER_rewired" ~ "LRM",
                   type == "MMM_swapped"    ~ "MMM",
@@ -1875,7 +1889,7 @@ write.csv(planted_tbl, "results/planted_recovery_table.csv", row.names = FALSE)
 
 dir.create("tables", showWarnings = FALSE)
 planted_tbl %>%
-  transmute(Family = family, Method = method, Cells = cells, Graphs = graphs,
+  transmute(Family = family, Method = method, Conditions = cells, Graphs = graphs,
             `Restarts exact` = sprintf("%.3f", exact_rate),
             `Graphs hit` = sprintf("%.3f", graph_hit_rate),
             `Nodes correct` = sprintf("%.3f", frac_correct),
@@ -1982,8 +1996,8 @@ abl_summary <- abl_cells %>%
 write.csv(abl_summary, "results/basin_ablation_contrasts.csv", row.names = FALSE)
 
 abl_summary %>%
-  transmute(Arm = gsub("_", "\\\\_", arm), Family = family,
-            Cells = cells, Graphs = graphs,
+  transmute(Configuration = gsub("_", "\\\\_", arm), Family = family,
+            Conditions = cells, Graphs = graphs,
             Helped = cells_helped, `Sig.\\ helped` = cells_sig_helped,
             `Sig.\\ hurt` = cells_sig_hurt,
             `Win rate` = sprintf("%.3f", mean_win),
@@ -1991,10 +2005,11 @@ abl_summary %>%
             `Median $r$` = sprintf("%+.3f", median_effsize)) %>%
   kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
       longtable = TRUE,
-      caption = paste("BASIN component ablation: each arm is the adopted plain-BASIN",
-        "configuration with one component removed, paired against the reference",
-        "arm per graph and tested per cell (Wilcoxon signed-rank, BH within arm",
-        "across that arm's cells). \\emph{Helped} counts cells where removal won",
+      caption = paste("BASIN component ablation: each configuration is the adopted",
+        "plain-BASIN configuration with one component removed, paired against the",
+        "reference per graph and tested per condition (Wilcoxon signed-rank, BH",
+        "within a configuration across its conditions). \\emph{Helped} counts",
+        "conditions where removal won",
         "on more graphs than it lost. Positive $r$ favours removal.",
         "\\texttt{no\\_l2}, \\texttt{no\\_ortho} and \\texttt{no\\_centrality}",
         "are absent because the tuner already set all three weights to zero, so",
