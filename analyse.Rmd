@@ -77,6 +77,22 @@ cd_theme <- theme_tufte(base_size = 16) +
 # documents. So `scripts/figure_placement.py` assigns it after the render and
 # `figures/` top level holds only that numbered set. `figures/raw/INDEX.txt`
 # records document order, which is the tie-break the numbering uses within a tier.
+# A column carrying one value down every row spends ink on nothing: the constant
+# belongs in the caption, stated once. Every table body passes through this on
+# its way to `kbl()`, and the message names what it dropped so the caption can
+# be checked against it.
+drop_constant_cols <- function(df, keep = character()) {
+  const <- vapply(df, function(x) dplyr::n_distinct(x) == 1L, logical(1))
+  const[names(df) %in% keep] <- FALSE
+  if (any(const)) {
+    message("dropping constant column(s): ",
+            paste(sprintf("%s = %s", names(df)[const],
+                          vapply(df[const], function(x) as.character(x[[1]]), "")),
+                  collapse = ", "))
+  }
+  df[!const]
+}
+
 .fig_counter <- 0L
 .fig_index   <- character(0)
 fig_file <- function(name, ext = "pdf") {
@@ -1956,13 +1972,15 @@ planted_body <- planted_tbl %>%
 # Family as a row group: it is one of two values down 29 rows.
 planted_body %>%
   select(-Family) %>%
+  drop_constant_cols() %>%
   kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
       longtable = TRUE,
       caption = paste("Recovery of the planted map at the unperturbed rung",
-        "(LRM rew0, MMM pert0), where it is an exact automorphism.",
+        "(LRM rew0, MMM pert0), where it is an exact automorphism;",
+        "four conditions of 100 graphs per graph family, against a chance",
+        "rate of 0.015 for a random derangement.",
         "\\emph{Restarts exact} is the share of individual restarts returning it;",
-        "\\emph{Graphs hit} the share of graphs whose best restart is it.",
-        "\\emph{Chance} is a random derangement.")) %>%
+        "\\emph{Graphs hit} the share of graphs whose best restart is it.")) %>%
   kable_styling(latex_options = "repeat_header", font_size = 8) %>%
   pack_rows(index = table(factor(planted_body$Family,
                                  levels = unique(planted_body$Family)))) %>%
@@ -2283,8 +2301,11 @@ hs %>%
   transmute(Method = method, Trials = trials, Complete = complete,
             Metric = metric, Weighting = weighting, Feasibility = feasibility,
             `Best $\\mathcal{S}'$` = sprintf("%.5f", best_value)) %>%
+  drop_constant_cols() %>%
   kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
       caption = paste("Hyperparameter search per strategy.",
+                      "Every search minimizes $\\mathcal{S}'$, averaged one vote",
+                      "per graph, under the feasibility constraint.",
                       "\\emph{Complete} is the number of trials that ran to the end;",
                       "the remainder were pruned.",
                       "\\emph{Best} $\\mathcal{S}'$ is the training objective,",
