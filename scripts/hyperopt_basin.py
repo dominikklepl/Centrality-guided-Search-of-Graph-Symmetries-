@@ -104,7 +104,6 @@ def evaluate_graph(A, params, metric, max_iter, seed, use_gpu):
         beta=params["beta"],
         scheduler_factor=params["scheduler_factor"],
         scheduler_patience=params["scheduler_patience"],
-        lambda_l2=params["lambda_l2"],
         lambda_ortho=params["lambda_ortho"],
         ortho_form=params.get("ortho_form", "column"),
         init_method=params["init_method"],
@@ -292,12 +291,6 @@ def objective(trial):
         params["gamma"] = trial.suggest_float("gamma", 1e-6, 1.0, log=True)
     else:
         params["gamma"] = 0.0
-
-    # L2 norm of the learnable embeddings
-    if trial.suggest_categorical("constrain_l2", [True, False]):
-        params["lambda_l2"] = trial.suggest_float("lambda_l2", 1e-6, 1.0, log=True)
-    else:
-        params["lambda_l2"] = 0.0
 
     # Orthogonality of the learnable embeddings. Only "auto" is searched: it
     # penalises ||S S^T - I_n|| whenever m > n, where ||S^T S - I_m|| is

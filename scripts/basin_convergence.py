@@ -83,7 +83,6 @@ def one(task):
         beta=params["beta"],
         scheduler_factor=params["scheduler_factor"],
         scheduler_patience=params["scheduler_patience"],
-        lambda_l2=params["lambda_l2"],
         lambda_ortho=params["lambda_ortho"],
         ortho_form=params.get("ortho_form", "column"),
         init_method=params["init_method"],

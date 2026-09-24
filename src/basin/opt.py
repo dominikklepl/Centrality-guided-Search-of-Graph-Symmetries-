@@ -85,7 +85,6 @@ class BASIN(torch.nn.Module):
         scheduler_patience: int = 10,
         scheduler_factor: float = 0.5,
         init_method: str = "random",
-        lambda_l2: float = 0.0,
         lambda_ortho: float = 0.0,
         ortho_form: str = "column",
         rounding: str = "standard",
@@ -109,7 +108,6 @@ class BASIN(torch.nn.Module):
         self.device = torch.device("cuda" if use_GPU else "cpu")
         self.scheduler_patience = scheduler_patience
         self.scheduler_factor = scheduler_factor
-        self.lambda_l2 = lambda_l2
         self.lambda_ortho = lambda_ortho
         # "column": ||S^T S - I_m||. "auto": penalise the Gram of whichever side
         # is smaller, i.e. ||S S^T - I_n|| when m > n. See _compute_loss.
@@ -310,13 +308,11 @@ class BASIN(torch.nn.Module):
         else:
             constraint_penalty = 0.0
 
-        # L2 regularisation
-        if self.lambda_l2 > 0:
-            l2_reg = self.lambda_l2 * (
-                torch.norm(self.S) ** 2 + torch.norm(self.T) ** 2
-            )
-        else:
-            l2_reg = 0.0
+        # No penalty on the embedding magnitudes: forward() row-normalises S and
+        # T, so the score matrix is invariant to the scale of any row and a
+        # Frobenius-norm term penalises a quantity the model cannot see. V1 tuned
+        # such a term (src/grass/opt.py at tag v1-submission); it acted on Adam's
+        # step sizes rather than on model capacity, and is dropped here.
 
         # Orthogonality penalty. S and T are n x m, so ||S^T S - I_m|| asks the m
         # columns to be orthonormal, which needs m <= n: the Gram of an n x m
@@ -346,7 +342,6 @@ class BASIN(torch.nn.Module):
             + constraint_penalty
             + fixed_point_penalty
             + centrality_loss
-            + l2_reg
             + ortho_penalty
         )
 

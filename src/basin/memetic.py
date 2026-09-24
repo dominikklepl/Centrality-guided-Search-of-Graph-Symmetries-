@@ -87,7 +87,7 @@ def basin_ts(
     which is what the Optuna search tunes and what `best_params.pkl` stores:
 
     BASIN     m, m_is_ratio, gamma, learning_rate, fixed_point_penalty_weight,
-              beta, lambda_l2, lambda_ortho, ortho_form, scheduler_factor,
+              beta, lambda_ortho, ortho_form, scheduler_factor,
               scheduler_patience, init_method, max_iter, rounding
     refinement refine_iterations, tenure_lo_ratio, tenure_span
 
@@ -102,7 +102,6 @@ def basin_ts(
         learning_rate=params["learning_rate"],
         fixed_point_penalty_weight=params["fixed_point_penalty_weight"],
         beta=params["beta"],
-        lambda_l2=params.get("lambda_l2", 0.0),
         lambda_ortho=params.get("lambda_ortho", 0.0),
         ortho_form=params.get("ortho_form", "column"),
         scheduler_factor=params.get("scheduler_factor"),

@@ -57,7 +57,6 @@ def _basin_config(params: Dict) -> Dict:
         "learning_rate": params.get("learning_rate", 0.01),
         "fixed_point_penalty_weight": params.get("fixed_point_penalty_weight", 100.0),
         "beta": params.get("beta", 0.1),
-        "lambda_l2": params.get("lambda_l2", 0.01) if params.get("constrain_l2", True) else 0.0,
         "lambda_ortho": params.get("lambda_ortho", 0.01) if params.get("constrain_ortho", True) else 0.0,
         "scheduler_factor": params.get("scheduler_factor", 0.1) if params.get("use_scheduler", True) else None,
         "scheduler_patience": params.get("scheduler_patience", 10) if params.get("use_scheduler", True) else 100,

@@ -70,7 +70,6 @@ def evaluate_graph(A, params, weight, centrality_type, metric, seed):
         beta=params["beta"],
         scheduler_factor=params.get("scheduler_factor"),
         scheduler_patience=params.get("scheduler_patience", 10),
-        lambda_l2=params["lambda_l2"],
         lambda_ortho=params.get("lambda_ortho", 0.0),
         ortho_form=params.get("ortho_form", "column"),
         init_method=params["init_method"],

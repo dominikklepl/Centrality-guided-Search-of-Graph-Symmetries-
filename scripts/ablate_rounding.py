@@ -36,7 +36,6 @@ def basin_kwargs(params):
         learning_rate=params["learning_rate"],
         fixed_point_penalty_weight=params["fixed_point_penalty_weight"],
         beta=params["beta"],
-        lambda_l2=params.get("lambda_l2", 0.0),
         lambda_ortho=params.get("lambda_ortho", 0.0),
         ortho_form=params.get("ortho_form", "column"),
         scheduler_factor=params.get("scheduler_factor"),

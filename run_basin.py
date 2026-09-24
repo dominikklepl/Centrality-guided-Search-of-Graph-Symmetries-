@@ -107,7 +107,6 @@ def process_graph(args_tuple):
         else:
             m_param = params.get("m_float", 10) if params.get("m_is_ratio", True) else int(params.get("m_int", 10))
         gamma = params.get("gamma", 0.1) if params.get("constrain_dstoch", True) else 0.0
-        lambda_l2 = params.get("lambda_l2", 0.01) if params.get("constrain_l2", True) else 0.0
         lambda_ortho = params.get("lambda_ortho", 0.01) if params.get("constrain_ortho", True) else 0.0
         scheduler_factor = params.get("scheduler_factor", 0.1) if params.get("use_scheduler", True) else None
         
@@ -117,7 +116,6 @@ def process_graph(args_tuple):
             "learning_rate": params.get("learning_rate", 0.01),
             "fixed_point_penalty_weight": params.get("fixed_point_penalty_weight", 100.0),
             "beta": params.get("beta", 0.1),
-            "lambda_l2": lambda_l2,
             "lambda_ortho": lambda_ortho,
             # V1 pickles predate this key and had constrain_ortho=False anyway,
             # so the default reproduces them exactly.

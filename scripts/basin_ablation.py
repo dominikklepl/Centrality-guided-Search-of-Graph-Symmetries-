@@ -13,7 +13,6 @@ switched a different one off in each:
 
     term            plain BASIN        SGBASIN (ablated here)
     lambda_ortho    0.0    -- moot     3.8378e-05, ortho_form='auto'
-    lambda_l2       2.07e-06           0.0        -- moot
 
 So `no_l2` is *identical to the reference by construction* here and is refused
 rather than run; the plain arm's `no_ortho` would be the same. This is reported,
@@ -74,7 +73,6 @@ ARMS = {
     "no_fixed_point": {"fixed_point_penalty_weight": 0.0},
     "no_dstoch": {"gamma": 0.0},
     "no_ortho": {"lambda_ortho": 0.0},
-    "no_l2": {"lambda_l2": 0.0},
     # Embedding dimension, as a curve rather than a pair of removals. Plain
     # BASIN's retuned m is 2007; the guided pickle that anchored the first
     # ablation had 4668, and that difference is what the "the plain search never
@@ -138,7 +136,6 @@ def load_reference_config(method="basin_centrality"):
         "learning_rate": params.get("learning_rate", 0.01),
         "fixed_point_penalty_weight": params.get("fixed_point_penalty_weight", 100.0),
         "beta": params.get("beta", 0.1),
-        "lambda_l2": params.get("lambda_l2", 0.01) if params.get("constrain_l2", True) else 0.0,
         "lambda_ortho": params.get("lambda_ortho", 0.01) if params.get("constrain_ortho", True) else 0.0,
         "ortho_form": params.get("ortho_form", "column"),
         "rounding": "standard",
@@ -213,7 +210,6 @@ def run_arm(A, config, params, arm, steps, restarts, inner_runs, graph_file,
         "centrality_loss_weight": config["centrality_loss_weight"],
         "fixed_point_penalty_weight": config["fixed_point_penalty_weight"],
         "gamma": config["gamma"],
-        "lambda_l2": config["lambda_l2"],
         "lambda_ortho": config["lambda_ortho"],
         "rounding": config["rounding"],
     }
@@ -240,7 +236,7 @@ def _run_task(task):
 
 FIELDS = ["arm", "graph_type", "graph_file", "graph_index", "n", "S_prime", "S",
           "D", "fixed_points", "seconds", "m", "centrality_loss_weight",
-          "fixed_point_penalty_weight", "gamma", "lambda_l2", "lambda_ortho",
+          "fixed_point_penalty_weight", "gamma", "lambda_ortho",
           "rounding"]
 
 

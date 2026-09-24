@@ -432,7 +432,6 @@ def _run_basin(A, seed, args):
         learning_rate=p.get("learning_rate", 0.01),
         fixed_point_penalty_weight=p.get("fixed_point_penalty_weight", 100.0),
         beta=p.get("beta", 0.1),
-        lambda_l2=p.get("lambda_l2", 0.01) if p.get("constrain_l2", True) else 0.0,
         lambda_ortho=p.get("lambda_ortho", 0.01) if p.get("constrain_ortho", True) else 0.0,
         ortho_form=p.get("ortho_form", "column"),
         rounding=p.get("rounding", "standard"),

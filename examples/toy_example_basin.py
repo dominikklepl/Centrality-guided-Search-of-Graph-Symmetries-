@@ -46,7 +46,6 @@ def main():
         beta=30,
         max_iter=30000,
         early_stopping_patience=100,
-        lambda_l2=0.0,
         lambda_ortho=0.0,
         verbose=True,
         use_GPU=True

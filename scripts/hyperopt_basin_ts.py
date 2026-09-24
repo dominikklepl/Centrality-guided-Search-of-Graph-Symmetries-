@@ -5,7 +5,7 @@ Two departures from the other searches, both because this method is a
 composition of two already-tuned ones rather than a new algorithm:
 
 1. The space is narrowed to what the composition changes. The structural
-   BASIN penalties -- gamma, lambda_l2, lambda_ortho, the scheduler, the
+   BASIN penalties -- gamma, lambda_ortho, the scheduler, the
    initialisation and the embedding parametrisation -- are frozen at the
    adopted BASIN configuration. What is searched is the five quantities whose
    right value plausibly moves when BASIN stops being an endpoint and becomes a
@@ -72,7 +72,6 @@ TABU_BEST = _load("tabu")
 FROZEN = {
     "m_is_ratio": False,
     "gamma": BASIN_BEST.get("gamma", 0.0),
-    "lambda_l2": BASIN_BEST.get("lambda_l2", 0.0),
     "lambda_ortho": BASIN_BEST.get("lambda_ortho", 0.0),
     "ortho_form": BASIN_BEST.get("ortho_form", "column"),
     "scheduler_factor": BASIN_BEST.get("scheduler_factor"),
