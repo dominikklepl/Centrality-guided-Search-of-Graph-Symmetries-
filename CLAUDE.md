@@ -363,13 +363,20 @@ Rscript -e "rmarkdown::render('analyse.Rmd')"  # statistical analysis + figures
   the worst by 4%. The ratio was adopted over the marginally better integer
   because a constant width is not scale-free: `m = 2007` is `0.4n` at the
   4941-node power grid, i.e. inside the rank floor, and the 0.0002 gap is inside
-  the top-ten plateau. The adopted configuration has `lambda_l2 = lambda_ortho =
+  the top-ten plateau. The adopted configuration has `lambda_ortho =
   centrality_loss_weight = 0`, so **the reported arm is plain BASIN and three of
   R3's named ablation components are moot by construction**; the ratio-anchored
   ablation (44000 rows) leaves only the doubly-stochastic projection, the
   fixed-point penalty (as *feasibility*, not as ΔS′) and `m < n` load-bearing.
-  L2 is gauge-invariant here — `forward()` row-normalises S and T, so it acts as
-  an implicit learning-rate schedule through Adam, not as a capacity regulariser.
+
+  **The embedding magnitude penalty is gone entirely** (2026-09-24, DH's reply to
+  R3): `forward()` row-normalises S and T, so the score matrix is invariant to the
+  scale of any row and `lambda_l2` constrained a quantity the model cannot see --
+  under Adam it acted as an implicit learning-rate schedule, not as a capacity
+  regulariser. The adopted weight was already 0, so removal is numerically
+  identity for every reported result. V1 tuned it nonzero; that code is
+  `src/grass/opt.py` at tag `v1-submission`, which is where a V1 reproduction has
+  to start. `no_l2` is gone from `scripts/basin_ablation.py` with it.
 - **`src/utils/experiment_utils.py`** — Shared utilities: `get_all_test_files()`, `is_already_processed()`, `save_permutation_result()`, `collect_results_for_file()`.
 
 ### Results Storage (`solutions/`)
