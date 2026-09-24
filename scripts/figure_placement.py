@@ -72,14 +72,18 @@ RULES: list[tuple[int, str, str]] = [
     (MAIN, r"^fixed_points_hardest\.", "F/n against the 0.25n cap, at the hardest cell of each family"),
     (COMPANION, r"^fixed_points_by_method\.", "F/n against the 0.25n cap, pooled over every cell"),
     (MAIN, r"^execution_times\.", "cost of the comparison"),
-    # The real-data section is four figures on one dataset, in the order it argues:
-    # does the search find the mirror, how close does it get when it does not, what
-    # the win is bought with, and which regions it holds. Each answers a question the
-    # S' distribution alone cannot, which is why the section is not one figure.
+    # The real-data section is three figures on one dataset, in the order it argues:
+    # does the search find the mirror, how close does it get when it does not, and
+    # what the win is bought with. Each answers a question the S' distribution alone
+    # cannot, which is why the section is not one figure.
     (MAIN, r"^real/real_data_headline\.", "does the search find the hemispheric mirror"),
     (MAIN, r"^real_sc/near_miss\.", "how far a non-homologous map lands from the homologue, graded against the identity"),
     (MAIN, r"^real_sc/fp_cost\.", "what the win over pi_LR is bought with -- fixed points against the 0.25n cap, and the same call with derangements only"),
-    (MAIN, r"^real_sc/node_anatomy\.", "which homologous pairs are mirrored and which are frozen, by Yeo network"),
+    # The per-region map is a 45-row heatmap. It is the record behind two sentences
+    # of the text and cannot be read at main-body size, so it is a companion: the
+    # reported form is one method and one fate, the full one every arm and both.
+    (COMPANION, r"^real_sc/node_anatomy\.", "which homologous pairs the reported taboo search mirrors, by macro-anatomical lobe"),
+    (COMPANION, r"^real_sc/node_anatomy_full\.", "the same map for every reported arm, with the frozen rate beside the homologue rate"),
 
     # --- supplement: re-expressions of a main-body figure -----------------------
     # Every comparison figure plots ONE variant per method -- the similarity-guided

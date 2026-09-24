@@ -89,3 +89,15 @@ def same_network():
     """
     names = np.array(yeo_networks())
     return names[:, None] == names[None, :]
+
+
+@lru_cache(maxsize=1)
+def lobes():
+    """Per-region macro-anatomical group, the atlas's own anatomy.
+
+    This is the axis the per-region figure groups by. The Yeo columns above are a
+    resting-state clustering and are not read by the structural-connectome
+    analysis; they remain because the reference frame they were built as is part
+    of the atlas record.
+    """
+    return tuple(r["lobe"] for r in load_atlas())

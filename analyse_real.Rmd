@@ -483,16 +483,13 @@ leaving the brain alone (`scripts/lr_proximity.py`):
   homologue than the region already sits is negative. So the panel separates the three
   things the binary rate merges: **a near miss** (positive, approaching 1), **a frozen
   region** (0), and **a within-hemisphere swap** (negative).
-* **(b) Did it land in the homologue's functional system?** Yeo-7 membership of the
-  image against the homologue, minus what the identity would have scored on the same
-  region. The correction is not optional: 97.8% of AAL90 regions share a Yeo network
-  with their own homologue, so the *raw* rate scores a frozen brain at ~0.98. The excess
-  is positive only where the search moved a region into its homologue's system.
+A functional axis was reported here previously -- whether the image landed in the
+homologue's Yeo-7 resting-state network -- and is dropped. These are structural
+connectomes: a resting-state clustering is a different modality, and nothing in the
+pipeline that produced the permutations sees it. The MNI centroid frame is a property
+of the parcellation itself and stays.
 
-The two are deliberately different questions -- a millimetre-close miss can be in the
-wrong system and a distant one in the right system -- and they are read together.
-
-```{r real-sc-near-miss, fig.width=11.5, fig.height=8}
+```{r real-sc-near-miss, fig.width=11.5, fig.height=4.5}
 near <- prox_subject %>%
   filter(density %in% PRIMARY_DENSITIES, method %in% REPORTED) %>%
   mutate(method = factor(as.character(method), levels = rev(headline_levels))) %>%
@@ -512,19 +509,9 @@ panel_prox <- near %>%
   labs(y = NULL,
        x = "Closeness to the homologue   (1 = pi_LR, 0 = region not moved)")
 
-panel_net <- near %>%
-  ggplot(aes(x = same_network_excess, y = method, fill = method)) +
-  geom_vline(xintercept = 0, colour = "grey25", linetype = "dashed") +
-  geom_boxplot(orientation = "y", outlier.size = 0.3, linewidth = 0.35) +
-  facet_wrap(~ density, nrow = 1) +
-  fill_method(guide = "none") +
-  labs(y = NULL,
-       x = "Yeo-7 network match, in excess of the identity")
-
-p_near <- (panel_prox / panel_net) +
-  patchwork::plot_annotation(tag_levels = "A")
+p_near <- panel_prox
 p_near
-ggsave(fig("near_miss.pdf"), p_near, width = 11.5, height = 8)
+ggsave(fig("near_miss.pdf"), p_near, width = 11.5, height = 4.5)
 ```
 
 ```{r real-sc-near-miss-table}
@@ -534,7 +521,6 @@ near %>%
   group_by(density, method) %>%
   summarise(prox = median(prox),
             prox_nonhom = median(prox_nonhomologous, na.rm = TRUE),
-            net_excess = median(same_network_excess),
             cross = median(cross_hemisphere_rate),
             .groups = "drop") %>%
   arrange(density, desc(prox)) %>%
@@ -619,63 +605,61 @@ ggsave(fig("fp_cost.pdf"), p_cost, width = 11.5, height = 7)
 
 ## Which regions?
 
-The only figure in the paper whose rows have names. Everything above is a distribution
-over subjects; this is a map over the parcellation, averaged over the 88 subjects'
-S'-best solutions, and it is what a real atlas buys that a synthetic family cannot.
+The only figure whose rows have names. Everything above is a distribution over
+subjects; this is a map over the parcellation, averaged over the 88 subjects' S'-best
+solutions, and it is what a real atlas buys that a synthetic family cannot.
 
 Rows are the 45 **homologous pairs** rather than the 90 regions -- for the mirror
 question the pair is the unit, and the L and R rates of a pair agree by construction
-whenever the map is an involution -- grouped by the Yeo-7 network of the pair, so a
-systems-level pattern is visible without a second figure.
+whenever the map is an involution -- grouped by **macro-anatomical lobe**. The grouping
+was the Yeo-7 network and is not, for the reason given above: the graphs are structural.
 
-* **(a)** How often a pair is mapped to its own homologue.
-* **(b)** How often it is frozen instead. The two are the competing fates of the same
-  region, and the density at which (a) drains into (b) is where the search stops
-  answering the hemispheric question.
+Two forms are written. The **reported** one is a single heatmap: TS only, the method
+whose per-region rates the text quotes, one column per density. The earlier form --
+every method, and the frozen rate beside the homologue rate -- crossed 45 rows with
+methods and densities in one panel and could not be read at print size; it is kept as
+the full record only.
 
 ```{r real-sc-node-anatomy, fig.width=13, fig.height=11}
-# Exactly the labels src/data/aal90_atlas.csv carries -- no spaces in the attention
-# networks. A mismatch here is silent and anatomical: an unmatched name would fall into
-# whatever the fallback is, so there is no fallback and the mismatch is an error.
-NET_ORDER <- c("Visual", "Somatomotor", "DorsalAttention", "VentralAttention",
-               "Limbic", "Frontoparietal", "Default", "Subcortical")
-NET_LABELS <- setNames(sub("Attention", " attention", NET_ORDER), NET_ORDER)
+# Exactly the labels src/data/aal90_atlas.csv carries. A mismatch here is silent and
+# anatomical: an unmatched name would fall into whatever the fallback is, so there is
+# no fallback and the mismatch is an error.
+LOBE_ORDER <- c("Frontal", "Insula and limbic", "Temporal", "Parietal",
+                "Occipital", "Subcortical")
 
 # The pair is the unit: node i and its homologue give the same answer whenever the map
 # is an involution, and averaging them is honest where it is not. `label` still carries
 # the hemisphere suffix, so it is stripped rather than parsed.
+# Not restricted to REPORTED here: the reported panel below is plain TS, the arm
+# whose per-region rates the text quotes, and the full record keeps every arm.
 pairs <- prox_nodes %>%
-  filter(density %in% PRIMARY_DENSITIES, method %in% REPORTED,
-         !method %in% BASELINES) %>%
+  filter(density %in% PRIMARY_DENSITIES, !method %in% BASELINES) %>%
   mutate(pair = node %/% 2,
          region = sub("_[LR]$", "", label)) %>%
-  # The two halves of a pair can carry *different* Yeo labels -- the parcellation is
-  # assigned per region, not per pair -- so the pair takes the label of its even
-  # (left-hemisphere) member. Grouping on the raw column instead splits such a pair
-  # into two rows with the same name, which is what a duplicated factor level means.
-  group_by(method, density, pair, region) %>%
-  mutate(network = network[which.min(node)]) %>%
-  ungroup() %>%
-  mutate(network = factor(NET_LABELS[network], levels = NET_LABELS)) %>%
-  group_by(method, density, pair, region, network) %>%
+  # Both halves of a pair carry the same lobe, since the lobe is keyed on the region
+  # stem, so the pair's label is unambiguous -- unlike the Yeo grouping this replaces,
+  # where the two halves could disagree.
+  group_by(method, density, pair, region, lobe) %>%
   summarise(homologue_rate = mean(homologue_rate),
-            fixed_rate = mean(fixed_rate), .groups = "drop")
-stopifnot(!anyNA(pairs$network))
+            fixed_rate = mean(fixed_rate), .groups = "drop") %>%
+  mutate(lobe = factor(lobe, levels = LOBE_ORDER))
+stopifnot(!anyNA(pairs$lobe))
 
-# Row order is anatomy, not data: network first, then the pair's mean homologue rate
+# Row order is anatomy, not data: lobe first, then the pair's mean homologue rate
 # *pooled over methods and densities*, so every panel shares one row order and the
 # figure cannot be read as each method sorting the brain its own way.
 row_order <- pairs %>%
-  group_by(network, region) %>%
+  group_by(lobe, region) %>%
   summarise(v = mean(homologue_rate), .groups = "drop") %>%
-  arrange(network, v) %>%
+  arrange(lobe, v) %>%
   pull(region)
 pairs <- mutate(pairs, region = factor(region, levels = row_order))
 
-anatomy_map <- function(df, value, label, high) {
+anatomy_map <- function(df, value, label, high, by_method = TRUE) {
   ggplot(df, aes(x = density, y = region, fill = {{ value }})) +
     geom_tile(colour = "white", linewidth = 0.2) +
-    facet_grid(network ~ method, scales = "free_y", space = "free_y") +
+    (if (by_method) facet_grid(lobe ~ method, scales = "free_y", space = "free_y")
+     else facet_grid(lobe ~ ., scales = "free_y", space = "free_y")) +
     scale_fill_gradient(low = "#F7F7F7", high = high, limits = c(0, 1),
                         breaks = c(0, 0.5, 1),
                         labels = scales::percent_format(accuracy = 1),
@@ -691,22 +675,31 @@ anatomy_map <- function(df, value, label, high) {
           panel.spacing.y = unit(0.15, "lines"))
 }
 
-p_hom <- anatomy_map(pairs, homologue_rate, "Mapped to homologue", "#2E5C8A")
-p_frz <- anatomy_map(pairs, fixed_rate, "Frozen", "#C4453C")
-
-p_anat <- (p_hom | p_frz) + patchwork::plot_annotation(tag_levels = "A")
+# The reported form: one method, one fate, 45 rows against 4 densities.
+stopifnot("TS" %in% levels(droplevels(pairs$method)))
+p_anat <- pairs %>%
+  filter(method == "TS") %>%
+  anatomy_map(homologue_rate, "Mapped to homologue", "#2E5C8A", by_method = FALSE) +
+  theme(axis.text.y = element_text(size = 7.5), legend.position = "bottom")
 p_anat
-ggsave(fig("node_anatomy.pdf"), p_anat, width = 13, height = 11)
+ggsave(fig("node_anatomy.pdf"), p_anat, width = 6.5, height = 9)
+
+# The full record, kept out of the reported set.
+pairs_reported <- filter(pairs, method %in% REPORTED)
+p_hom <- anatomy_map(pairs_reported, homologue_rate, "Mapped to homologue", "#2E5C8A")
+p_frz <- anatomy_map(pairs_reported, fixed_rate, "Frozen", "#C4453C")
+p_anat_full <- (p_hom | p_frz) + patchwork::plot_annotation(tag_levels = "A")
+ggsave(fig("node_anatomy_full.pdf"), p_anat_full, width = 13, height = 11)
 ```
 
 ```{r real-sc-node-extremes-network}
-# The systems-level read of the map above, as numbers.
+# The lobe-level read of the map above, as numbers.
 pairs %>%
-  group_by(method, density, network) %>%
+  group_by(method, density, lobe) %>%
   summarise(homologue = mean(homologue_rate), frozen = mean(fixed_rate),
             .groups = "drop") %>%
   filter(density %in% c("10%", "40%")) %>%
-  arrange(density, method, network) %>%
+  arrange(density, method, lobe) %>%
   as.data.frame() %>%
   print(digits = 2)
 ```

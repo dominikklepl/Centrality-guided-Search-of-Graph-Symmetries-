@@ -357,30 +357,32 @@ dir.create("tables", showWarnings = FALSE)
 summary_tbl %>%
   left_join(net_tbl %>% select(network, n), by = "network") %>%
   arrange(network, desc(exact_rate), median_sprime) %>%
-  transmute(Network = network, Method = method, Restarts = runs_n,
+  # Four columns of the earlier form are dropped: `Restarts' is 20 in every row,
+  # `Best $S'$' ranks the rows identically to the median, `Min misplaced edges' is
+  # a monotone transform of it, and `Min nodes to fix' exists on JAZZ only and is
+  # equal to the twin-subgroup distance wherever it exists. The table is an
+  # appendix table and has to fit the text width.
+  transmute(Network = network, Method = method,
             `Exact rate` = sprintf("%.2f", exact_rate),
-            `Best $S'$` = sprintf("%.5f", best_sprime),
             `Median $S'$` = sprintf("%.5f", median_sprime),
             # F/n, not raw F: the networks differ by a factor of 30 in n, so a
             # fixed-point count is not comparable down the column. The uncapped arm
             # is the only one run here, so this is a description, not a constraint.
             `Median $F/n$` = sprintf("%.3f", median_fixed_points / n),
             `Orbit recovery` = sprintf("%.3f", mean_orbit_recovery),
-            `Min misplaced edges` = min_misplaced_edges,
-            `Min nodes to fix` = ifelse(is.na(min_nodes_to_fix), "--",
-                                        as.character(min_nodes_to_fix)),
             # The twin-subgroup distance, the one graded column defined on all
-            # three networks. Equal to `Min nodes to fix' wherever the latter
-            # exists, which is the check that licenses reading it as a distance.
+            # three networks. Equal to the exact distance to the nearest
+            # automorphism wherever the latter exists (JAZZ), which is the check
+            # that licenses reading it as a distance.
             `Min twin nodes to fix` = min_twin_nodes_to_fix) %>%
   kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
       longtable = TRUE,
-      caption = paste("Public benchmark networks, fixed points uncapped.",
-        "An absent row is an exclusion, not a zero. `Min nodes to fix' is the",
-        "exact distance to the nearest automorphism and exists for JAZZ only;",
-        "elsewhere the group is too large to enumerate, and `Min twin nodes to",
-        "fix' -- the same distance to the twin subgroup, computable everywhere",
-        "and equal to it on JAZZ -- is reported instead. $F/n$ is the median",
+      caption = paste("Public benchmark networks, fixed points uncapped, over 20",
+        "restarts per configuration. An absent row is an exclusion, not a zero.",
+        "`Min twin nodes to fix' is the number of nodes that must be re-assigned",
+        "to reach the nearest element of the twin subgroup; on JAZZ, where the",
+        "automorphism group is small enough to enumerate, it equals the exact",
+        "distance to the nearest automorphism. $F/n$ is the median",
         "fixed-point fraction when fixed points are uncapped.")) %>%
   save_kable("tables/bench.tex")
 

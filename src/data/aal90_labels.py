@@ -84,3 +84,72 @@ def homotopic_permutation(n: int = 90):
 def hemisphere(index: int) -> str:
     """'L' for even indices, 'R' for odd ones."""
     return "L" if index % 2 == 0 else "R"
+
+
+#: Macro-anatomical grouping of the 45 homologous pairs, keyed by the region stem
+#: (the label without its ``_L``/``_R`` suffix). This is a property of the atlas's
+#: own anatomy, derived from nothing but the region names, and it is what the
+#: per-region figure groups its rows by. A functional parcellation is deliberately
+#: not used there: the graphs being scored are structural connectomes, so a
+#: resting-state clustering would import a modality the analysis never touches.
+AAL90_LOBES = {
+    "Precentral": "Frontal",
+    "Frontal_Sup": "Frontal",
+    "Frontal_Sup_Orb": "Frontal",
+    "Frontal_Mid": "Frontal",
+    "Frontal_Mid_Orb": "Frontal",
+    "Frontal_Inf_Oper": "Frontal",
+    "Frontal_Inf_Tri": "Frontal",
+    "Frontal_Inf_Orb": "Frontal",
+    "Rolandic_Oper": "Frontal",
+    "Supp_Motor_Area": "Frontal",
+    "Olfactory": "Frontal",
+    "Frontal_Sup_Medial": "Frontal",
+    "Frontal_Med_Orb": "Frontal",
+    "Rectus": "Frontal",
+    "Paracentral_Lobule": "Frontal",
+    "Insula": "Insula and limbic",
+    "Cingulum_Ant": "Insula and limbic",
+    "Cingulum_Mid": "Insula and limbic",
+    "Cingulum_Post": "Insula and limbic",
+    "Hippocampus": "Insula and limbic",
+    "ParaHippocampal": "Insula and limbic",
+    "Amygdala": "Insula and limbic",
+    "Calcarine": "Occipital",
+    "Cuneus": "Occipital",
+    "Lingual": "Occipital",
+    "Occipital_Sup": "Occipital",
+    "Occipital_Mid": "Occipital",
+    "Occipital_Inf": "Occipital",
+    "Fusiform": "Occipital",
+    "Postcentral": "Parietal",
+    "Parietal_Sup": "Parietal",
+    "Parietal_Inf": "Parietal",
+    "SupraMarginal": "Parietal",
+    "Angular": "Parietal",
+    "Precuneus": "Parietal",
+    "Caudate": "Subcortical",
+    "Putamen": "Subcortical",
+    "Pallidum": "Subcortical",
+    "Thalamus": "Subcortical",
+    "Heschl": "Temporal",
+    "Temporal_Sup": "Temporal",
+    "Temporal_Pole_Sup": "Temporal",
+    "Temporal_Mid": "Temporal",
+    "Temporal_Pole_Mid": "Temporal",
+    "Temporal_Inf": "Temporal",
+}
+
+#: Row order of the anatomical groups, front to back and then inward.
+AAL90_LOBE_ORDER = ["Frontal", "Insula and limbic", "Temporal", "Parietal",
+                    "Occipital", "Subcortical"]
+
+assert set(AAL90_LOBES.values()) == set(AAL90_LOBE_ORDER)
+assert len(AAL90_LOBES) == 45, "every homologous pair needs exactly one group"
+assert {lab[:-2] for lab in AAL90_LABELS} == set(AAL90_LOBES), \
+    "the lobe table and the label list must name the same regions"
+
+
+def lobe(index: int) -> str:
+    """The macro-anatomical group of node ``index``."""
+    return AAL90_LOBES[AAL90_LABELS[index][:-2]]

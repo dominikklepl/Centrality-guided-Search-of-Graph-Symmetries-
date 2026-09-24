@@ -66,7 +66,7 @@ import numpy as np
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
 
-from src.data.aal90_atlas import (mni_distance, same_network, is_cortical,
+from src.data.aal90_atlas import (mni_distance, same_network, is_cortical, lobes,
                                   load_atlas, yeo_networks)  # noqa: E402
 from src.data.aal90_labels import homotopic_permutation  # noqa: E402
 
@@ -92,7 +92,7 @@ FIELDS = ["method", "density", "subject", "S_prime", "S_prime_LR", "outcome",
 #: freezes, and on an atlas with named regions that is the anatomically legible half
 #: of the result. Every quantity is the per-subject mean over the same S'-best
 #: restarts the subject rows use, so the two files cannot disagree.
-NODE_FIELDS = ["method", "density", "node", "label", "hemisphere", "network",
+NODE_FIELDS = ["method", "density", "node", "label", "hemisphere", "lobe", "network",
                "cortical", "n_subjects", "homologue_rate", "fixed_rate",
                "cross_hemisphere_rate", "prox", "same_network_excess"]
 
@@ -284,6 +284,7 @@ def main():
 
     labels = [r["label"] for r in load_atlas()]
     networks = yeo_networks()
+    region_lobes = lobes()
     node_path = os.path.join(out_dir, f"{args.prefix}_{args.distance}_nodes.csv")
     with open(node_path, "w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=NODE_FIELDS)
@@ -294,6 +295,7 @@ def main():
             for node in range(n):
                 record = {"method": method, "density": density, "node": node,
                           "label": labels[node], "hemisphere": node % 2,
+                          "lobe": region_lobes[node],
                           "network": networks[node], "cortical": bool(cortical[node]),
                           "n_subjects": len(subjects)}
                 record.update({field: float(values[node])

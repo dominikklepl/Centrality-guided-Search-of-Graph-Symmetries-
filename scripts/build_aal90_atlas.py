@@ -57,7 +57,7 @@ import numpy as np
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
 
-from src.data.aal90_labels import AAL90_LABELS, hemisphere  # noqa: E402
+from src.data.aal90_labels import AAL90_LABELS, hemisphere, lobe  # noqa: E402
 
 OUT_PATH = os.path.join(PROJECT_ROOT, "src", "data", "aal90_atlas.csv")
 
@@ -88,7 +88,7 @@ YEO7_NAMES = {
     5: "Limbic", 6: "Frontoparietal", 7: "Default",
 }
 
-FIELDS = ["node", "label", "hemisphere", "x_mni", "y_mni", "z_mni",
+FIELDS = ["node", "label", "hemisphere", "lobe", "x_mni", "y_mni", "z_mni",
           "yeo_network", "yeo_id", "yeo_coverage", "yeo_low_confidence", "n_voxels"]
 
 
@@ -206,6 +206,12 @@ def build():
             zip(regions, centres, networks)):
         rows.append({
             "node": node, "label": label, "hemisphere": hemisphere(node),
+            # The macro-anatomical group, from the region name alone. It is the
+            # axis the per-region figure groups by: these are structural
+            # connectomes, so the Yeo columns below are not a grouping this
+            # paper can read, and they are kept only for the reference frame
+            # they were built as.
+            "lobe": lobe(node),
             "x_mni": round(float(mni[0]), 2), "y_mni": round(float(mni[1]), 2),
             "z_mni": round(float(mni[2]), 2),
             "yeo_network": name, "yeo_id": yid,
