@@ -6,7 +6,7 @@ single subject agree with each other. Agreement is the fraction of the n nodes
 that two restarts send to the same image, averaged over all restart pairs of a
 subject and then over subjects.
 
-Writes results/real_sc_restart_agreement.csv and tables/real_sc_agreement.tex.
+Writes results/real_sc_restart_agreement.csv.
 """
 import itertools
 import os
@@ -64,29 +64,6 @@ for label_u, dir_u, label_g, dir_g in PAIRS:
 out = pd.DataFrame(rows)
 out.to_csv("results/real_sc_restart_agreement.csv", index=False)
 
-wide = out.round(2)
-lines = [
-    r"\begin{table}[ht]",
-    r"\caption{\label{tab:real-sc-agreement}Agreement between restarts on the structural "
-    r"connectomes, at the tuned configuration. Agreement is the share of the $90$ nodes that "
-    r"two restarts of the same subject send to the same image, averaged over restart pairs and "
-    r"then over the $88$ subjects. The guided and unguided variants attain the same "
-    r"$\mathcal{S}'(A,P)$ (Table~\ref{tab:real-sc-tex}); they differ in how concentrated the "
-    r"returned maps are.}",
-    r"\centering",
-    r"\begin{tabular}{l" + "rr" * len(DENSITIES) + "}",
-    r"\toprule",
-    r"& " + " & ".join(rf"\multicolumn{{2}}{{c}}{{{d}\%}}" for d in DENSITIES) + r"\\",
-    r"Algorithm & " + " & ".join(["unguided & guided"] * len(DENSITIES)) + r"\\",
-    r"\midrule",
-]
-for label_u, _, label_g, _ in PAIRS:
-    sub = wide[wide.unguided == label_u].set_index("density")
-    cells = []
-    for d in DENSITIES:
-        cells += [f"{sub.loc[d, 'agreement_unguided']:.2f}", f"{sub.loc[d, 'agreement_guided']:.2f}"]
-    lines.append(f"{label_u} / {label_g} & " + " & ".join(cells) + r"\\")
-lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}", ""]
-with open("tables/real_sc_agreement.tex", "w") as fh:
-    fh.write("\n".join(lines))
+# The LaTeX is rendered from that CSV in ``analyse_real.Rmd``, like every
+# other table in the paper.
 print(out.round(3).to_string(index=False))

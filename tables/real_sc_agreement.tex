@@ -1,10 +1,13 @@
-\begin{table}[ht]
-\caption{\label{tab:real-sc-agreement}Agreement between restarts on the structural connectomes, at the tuned configuration. Agreement is the share of the $90$ nodes that two restarts of the same subject send to the same image, averaged over restart pairs and then over the $88$ subjects. The guided and unguided variants attain the same $\mathcal{S}'(A,P)$ (Table~\ref{tab:real-sc-tex}); they differ in how concentrated the returned maps are.}
+\begin{table}[!h]
 \centering
-\begin{tabular}{lrrrrrrrr}
+\caption{\label{tab:restart-agreement}Agreement between restarts on the structural connectomes: the share of the 90 nodes that two restarts of a subject send to the same image, averaged over restart pairs and then over the 88 subjects.}
+\centering
+\fontsize{8}{10}\selectfont
+\begin{tabular}[t]{lllllllll}
 \toprule
-& \multicolumn{2}{c}{5\%} & \multicolumn{2}{c}{10\%} & \multicolumn{2}{c}{15\%} & \multicolumn{2}{c}{40\%}\\
-Algorithm & unguided & guided & unguided & guided & unguided & guided & unguided & guided\\
+\multicolumn{1}{c}{ } & \multicolumn{2}{c}{5\%} & \multicolumn{2}{c}{10\%} & \multicolumn{2}{c}{15\%} & \multicolumn{2}{c}{40\%} \\
+\cmidrule(l{3pt}r{3pt}){2-3} \cmidrule(l{3pt}r{3pt}){4-5} \cmidrule(l{3pt}r{3pt}){6-7} \cmidrule(l{3pt}r{3pt}){8-9}
+Algorithms & unguided & guided & unguided & guided & unguided & guided & unguided & guided\\
 \midrule
 SA / SGSA & 0.03 & 0.17 & 0.04 & 0.28 & 0.05 & 0.25 & 0.11 & 0.22\\
 GA / SGGA & 0.01 & 0.05 & 0.02 & 0.05 & 0.02 & 0.08 & 0.08 & 0.17\\

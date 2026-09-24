@@ -1,8 +1,8 @@
 
 \begin{longtable}[t]{llrrrrllllllll}
-\caption{\label{tab:ablation-tables}Guidance ablation for PSO, per cell. A dash marks a cell on which the two arms return identical scores on every graph, which has no $p$.}\\
+\caption{\label{tab:ablation-tables}Guidance ablation for PSO, per condition. A dash marks a condition on which the two variants return identical scores on every graph, which has no $p$.}\\
 \toprule
-Contrast & Family & n & Density & Rung & Graphs & Median ref & Median arm & Median $\Delta$ & Win & Tie & Loss & $p_{BH}$ & Effect\\
+Contrast & Family & n & Density & Perturbation & Graphs & Median ref & Median guided & Median $\Delta$ & Win & Tie & Loss & $p_{BH}$ & Effect\\
 \midrule
 SGPSO vs PSO & BA & 20 & 15 & 0 & 20 & 0.09677 & 0.08510 & -0.00968 & 0.72 & 0.09 & 0.19 & 4.8e-07 & +0.615\\
 SGPSO vs PSO & BA & 20 & 40 & 0 & 20 & 0.19148 & 0.18856 & -0.00686 & 0.63 & 0.10 & 0.27 & 7.6e-05 & +0.486\\

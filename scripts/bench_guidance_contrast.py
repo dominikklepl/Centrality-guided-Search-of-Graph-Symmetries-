@@ -7,7 +7,7 @@ That subgroup contains the identity, so a solution that freezes most of the grap
 scores well without being near a non-trivial automorphism; runs are therefore
 restricted to the feasible ones, ``F <= 0.25n``, before the variants are compared.
 
-Writes results/bench_guidance_contrast.csv and tables/bench_guidance.tex.
+Writes results/bench_guidance_contrast.csv.
 """
 import numpy as np
 import pandas as pd
@@ -52,31 +52,6 @@ for network in NETWORKS:
 out = pd.DataFrame(rows)
 out.to_csv("results/bench_guidance_contrast.csv", index=False)
 
-lines = [
-    r"\begin{table}[ht]",
-    r"\caption{\label{tab:bench-guidance}Guided against unguided on the benchmark networks "
-    r"where no configuration reaches an exact automorphism. The quantity is the distance to "
-    r"the nearest element of the twin subgroup, over the runs satisfying $F \leq 0.25n$. A "
-    r"negative rank-biserial correlation means the guided variant lands closer. Runs are the "
-    r"feasible restarts of 20.}",
-    r"\centering",
-    r"\begin{tabular}{llrrrrr}",
-    r"\toprule",
-    r"Network & Variants & Runs & Median plain & Median guided & $r$ & $p$\\",
-    r"\midrule",
-]
-for network in ["PDZ", "NETSCIENCE"]:
-    for _, r in out[out.network == network].iterrows():
-        if np.isnan(r.rank_biserial):
-            cells = f"{int(r.runs_plain)}/{int(r.runs_guided)} & -- & -- & -- & --"
-        else:
-            cells = (f"{int(r.runs_plain)}/{int(r.runs_guided)} & {r.median_plain:.1f} & "
-                     f"{r.median_guided:.1f} & ${r.rank_biserial:+.2f}$ & "
-                     + ("$<0.001$" if r.p < 0.001 else f"${r.p:.3f}$"))
-        lines.append(f"{network} & {r.plain} / {r.guided} & {cells}" + r"\\")
-    if network == "PDZ":
-        lines.append(r"\midrule")
-lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}", ""]
-with open("tables/bench_guidance.tex", "w") as fh:
-    fh.write("\n".join(lines))
+# The LaTeX is rendered from that CSV in ``analyse_bench.Rmd``, like every
+# other table in the paper.
 print(out.round(3).to_string(index=False))

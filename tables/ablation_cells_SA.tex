@@ -1,8 +1,8 @@
 
 \begin{longtable}[t]{llrrrrllllllll}
-\caption{\label{tab:ablation-tables}Guidance ablation for SA, per cell. A dash marks a cell on which the two arms return identical scores on every graph, which has no $p$.}\\
+\caption{\label{tab:ablation-tables}Guidance ablation for SA, per condition. A dash marks a condition on which the two variants return identical scores on every graph, which has no $p$.}\\
 \toprule
-Contrast & Family & n & Density & Rung & Graphs & Median ref & Median arm & Median $\Delta$ & Win & Tie & Loss & $p_{BH}$ & Effect\\
+Contrast & Family & n & Density & Perturbation & Graphs & Median ref & Median guided & Median $\Delta$ & Win & Tie & Loss & $p_{BH}$ & Effect\\
 \midrule
 SGSA vs SA & BA & 20 & 15 & 0 & 20 & 0.07407 & 0.07609 & +0.00000 & 0.32 & 0.26 & 0.42 & 0.04525 & -0.275\\
 SGSA vs SA & BA & 20 & 40 & 0 & 20 & 0.16304 & 0.15386 & -0.00431 & 0.61 & 0.10 & 0.29 & 0.00017 & +0.463\\

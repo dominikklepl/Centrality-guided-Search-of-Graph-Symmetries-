@@ -9,7 +9,8 @@ and re-running this after a retune cannot leave the paper stale.
 
 Writes ``results/hyperparameters.csv`` (one row per method x parameter),
 ``results/hyperparameter_searches.csv`` (one row per search: budget, metric,
-weighting, feasibility handling, best value) and the two ``.tex`` fragments.
+weighting, feasibility handling, best value). The LaTeX is rendered from those
+CSVs in ``analyse.Rmd``, like every other table in the paper.
 
 The search budget is reported as trials consumed = COMPLETE + PRUNED + FAIL,
 which is how ``remaining_trials()`` counts it, so a search that pruned 396 of 500
@@ -95,33 +96,6 @@ def main():
     (ROOT / "results").mkdir(exist_ok=True)
     p.to_csv(ROOT / "results/hyperparameters.csv", index=False)
     s.to_csv(ROOT / "results/hyperparameter_searches.csv", index=False)
-
-    tables = ROOT / "tables"
-    tables.mkdir(exist_ok=True)
-
-    lines = [r"\begin{longtable}{llr}", r"\caption{Adopted V2 configuration of every "
-             r"reported method, read from the pickles the runners load.}\\",
-             r"\toprule", r"Method & Parameter & Value \\", r"\midrule", r"\endhead"]
-    for nice in p.method.drop_duplicates():
-        block = p[p.method == nice]
-        for i, (_, r) in enumerate(block.iterrows()):
-            head = nice if i == 0 else ""
-            key = r["parameter"].replace("_", r"\_")
-            val = str(r["value"]).replace("_", r"\_")
-            lines.append(f"{head} & {key} & {val} \\\\")
-        lines.append(r"\addlinespace")
-    lines += [r"\bottomrule", r"\end{longtable}"]
-    (tables / "hyperparameters.tex").write_text("\n".join(lines) + "\n")
-
-    lines = [r"\begin{tabular}{lrrllll}", r"\toprule",
-             r"Method & Trials & Complete & Metric & Weighting & Feasibility & Best $S'$ \\",
-             r"\midrule"]
-    for _, r in s.iterrows():
-        lines.append("{} & {} & {} & {} & {} & {} & {:.5f} \\\\".format(
-            r["method"], r["trials"], r["complete"], r["metric"], r["weighting"],
-            r["feasibility"], r["best_value"]))
-    lines += [r"\bottomrule", r"\end{tabular}"]
-    (tables / "hyperparameter_searches.tex").write_text("\n".join(lines) + "\n")
 
     print(s.to_string(index=False))
     print(f"\n{len(p)} parameter rows over {p.method.nunique()} methods")

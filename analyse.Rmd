@@ -789,7 +789,9 @@ guidance_boxplot <- function(fam, metric, dens = NULL) {
     theme_get() +
     # `face` restated because a partial `element_text()` inherits from `text`, not
     # from the theme's own `strip.text`, so setting only the size unbolds the strip.
-    theme(strip.text = element_text(size = 13, face = "bold")) +
+    theme(strip.text = element_text(size = 13, face = "bold"),
+          # six method labels in a narrow panel collide when horizontal.
+          axis.text.x = element_text(angle = 45, hjust = 1, size = rel(0.8))) +
     labs(fill = NULL, x = NULL,
          y = if (metric == "Score_min") "S'(A,P)" else "S(A,P)") +
     scale_fill_tableau()  # keyed by guided/plain, not by method
@@ -1139,27 +1141,35 @@ cat("\nGuidance ablation, S' of the best restart, one row per (contrast, family)
 print(as.data.frame(ablation_summary %>% filter(statistic == "Score_min") %>%
                       select(-statistic, -base)), row.names = FALSE)
 
-ablation_summary %>%
+# The 45-row summary table is a figure instead, and the unit is the condition
+# itself rather than a count of them: each square is one (size, density, rung),
+# coloured by the matched-pairs rank-biserial correlation of guided against
+# unguided, so the sign, the magnitude and which conditions disagree are all
+# visible at once. A count of significant conditions says none of that.
+ablation_fig_data <- ablation_cells %>%
   filter(statistic == "Score_min") %>%
-  arrange(base, family) %>%
-  transmute(Contrast = contrast, Family = family, Conditions = cells,
-            `Graphs` = graphs,
-            `Conditions better` = cells_better,
-            `Sig. better` = cells_sig_better,
-            `Sig. worse` = cells_sig_worse,
-            `All-tie conditions` = cells_all_tie,
-            `Mean win rate` = sprintf("%.3f", mean_win),
-            `Mean tie rate` = sprintf("%.3f", mean_tie),
-            `Median effect` = sprintf("%+.3f", median_effsize)) %>%
-  kableExtra::kbl(format = "latex", booktabs = TRUE, linesep = "",
-                  caption = paste("Guidance ablation. Each condition is one (size,",
-                    "density, difficulty rung); the per-condition test is a paired",
-                    "Wilcoxon over the 100 graphs of that condition on $S'$ of the",
-                    "best restart, Benjamini--Hochberg corrected within the",
-                    "contrast. Effect size is the matched-pairs rank-biserial",
-                    "correlation, signed so that positive favours the guided",
-                    "variant.")) %>%
-  kableExtra::save_kable("tables/ablation_summary.tex")
+  mutate(contrast = factor(contrast, levels = rev(sort(unique(contrast)))),
+         # effsize is already signed so that positive = the guided variant wins.
+         effect = as.numeric(effsize),
+         sig = !is.na(p_bh) & p_bh < 0.05)
+
+# Same form as the BASIN ablation: one point per condition, no condition axis --
+# the conditions are named in the per-method tables, not here.
+fig_ablation <- ggplot(ablation_fig_data, aes(x = effect, y = contrast)) +
+  geom_vline(xintercept = 0, colour = "grey40", linetype = 2) +
+  geom_boxplot(outlier.shape = NA, width = 0.6, colour = "grey45") +
+  geom_point(aes(colour = sig), size = 1.6, alpha = 0.85,
+             position = position_jitter(height = 0.12, width = 0)) +
+  scale_colour_manual(values = c(`TRUE` = "#C1272D", `FALSE` = "grey55"),
+                      labels = c(`TRUE` = "significant at BH < 0.05",
+                                 `FALSE` = "not significant"),
+                      breaks = c(TRUE, FALSE), name = NULL) +
+  facet_wrap(~ family, nrow = 1) +
+  scale_x_continuous(limits = c(-1, 1), breaks = c(-1, 0, 1)) +
+  labs(x = "rank-biserial correlation (positive: guidance better)", y = NULL) +
+  theme(axis.text = element_text(size = rel(0.8)))
+
+ggsave(fig_file("guidance_ablation_effect"), fig_ablation, width = 12, height = 4.5)
 
 # One per-cell table per base method, the full record behind the summary.
 for (bm in sort(unique(ablation_cells$base))) {
@@ -1167,9 +1177,9 @@ for (bm in sort(unique(ablation_cells$base))) {
     filter(base == bm, statistic == "Score_min") %>%
     arrange(family, size, density, rewired) %>%
     transmute(Contrast = contrast, Family = family, n = size,
-              Density = density, Rung = rewired, Graphs = n,
+              Density = density, Perturbation = rewired, Graphs = n,
               `Median ref` = sprintf("%.5f", median_ref),
-              `Median arm` = sprintf("%.5f", median_arm),
+              `Median guided` = sprintf("%.5f", median_arm),
               `Median $\\Delta$` = sprintf("%+.5f", delta),
               Win = sprintf("%.2f", win), Tie = sprintf("%.2f", tie),
               Loss = sprintf("%.2f", loss),
@@ -1260,7 +1270,7 @@ readr::write_csv(rank_tbl, "results/family_ranks.csv")
 
 rank_wide <- rank_tbl %>%
   mutate(entry = sprintf("%.2f (%d)", mean_rank, first)) %>%
-  select(method, family, entry) %>%
+  select(Method = method, family, entry) %>%
   tidyr::pivot_wider(names_from = family, values_from = entry)
 
 kableExtra::kbl(rank_wide, format = "latex", booktabs = TRUE, linesep = "",
@@ -1482,6 +1492,9 @@ for (fam in box_families) {
           scale_fill_methods() +
           scale_color_methods() +
           theme_get() +
+          # Free x per panel puts four to five tick labels in a narrow facet,
+          # where they run into each other; three is what fits.
+          scale_x_continuous(n.breaks = 3) +
           labs(y = NULL, x = lab, fill = NULL, colour = NULL) +
           theme(legend.position = "none")
 
@@ -1660,13 +1673,14 @@ fig_stable = flip_methods(
   ggplot(stability, aes(x = stability, y = method, fill = method))+
   geom_boxplot(orientation = "y", outlier.size = 0.4)+
   facet_wrap(density ~ rewired, axes="all", labeller = label_both, scales="free_x", nrow=2)+
+  scale_x_continuous(n.breaks = 3)+
   scale_fill_methods()+
   labs(y = NULL, x = latex2exp::TeX("$S'(A,P)_{\\max} - S'(A,P)_{\\min}$"))+
   theme_get()+
   theme(legend.position = "none"))
 fig_stable
 
-ggsave(fig_file("stability"), fig_stable, width = 10,
+ggsave(fig_file("stability"), fig_stable, width = 15,
        height = max(7, 2.2 + 0.42 * nlevels(droplevels(stability$method))))
 ```
 
@@ -1732,9 +1746,27 @@ timing <- if (file.exists(timing_path)) {
 # faceting on: cost scales with n and every method's ordering is preserved within
 # a size. The caption has to say both, or a reader will read the box widths as
 # within-cell variance.
+# The y order pairs each algorithm with its guided variant: the base name is the
+# method minus the `SG` prefix, bases are ordered by the median cost of the pair,
+# and the unguided member always precedes the guided one. Without this the two
+# variants sit wherever the global factor order puts them, and the one comparison
+# the figure exists to support -- what guidance costs -- has to be made across
+# the panel.
+timing_ordered <- timing %>%
+  mutate(Total_Time = Total_Time / Restarts,
+         base = sub("^SG", "", method),
+         guided = grepl("^SG", method))
+method_levels <- timing_ordered %>%
+  group_by(base) %>%
+  mutate(base_time = median(Total_Time)) %>%
+  ungroup() %>%
+  distinct(method, base, guided, base_time) %>%
+  arrange(base_time, base, guided) %>%
+  pull(method)
+
 fig_time <- flip_methods(
-  timing %>%
-  mutate(Total_Time = Total_Time / Restarts) %>%
+  timing_ordered %>%
+  mutate(method = factor(method, levels = method_levels)) %>%
   ggplot(aes(x = Total_Time, y = method, fill = method)) +
   geom_boxplot(orientation = "y", outlier.size = 0.4) +
   # Shared x, and few breaks: on the horizontal axis each facet is ~2.5 in wide, so the
@@ -1840,6 +1872,7 @@ planted <- read.csv("results/planted_recovery_summary.csv") %>%
   mutate(method = get_nice_method_name(as.character(method))) %>%
   filter(!is.na(method), !method %in% get_nice_method_name(unreported_methods)) %>%
   mutate(cell = sprintf("n=%d, d=%d", n, density),
+         family = dplyr::recode(as.character(family), LRM_ER = "LRM"),
          level = as.integer(level),
          # pandas writes True/False; R reads that as character.
          planted_is_exact = as.character(planted_is_exact) %in% c("True", "TRUE", "true"))
@@ -1850,28 +1883,53 @@ exact_rung <- planted %>% filter(planted_is_exact)
 perturbed <- planted %>% filter(!planted_is_exact)
 
 fig_a <- ggplot(exact_rung,
-                aes(x = reorder(method, exact_rate), y = exact_rate)) +
-  geom_col(fill = "grey35") +
+                aes(x = reorder(method, exact_rate), y = exact_rate,
+                    fill = method)) +
+  geom_col() +
   geom_hline(yintercept = 0, linewidth = 0.3) +
   coord_flip() +
   facet_grid(family ~ cell) +
+  # The method colours are the paper's, as everywhere else; the names are on the
+  # axis, so the legend would repeat them.
+  scale_fill_methods() +
   scale_y_continuous(labels = scales::percent_format(accuracy = 1)) +
   labs(x = NULL, y = "restarts returning the planted map exactly") +
-  theme_bw(base_size = 9)
+  theme(legend.position = "none", axis.text = element_text(size = rel(0.75)))
 
-fig_b <- ggplot(perturbed,
-                aes(x = factor(level), y = median_cayley_norm,
-                    group = method, colour = method)) +
-  geom_line(alpha = 0.8) + geom_point(size = 1) +
-  geom_hline(aes(yintercept = null_cayley_norm), linetype = 2, colour = "grey40") +
-  facet_grid(family ~ cell) +
-  labs(x = "perturbation level (LRM: % of edges rewired; MMM: double-edge swaps)",
-       y = "median Cayley distance to the planted map, / n",
-       colour = NULL) +
-  theme_bw(base_size = 9) + theme(legend.position = "bottom")
+# (b) is one figure per graph family: the two do not share a perturbation axis,
+# and the per-restart spread is the point -- a median line hides that a method
+# reaches the planted map on some graphs of a condition and not on others.
+perturbed_runs <- read.csv("results/planted_recovery_runs.csv") %>%
+  mutate(method = get_nice_method_name(as.character(method))) %>%
+  filter(!is.na(method), !method %in% get_nice_method_name(unreported_methods)) %>%
+  mutate(family = dplyr::recode(as.character(family), LRM_ER = "LRM"),
+         cell = sprintf("n=%d, d=%d", n, density),
+         level = as.integer(level)) %>%
+  filter(!as.character(planted_is_exact) %in% c("True", "TRUE", "true"))
+
+# The null is a property of (n, level), not of a method, so one line per panel.
+null_ref <- perturbed_runs %>%
+  group_by(family, cell, level) %>%
+  summarise(null_cayley_norm = median(null_cayley_norm), .groups = "drop")
+
+for (fam in unique(perturbed_runs$family)) {
+  d_fam <- perturbed_runs %>% filter(family == fam) %>%
+    mutate(method = forcats::fct_rev(factor(method)))
+  axis_lab <- if (fam == "LRM") "rew" else "pert"
+  p_fam <- ggplot(d_fam, aes(x = cayley_norm, y = method, fill = method)) +
+    geom_vline(data = null_ref %>% filter(family == fam),
+               aes(xintercept = null_cayley_norm), linetype = 2, colour = "grey40") +
+    geom_boxplot(orientation = "y", outlier.size = 0.3, linewidth = 0.3) +
+    facet_grid(level ~ cell, labeller = labeller(level = function(v) paste0(axis_lab, " = ", v))) +
+    scale_fill_methods() +
+    scale_x_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
+    labs(x = "Cayley distance to the planted map, / n", y = NULL) +
+    theme(legend.position = "none", axis.text = element_text(size = rel(0.75)))
+  ggsave(fig_file(sprintf("planted_recovery_distance_%s", fam)), p_fam,
+         width = 11, height = 9)
+}
 
 ggsave(fig_file("planted_recovery_exact"), fig_a, width = 11, height = 7)
-ggsave(fig_file("planted_recovery_distance"), fig_b, width = 11, height = 7)
 
 # The table is the zero rung only: an accuracy against a map that is no longer an
 # automorphism would be a number with no referent.
@@ -1888,12 +1946,16 @@ planted_tbl <- exact_rung %>%
 write.csv(planted_tbl, "results/planted_recovery_table.csv", row.names = FALSE)
 
 dir.create("tables", showWarnings = FALSE)
-planted_tbl %>%
+planted_body <- planted_tbl %>%
   transmute(Family = family, Method = method, Conditions = cells, Graphs = graphs,
             `Restarts exact` = sprintf("%.3f", exact_rate),
             `Graphs hit` = sprintf("%.3f", graph_hit_rate),
             `Nodes correct` = sprintf("%.3f", frac_correct),
-            `Chance` = sprintf("%.3f", null_frac)) %>%
+            `Chance` = sprintf("%.3f", null_frac))
+
+# Family as a row group: it is one of two values down 29 rows.
+planted_body %>%
+  select(-Family) %>%
   kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
       longtable = TRUE,
       caption = paste("Recovery of the planted map at the unperturbed rung",
@@ -1901,6 +1963,9 @@ planted_tbl %>%
         "\\emph{Restarts exact} is the share of individual restarts returning it;",
         "\\emph{Graphs hit} the share of graphs whose best restart is it.",
         "\\emph{Chance} is a random derangement.")) %>%
+  kable_styling(latex_options = "repeat_header", font_size = 8) %>%
+  pack_rows(index = table(factor(planted_body$Family,
+                                 levels = unique(planted_body$Family)))) %>%
   save_kable("tables/planted_recovery.tex")
 
 print(as.data.frame(planted_tbl), row.names = FALSE)
@@ -1970,6 +2035,21 @@ abl_cells <- purrr::map_dfr(abl_arms, function(a) {
     mutate(p_bh = p.adjust(p, "BH"), p_holm = p.adjust(p, "holm"), arm = a)
 })
 
+# The stored arm names are the code's, not the paper's. One map, used by every
+# figure and table built from these runs.
+abl_arm_label <- function(x) {
+  x <- as.character(x)
+  x <- dplyr::case_when(
+    x == "no_fixed_point"     ~ "no fixed-point penalty",
+    x == "no_dstoch"          ~ "no doubly-stochastic penalty",
+    x == "rounding_hungarian" ~ "Hungarian rounding only",
+    x == "m_small"            ~ "m = n/4",
+    x == "m_equal_n"          ~ "m = n",
+    grepl("^m_[0-9]+$", x)    ~ sub("^m_", "m = ", x),
+    TRUE                      ~ x)
+  x
+}
+
 write.csv(abl_cells, "results/basin_ablation_cells.csv", row.names = FALSE)
 
 short <- abl_cells %>% filter(n != 100)
@@ -1995,26 +2075,6 @@ abl_summary <- abl_cells %>%
 
 write.csv(abl_summary, "results/basin_ablation_contrasts.csv", row.names = FALSE)
 
-abl_summary %>%
-  transmute(Configuration = gsub("_", "\\\\_", arm), Family = family,
-            Conditions = cells, Graphs = graphs,
-            Helped = cells_helped, `Sig.\\ helped` = cells_sig_helped,
-            `Sig.\\ hurt` = cells_sig_hurt,
-            `Win rate` = sprintf("%.3f", mean_win),
-            `Tie rate` = sprintf("%.3f", mean_tie),
-            `Median $r$` = sprintf("%+.3f", median_effsize)) %>%
-  kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
-      longtable = TRUE,
-      caption = paste("BASIN component ablation: each configuration is the adopted",
-        "plain-BASIN configuration with one component removed, paired against the",
-        "reference per graph and tested per condition (Wilcoxon signed-rank, BH",
-        "within a configuration across its conditions). \\emph{Helped} counts",
-        "conditions where removal won",
-        "on more graphs than it lost. Positive $r$ favours removal.",
-        "\\texttt{no\\_l2}, \\texttt{no\\_ortho} and \\texttt{no\\_centrality}",
-        "are absent because the tuner already set all three weights to zero, so",
-        "each would reproduce the reference row exactly.")) %>%
-  save_kable("tables/basin_ablation.tex")
 
 print(as.data.frame(abl_summary), row.names = FALSE)
 
@@ -2038,19 +2098,30 @@ print(as.data.frame(abl_feas), row.names = FALSE)
 # family, ordered by the pooled median so the arms that carry the margin read
 # first. Zero line = the reference; right of it, removing the component hurt.
 abl_fig_dat <- abl_cells %>%
-  mutate(arm = factor(arm, levels = abl_cells %>% group_by(arm) %>%
+  mutate(arm = abl_arm_label(arm),
+         sig = !is.na(p_bh) & p_bh < 0.05) %>%
+  mutate(arm = factor(arm, levels = (.) %>% group_by(arm) %>%
                         summarise(m = median(delta), .groups = "drop") %>%
                         arrange(m) %>% pull(arm)))
 
 fig_abl <- ggplot(abl_fig_dat, aes(x = delta, y = arm)) +
   geom_vline(xintercept = 0, colour = "grey40", linetype = 2) +
-  geom_boxplot(outlier.size = 0.5, width = 0.6) +
+  geom_boxplot(outlier.shape = NA, width = 0.6, colour = "grey45") +
+  geom_point(aes(colour = sig), size = 1.6, alpha = 0.85) +
+  scale_colour_manual(values = c(`TRUE` = "#C1272D", `FALSE` = "grey55"),
+                      labels = c(`TRUE` = "worse at BH < 0.05",
+                                 `FALSE` = "not significant"),
+                      breaks = c(TRUE, FALSE), name = NULL) +
   facet_wrap(~ family, nrow = 1, scales = "free_x") +
-  labs(x = expression(paste("per-cell median ", Delta, S, "' vs the reference arm")),
+  # Same notation as the stability figure: the tilde is the per-condition median,
+  # stated in the caption.
+  # The paper writes S and S', never a tilde: the per-condition median is said
+  # in the caption, the axis carries the difference itself.
+  labs(x = expression(Delta*S*minute*(A*","*P)),
        y = NULL) +
-  theme_bw(base_size = 10)
+  theme(axis.text = element_text(size = rel(0.8)))
 
-ggsave(fig_file("basin_ablation_delta"), fig_abl, width = 10, height = 4)
+ggsave(fig_file("basin_ablation_delta"), fig_abl, width = 13, height = 5)
 ```
 
 ## Cost beyond n = 100
@@ -2118,21 +2189,30 @@ ref <- tidyr::expand_grid(n = sort(unique(scal_rate$n)),
                           order = c("n^2", "n^3")) %>%
   mutate(rel = ifelse(order == "n^2", (200 / n)^2, (200 / n)^3))
 
+ref_lab <- ref %>% group_by(order) %>% filter(n == max(n)) %>% ungroup() %>%
+  mutate(label = ifelse(order == "n^2", "n^2", "n^3"))
+
 fig_scal <- ggplot(scal_rate, aes(x = n, y = rel, colour = method)) +
   geom_line(data = ref, mapping = aes(x = n, y = rel, group = order),
             colour = "grey55", linetype = 2, inherit.aes = FALSE) +
-  geom_line(alpha = 0.85) + geom_point(size = 1.4) +
-  scale_x_log10(breaks = sort(unique(scal_rate$n))) +
+  geom_text(data = ref_lab, mapping = aes(x = n, y = rel, label = label),
+            colour = "grey35", hjust = -0.2, size = 4, parse = TRUE,
+            inherit.aes = FALSE) +
+  geom_line(linewidth = 0.7) + geom_point(size = 1.8) +
+  scale_x_log10(breaks = sort(unique(scal_rate$n)),
+                expand = expansion(mult = c(0.04, 0.10))) +
   scale_y_log10() +
+  scale_colour_methods() +
   labs(x = "nodes", colour = NULL,
-       y = "budget units per second, relative to the same method at n = 200") +
-  theme_bw(base_size = 10) + theme(legend.position = "bottom")
+       y = "search steps per second,\nrelative to the same method at n = 200")
 
 fig_rss <- ggplot(scal_rate, aes(x = n, y = rss, colour = method)) +
-  geom_line(alpha = 0.85) + geom_point(size = 1.4) +
+  geom_line(linewidth = 0.7) + geom_point(size = 1.8) +
   scale_x_log10(breaks = sort(unique(scal_rate$n))) +
-  labs(x = "nodes", y = "resident memory (MB)", colour = NULL) +
-  theme_bw(base_size = 10) + theme(legend.position = "bottom")
+  # log y: the flat methods sit two orders of magnitude below the swarms.
+  scale_y_log10() +
+  scale_colour_methods() +
+  labs(x = "nodes", y = "peak resident memory (MB)", colour = NULL)
 
 ggsave(fig_file("scalability_cost"), fig_scal, width = 9, height = 6)
 ggsave(fig_file("scalability_memory"), fig_rss, width = 9, height = 6)
@@ -2145,6 +2225,73 @@ coverage <- scal_rate %>%
 print(as.data.frame(coverage), row.names = FALSE)
 
 write.csv(scal_rate, "results/scalability_cost.csv", row.names = FALSE)
+```
+
+## Tuned hyperparameters
+
+```{r hyperparameters}
+# Both tables are generated from the CSVs that scripts/hyperparameter_table.py
+# exports from the pickles the runners load, so a retune cannot leave the
+# appendix stale.
+hp <- read.csv("results/hyperparameters.csv", stringsAsFactors = FALSE)
+hs <- read.csv("results/hyperparameter_searches.csv", stringsAsFactors = FALSE)
+
+tex_escape <- function(x) gsub("_", "\\_", x, fixed = TRUE)
+
+dir.create("tables", showWarnings = FALSE)
+
+# The parameter list is prose, not a table: 157 rows over 13 strategies is four
+# pages of longtable that no reader reads, and the same content is one page of
+# description list.
+hp_ord <- hp %>% mutate(method = factor(method, levels = unique(method))) %>% arrange(method)
+
+# The bandit's four arms arrive flattened as arms.i.j; printed that way they are
+# unreadable, so they are folded back into one entry naming each arm and the
+# channel it moves.
+arm_rows <- hp_ord %>% filter(grepl("^arms\\.", parameter))
+if (nrow(arm_rows) > 0) {
+  arms <- arm_rows %>%
+    tidyr::separate(parameter, c("x", "arm", "field"), sep = "\\.") %>%
+    select(method, arm, field, value) %>%
+    tidyr::pivot_wider(names_from = field, values_from = value) %>%
+    mutate(txt = sprintf("%s (%s)", `0`,
+                         ifelse(`1` == "bias", paste("bias", `3`),
+                         ifelse(`1` == "mask", paste("candidate fraction", `2`),
+                                "unguided")))) %>%
+    group_by(method) %>%
+    summarise(value = paste(txt, collapse = ", "), .groups = "drop") %>%
+    mutate(parameter = "arms")
+  hp_ord <- hp_ord %>% filter(!grepl("^arms\\.", parameter)) %>%
+    bind_rows(arms) %>%
+    mutate(method = factor(method, levels = levels(hp_ord$method))) %>%
+    arrange(method)
+}
+
+hp_lines <- hp_ord %>%
+  group_by(method) %>%
+  summarise(body = paste(sprintf("%s $=$ %s", tex_escape(parameter),
+                                 tex_escape(as.character(value))),
+                         collapse = "; "),
+            .groups = "drop") %>%
+  mutate(line = sprintf("\\item[%s] %s.", method, body))
+
+writeLines(c("\\begin{description}", hp_lines$line, "\\end{description}"),
+           "tables/hyperparameters.tex")
+
+hs %>%
+  arrange(method) %>%
+  transmute(Method = method, Trials = trials, Complete = complete,
+            Metric = metric, Weighting = weighting, Feasibility = feasibility,
+            `Best $\\mathcal{S}'$` = sprintf("%.5f", best_value)) %>%
+  kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
+      caption = paste("Hyperparameter search per strategy.",
+                      "\\emph{Complete} is the number of trials that ran to the end;",
+                      "the remainder were pruned.",
+                      "\\emph{Best} $\\mathcal{S}'$ is the training objective,",
+                      "not a testing-set result.")) %>%
+  save_kable("tables/hyperparameter_searches.tex")
+
+cat(nrow(hp), "parameter rows over", dplyr::n_distinct(hp$method), "strategies\n")
 ```
 
 ```{r figure-index}

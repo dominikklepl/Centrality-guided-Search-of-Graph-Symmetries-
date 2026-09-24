@@ -930,7 +930,8 @@ p_spread <- spread %>%
   facet_wrap(~ density, nrow = 1) +
   scale_method(guide = "none") +
   scale_x_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
-  labs(x = NULL, y = "Agreement with pi_LR (one point per subject; dotted = chance)")
+  # The axis label goes horizontal: rotated on a 5.5in panel it clips.
+  labs(x = "Agreement with pi_LR (one point per subject; dotted = chance)", y = NULL)
 
 p_spread
 ggsave(fig("homologue_spread.pdf"), p_spread, width = 11, height = 5.5)
@@ -1215,29 +1216,96 @@ sc_tex <- main %>%
 
 readr::write_csv(sc_tex, "results/real_sc_table.csv")
 
-sc_tex %>%
-  transmute(Density = density, Method = method, Subjects = subjects,
+# Twelve columns do not fit the text block. The three outcome shares against
+# pi_LR sum to one and the two homologue tails are a pair, so each set is one
+# column of slash-separated numbers; the subject count is constant and moves to
+# the caption.
+sc_body <- sc_tex %>%
+  transmute(Density = density, Method = method,
             `Median $S'$ [IQR]` = sprintf("%.4f [%.4f, %.4f]", med, q1, q3),
             `$F/n$` = sprintf("%.3f", fp),
-            `Median homologue rate` = sprintf("%.3f", hom),
-            `Share $>0.9$` = sprintf("%.2f", hom_hi),
-            `Share $<0.1$` = sprintf("%.2f", hom_lo),
+            `Homologue rate` = sprintf("%.3f", hom),
+            `Share $>0.9$ / $<0.1$` = sprintf("%.2f / %.2f", hom_hi, hom_lo),
             `Cayley (norm.)` = sprintf("%.3f", cay),
             # pi_LR is the reference, so it has no outcome against itself.
-            `Beats $\\pi_{LR}$` = ifelse(is.na(win), "--", sprintf("%.2f", win)),
-            `Ties` = ifelse(is.na(tie), "--", sprintf("%.2f", tie)),
-            `Loses` = ifelse(is.na(lose), "--", sprintf("%.2f", lose))) %>%
-  kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
-      longtable = TRUE,
-      caption = paste("Structural connectomes at the tuned configuration",
-                      "($F \\leq 0.25n$),",
-        "88 subjects. Each subject contributes its $S'$-best restart. The last",
-        "three columns are shares of subjects and sum to one; ties against",
-        "$\\pi_{LR}$ are exact ties in $S'$ and are their own category.",
-        "The homologue rate is bimodal, so its median is given with the share",
-        "of subjects above 0.9 and below 0.1 rather than a mean.")) %>%
-  save_kable("tables/real_sc.tex")
+            `Win / tie / loss vs $\\pi_{LR}$` =
+              ifelse(is.na(win), "--",
+                     sprintf("%.2f / %.2f / %.2f", win, tie, lose)))
 
-cat("wrote tables/real_sc.tex\n")
+# Seven columns still overrun the text block at 8 pt, so the table is split
+# in two by what it reports: the score and what it costs, then the returned map.
+sc_kbl <- function(df, cap, file) {
+  df %>%
+    select(-Density) %>%
+    kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
+        longtable = TRUE, caption = cap) %>%
+    kable_styling(latex_options = "repeat_header", font_size = 8) %>%
+    pack_rows(index = table(factor(df$Density, levels = unique(df$Density)))) %>%
+    save_kable(file)
+}
+
+sc_kbl(sc_body %>% select(Density, Method, `Median $S'$ [IQR]`, `$F/n$`,
+                          `Win / tie / loss vs $\\pi_{LR}$`),
+       paste("Structural connectomes at the tuned configuration",
+             "($F \\leq 0.25n$), 88 subjects, each contributing its",
+             "$S'$-best restart."),
+       "tables/real_sc.tex")
+
+sc_kbl(sc_body %>% select(Density, Method, `Homologue rate`,
+                          `Share $>0.9$ / $<0.1$`, `Cayley (norm.)`),
+       paste("The map returned on the structural connectomes, same runs as",
+             "the preceding table."),
+       "tables/real_sc_map.tex")
+
+cat("wrote tables/real_sc.tex and tables/real_sc_map.tex\n")
 print(as.data.frame(sc_tex), row.names = FALSE)
+```
+
+
+## Restart agreement, guided against unguided
+
+```{r restart-agreement}
+# scripts/real_sc_restart_agreement.py computes the agreement; the table is
+# rendered here, like every other table in the paper.
+agree <- read.csv("results/real_sc_restart_agreement.csv")
+
+agree_body <- agree %>%
+  mutate(Algorithms = sprintf("%s / %s", unguided, guided),
+         unguided_v = sprintf("%.2f", agreement_unguided),
+         guided_v = sprintf("%.2f", agreement_guided)) %>%
+  select(Algorithms, density, unguided_v, guided_v) %>%
+  tidyr::pivot_wider(names_from = density,
+                     values_from = c(unguided_v, guided_v),
+                     names_glue = "{density}_{.value}") %>%
+  select(Algorithms, order(colnames(.)[-1]) + 1)
+
+dens <- sort(unique(agree$density))
+agree_body <- agree_body %>%
+  select(Algorithms, unlist(lapply(dens, function(d)
+    c(sprintf("%d_unguided_v", d), sprintf("%d_guided_v", d)))))
+
+hdr <- c(" " = 1, setNames(rep(2, length(dens)), sprintf("%d\\%%", dens)))
+
+agree_body %>%
+  kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
+      col.names = c("Algorithms", rep(c("unguided", "guided"), length(dens))),
+      caption = paste("Agreement between restarts on the structural connectomes:",
+                      "the share of the 90 nodes that two restarts of a subject",
+                      "send to the same image, averaged over restart pairs and",
+                      "then over the 88 subjects.")) %>%
+  kable_styling(latex_options = "hold_position", font_size = 7) %>%
+  add_header_above(hdr, escape = FALSE) %>%
+  save_kable("tables/real_sc_agreement.tex")
+
+# add_header_above drops the backslash of an escaped percent, which comments out
+# the rest of the header row in LaTeX; restore it on the written file.
+{
+  f <- "tables/real_sc_agreement.tex"
+  txt <- readLines(f)
+  txt <- gsub("\\{([0-9]+)%\\}", "{\\1\\\\%}", txt)
+  writeLines(txt, f)
+}
+
+cat("wrote tables/real_sc_agreement.tex\n")
+print(as.data.frame(agree), row.names = FALSE)
 ```

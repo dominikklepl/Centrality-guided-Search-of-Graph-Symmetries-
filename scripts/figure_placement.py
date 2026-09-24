@@ -64,6 +64,10 @@ RULES: list[tuple[int, str, str]] = [
     (MAIN, r"^centrality_gain_boxplot_ER_S_FP\.", "guidance ablation on ER, the family with no planted orbit"),
     (MAIN, r"^centrality_gain_boxplot_LRM_40_S_FP\.", "guidance ablation along the LRM rewiring ladder"),
     (MAIN, r"^centrality_gain_boxplot_MMM_40_S_FP\.", "guidance ablation along the MMM perturbation ladder, the family where guidance is decisive"),
+    # The per-condition test behind those boxplots, summarised: median effect size
+    # per contrast and graph family, with the counts of conditions that reach
+    # significance either way. It replaces the 45-row ablation table.
+    (MAIN, r"^guidance_ablation_effect\.", "guidance ablation summarised as an effect size per contrast and graph family"),
     (MAIN, r"^ER_boxplot_S_FP_no_random\.", "method comparison on ER, the family with no planted orbit"),
     (MAIN, r"^LRM_density40_boxplot_S_FP_no_random\.", "method comparison along the LRM rewiring ladder"),
     (MAIN, r"^MMM_density40_boxplot_S_FP_no_random\.", "method comparison along the MMM perturbation ladder"),
@@ -110,7 +114,7 @@ RULES: list[tuple[int, str, str]] = [
     # automorphism, distance everywhere else -- two figures because the two rungs
     # answer different questions and must not share an axis.
     (APPENDIX, r"^planted_recovery_exact\.", "share of restarts returning the planted map at the unperturbed rung"),
-    (APPENDIX, r"^planted_recovery_distance\.", "Cayley distance to the planted map along each perturbation ladder, against a derangement null"),
+    (APPENDIX, r"^planted_recovery_distance_(LRM|MMM)\.", "Cayley distance to the planted map, per restart, at each rung of the graph family's perturbation axis, against a derangement null"),
     # Which BASIN component carries the margin. One panel per family,
     # per-cell median shift against the reference arm; the per-cell test and the
     # cell counts are the table, not the figure.

@@ -1,50 +1,67 @@
+\begingroup\fontsize{8}{10}\selectfont
 
-\begin{longtable}[t]{llllllr}
-\caption{\label{tab:bench-tex}Public benchmark networks, fixed points uncapped, over 20 restarts per configuration. An absent row is an exclusion, not a zero. `Min twin nodes to fix' is the number of nodes that must be re-assigned to reach the nearest element of the twin subgroup; on JAZZ, where the automorphism group is small enough to enumerate, it equals the exact distance to the nearest automorphism. $F/n$ is the median fixed-point fraction when fixed points are uncapped.}\\
+\begin{longtable}[t]{lllllr}
+\caption{\label{tab:bench-tex}Public benchmark networks, fixed points uncapped, over 20 restarts per configuration. `Twin distance' is the number of nodes that must be re-assigned to reach the nearest element of the twin subgroup; on JAZZ, where the automorphism group is small enough to enumerate, it equals the exact distance to the nearest automorphism.}\\
 \toprule
-Network & Method & Exact rate & Median $S'$ & Median $F/n$ & Orbit recovery & Min twin nodes to fix\\
+Method & Exact rate & Median $S'$ & Median $F/n$ & Orbit recovery & Twin distance\\
 \midrule
-JAZZ & TS & 0.80 & 0.00000 & 0.929 & 0.832 & 0\\
-JAZZ & SGTS & 0.80 & 0.00000 & 0.929 & 0.907 & 0\\
-JAZZ & SA & 0.70 & 0.00000 & 0.939 & 0.679 & 0\\
-JAZZ & SGGA & 0.65 & 0.00000 & 0.929 & 0.896 & 0\\
-JAZZ & GA & 0.35 & 0.09670 & 0.265 & 0.425 & 0\\
-JAZZ & QSA & 0.00 & 0.00619 & 0.813 & 0.854 & 20\\
-JAZZ & SGQSA & 0.00 & 0.00724 & 0.773 & 0.943 & 27\\
-JAZZ & SGSA & 0.00 & 0.03910 & 0.467 & 0.714 & 60\\
-JAZZ & DE & 0.00 & 0.07308 & 0.556 & 0.339 & 57\\
-JAZZ & BASIN & 0.00 & 0.08656 & 0.015 & 0.382 & 187\\
-JAZZ & SGPSO & 0.00 & 0.14148 & 0.010 & 0.886 & 179\\
-JAZZ & PSO & 0.00 & 0.14148 & 0.232 & 0.182 & 135\\
-JAZZ & SGDE & 0.00 & 0.15129 & 0.086 & 0.246 & 168\\
-JAZZ & Random & 0.00 & 0.23072 & 0.010 & 0.007 & 193\\
-PDZ & SGQSA & 0.00 & 0.00893 & 0.022 & 0.171 & 117\\
-PDZ & SGGA & 0.00 & 0.00968 & 0.075 & 0.235 & 79\\
-PDZ & SGTS & 0.00 & 0.00997 & 0.056 & 0.233 & 105\\
-PDZ & QSA & 0.00 & 0.01040 & 0.003 & 0.043 & 142\\
-PDZ & BASIN & 0.00 & 0.01335 & 0.000 & 0.001 & 160\\
-PDZ & TS & 0.00 & 0.01336 & 0.006 & 0.048 & 142\\
-PDZ & GA & 0.00 & 0.01638 & 0.000 & 0.051 & 146\\
-PDZ & SGPSO & 0.00 & 0.01865 & 0.025 & 0.590 & 101\\
-PDZ & DE & 0.00 & 0.01994 & 0.177 & 0.167 & 60\\
-PDZ & SGDE & 0.00 & 0.02244 & 0.081 & 0.245 & 114\\
-PDZ & PSO & 0.00 & 0.02378 & 0.112 & 0.090 & 102\\
-PDZ & SGSA & 0.00 & 0.02756 & 0.006 & 0.039 & 152\\
-PDZ & SA & 0.00 & 0.02873 & 0.009 & 0.035 & 148\\
-PDZ & Random & 0.00 & 0.03043 & 0.006 & 0.031 & 153\\
-NETSCIENCE & SGQSA & 0.00 & 0.00866 & 0.008 & 0.133 & 325\\
-NETSCIENCE & DE & 0.00 & 0.00874 & 0.453 & 0.443 & 97\\
-NETSCIENCE & SGTS & 0.00 & 0.00899 & 0.011 & 0.105 & 346\\
-NETSCIENCE & SGGA & 0.00 & 0.00950 & 0.032 & 0.172 & 316\\
-NETSCIENCE & QSA & 0.00 & 0.00958 & 0.003 & 0.036 & 363\\
-NETSCIENCE & TS & 0.00 & 0.01046 & 0.003 & 0.029 & 363\\
-NETSCIENCE & GA & 0.00 & 0.01263 & 0.001 & 0.016 & 365\\
-NETSCIENCE & PSO & 0.00 & 0.01655 & 0.248 & 0.283 & 214\\
-NETSCIENCE & SGDE & 0.00 & 0.01718 & 0.050 & 0.378 & 283\\
-NETSCIENCE & SGPSO & 0.00 & 0.01992 & 0.005 & 0.399 & 281\\
-NETSCIENCE & BASIN & 0.00 & 0.02329 & 0.000 & 0.040 & 369\\
-NETSCIENCE & SGSA & 0.00 & 0.02443 & 0.000 & 0.012 & 373\\
-NETSCIENCE & SA & 0.00 & 0.02463 & 0.003 & 0.005 & 371\\
-NETSCIENCE & Random & 0.00 & 0.02478 & 0.003 & 0.005 & 375\\
+\endfirsthead
+\caption[]{Public benchmark networks, fixed points uncapped, over 20 restarts per configuration. `Twin distance' is the number of nodes that must be re-assigned to reach the nearest element of the twin subgroup; on JAZZ, where the automorphism group is small enough to enumerate, it equals the exact distance to the nearest automorphism. \textit{(continued)}}\\
+\toprule
+Method & Exact rate & Median $S'$ & Median $F/n$ & Orbit recovery & Twin distance\\
+\midrule
+\endhead
+
+\endfoot
 \bottomrule
+\endlastfoot
+\addlinespace[0.3em]
+\multicolumn{6}{l}{\textbf{JAZZ}}\\
+\hspace{1em}TS & 0.80 & 0.00000 & 0.929 & 0.832 & 0\\
+\hspace{1em}SGTS & 0.80 & 0.00000 & 0.929 & 0.907 & 0\\
+\hspace{1em}SA & 0.70 & 0.00000 & 0.939 & 0.679 & 0\\
+\hspace{1em}SGGA & 0.65 & 0.00000 & 0.929 & 0.896 & 0\\
+\hspace{1em}GA & 0.35 & 0.09670 & 0.265 & 0.425 & 0\\
+\hspace{1em}QSA & 0.00 & 0.00619 & 0.813 & 0.854 & 20\\
+\hspace{1em}SGQSA & 0.00 & 0.00724 & 0.773 & 0.943 & 27\\
+\hspace{1em}SGSA & 0.00 & 0.03910 & 0.467 & 0.714 & 60\\
+\hspace{1em}DE & 0.00 & 0.07308 & 0.556 & 0.339 & 57\\
+\hspace{1em}BASIN & 0.00 & 0.08656 & 0.015 & 0.382 & 187\\
+\hspace{1em}SGPSO & 0.00 & 0.14148 & 0.010 & 0.886 & 179\\
+\hspace{1em}PSO & 0.00 & 0.14148 & 0.232 & 0.182 & 135\\
+\hspace{1em}SGDE & 0.00 & 0.15129 & 0.086 & 0.246 & 168\\
+\hspace{1em}Random & 0.00 & 0.23072 & 0.010 & 0.007 & 193\\
+\addlinespace[0.3em]
+\multicolumn{6}{l}{\textbf{PDZ}}\\
+\hspace{1em}SGQSA & 0.00 & 0.00893 & 0.022 & 0.171 & 117\\
+\hspace{1em}SGGA & 0.00 & 0.00968 & 0.075 & 0.235 & 79\\
+\hspace{1em}SGTS & 0.00 & 0.00997 & 0.056 & 0.233 & 105\\
+\hspace{1em}QSA & 0.00 & 0.01040 & 0.003 & 0.043 & 142\\
+\hspace{1em}BASIN & 0.00 & 0.01335 & 0.000 & 0.001 & 160\\
+\hspace{1em}TS & 0.00 & 0.01336 & 0.006 & 0.048 & 142\\
+\hspace{1em}GA & 0.00 & 0.01638 & 0.000 & 0.051 & 146\\
+\hspace{1em}SGPSO & 0.00 & 0.01865 & 0.025 & 0.590 & 101\\
+\hspace{1em}DE & 0.00 & 0.01994 & 0.177 & 0.167 & 60\\
+\hspace{1em}SGDE & 0.00 & 0.02244 & 0.081 & 0.245 & 114\\
+\hspace{1em}PSO & 0.00 & 0.02378 & 0.112 & 0.090 & 102\\
+\hspace{1em}SGSA & 0.00 & 0.02756 & 0.006 & 0.039 & 152\\
+\hspace{1em}SA & 0.00 & 0.02873 & 0.009 & 0.035 & 148\\
+\hspace{1em}Random & 0.00 & 0.03043 & 0.006 & 0.031 & 153\\
+\addlinespace[0.3em]
+\multicolumn{6}{l}{\textbf{NETSCIENCE}}\\
+\hspace{1em}SGQSA & 0.00 & 0.00866 & 0.008 & 0.133 & 325\\
+\hspace{1em}DE & 0.00 & 0.00874 & 0.453 & 0.443 & 97\\
+\hspace{1em}SGTS & 0.00 & 0.00899 & 0.011 & 0.105 & 346\\
+\hspace{1em}SGGA & 0.00 & 0.00950 & 0.032 & 0.172 & 316\\
+\hspace{1em}QSA & 0.00 & 0.00958 & 0.003 & 0.036 & 363\\
+\hspace{1em}TS & 0.00 & 0.01046 & 0.003 & 0.029 & 363\\
+\hspace{1em}GA & 0.00 & 0.01263 & 0.001 & 0.016 & 365\\
+\hspace{1em}PSO & 0.00 & 0.01655 & 0.248 & 0.283 & 214\\
+\hspace{1em}SGDE & 0.00 & 0.01718 & 0.050 & 0.378 & 283\\
+\hspace{1em}SGPSO & 0.00 & 0.01992 & 0.005 & 0.399 & 281\\
+\hspace{1em}BASIN & 0.00 & 0.02329 & 0.000 & 0.040 & 369\\
+\hspace{1em}SGSA & 0.00 & 0.02443 & 0.000 & 0.012 & 373\\
+\hspace{1em}SA & 0.00 & 0.02463 & 0.003 & 0.005 & 371\\
+\hspace{1em}Random & 0.00 & 0.02478 & 0.003 & 0.005 & 375\\*
 \end{longtable}
+\endgroup{}

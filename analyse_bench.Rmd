@@ -354,7 +354,7 @@ the numbers in the paper are never hand-copied. Nothing here is a new analysis.
 ```{r bench-tex, eval = have_runs}
 dir.create("tables", showWarnings = FALSE)
 
-summary_tbl %>%
+bench_body <- summary_tbl %>%
   left_join(net_tbl %>% select(network, n), by = "network") %>%
   arrange(network, desc(exact_rate), median_sprime) %>%
   # Four columns of the earlier form are dropped: `Restarts' is 20 in every row,
@@ -374,17 +374,59 @@ summary_tbl %>%
             # three networks. Equal to the exact distance to the nearest
             # automorphism wherever the latter exists (JAZZ), which is the check
             # that licenses reading it as a distance.
-            `Min twin nodes to fix` = min_twin_nodes_to_fix) %>%
+            `Twin distance` = min_twin_nodes_to_fix)
+
+# The network is a row group rather than a column: 43 rows in one block is a
+# wall, and the column was the widest thing in the table.
+bench_body %>%
+  select(-Network) %>%
   kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
       longtable = TRUE,
       caption = paste("Public benchmark networks, fixed points uncapped, over 20",
-        "restarts per configuration. An absent row is an exclusion, not a zero.",
-        "`Min twin nodes to fix' is the number of nodes that must be re-assigned",
-        "to reach the nearest element of the twin subgroup; on JAZZ, where the",
-        "automorphism group is small enough to enumerate, it equals the exact",
-        "distance to the nearest automorphism. $F/n$ is the median",
-        "fixed-point fraction when fixed points are uncapped.")) %>%
+        "restarts per configuration. `Twin distance' is the number of nodes that",
+        "must be re-assigned to reach the nearest element of the twin subgroup;",
+        "on JAZZ, where the automorphism group is small enough to enumerate, it",
+        "equals the exact distance to the nearest automorphism.")) %>%
+  kable_styling(latex_options = "repeat_header", font_size = 8) %>%
+  pack_rows(index = table(factor(bench_body$Network,
+                                 levels = unique(bench_body$Network)))) %>%
   save_kable("tables/bench.tex")
 
 cat("wrote tables/bench.tex\n")
+```
+
+
+## Guided against unguided on the benchmark networks
+
+```{r bench-guidance}
+# scripts/bench_guidance_contrast.py computes the contrast; the table is
+# rendered here, like every other table in the paper.
+bg <- read.csv("results/bench_guidance_contrast.csv") %>%
+  filter(network %in% c("PDZ", "NETSCIENCE"), !is.na(rank_biserial)) %>%
+  mutate(network = factor(network, levels = c("PDZ", "NETSCIENCE"))) %>%
+  arrange(network)
+
+bg_body <- bg %>%
+  transmute(Network = as.character(network),
+            Variants = sprintf("%s / %s", plain, guided),
+            Runs = sprintf("%d/%d", runs_plain, runs_guided),
+            `Median plain` = sprintf("%.1f", median_plain),
+            `Median guided` = sprintf("%.1f", median_guided),
+            `$r$` = sprintf("$%+.2f$", rank_biserial),
+            `$p$` = ifelse(p < 0.001, "$<0.001$", sprintf("$%.3f$", p)))
+
+bg_body %>%
+  select(-Network) %>%
+  kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
+      caption = paste("Guided against unguided on the benchmark networks where",
+                      "no configuration reaches an automorphism. The quantity is",
+                      "the distance to the nearest element of the twin subgroup",
+                      "over the runs with $F \\leq 0.25n$; negative $r$ means the",
+                      "guided variant lands closer.")) %>%
+  kable_styling(latex_options = "hold_position", font_size = 8) %>%
+  pack_rows(index = table(factor(bg_body$Network,
+                                 levels = unique(bg_body$Network)))) %>%
+  save_kable("tables/bench_guidance.tex")
+
+cat("wrote tables/bench_guidance.tex\n")
 ```
