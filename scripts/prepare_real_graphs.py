@@ -40,7 +40,8 @@ Two sets are refused or opt-in rather than silently produced:
 Node ordering is left untouched. AAL90 interleaves the hemispheres
 (index 0 = left, 1 = its right homologue, ...), verified from the data: the
 homotopic permutation ``[1, 0, 3, 2, ...]`` scores S' = 0.065 at 15% density
-against 0.287 for random permutations. ``scripts/hemispheric_alignment.py``
+against 0.235 for the random-search baseline (results/real_sc_v2_summary.csv);
+an earlier single-draw estimate of 0.287 is not what the reported table shows. ``scripts/hemispheric_alignment.py``
 relies on that ordering.
 
 Output layout is the one ``src/utils/experiment_utils.py`` parses -- a directory
