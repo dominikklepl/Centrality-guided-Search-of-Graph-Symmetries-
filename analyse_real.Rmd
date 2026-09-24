@@ -614,11 +614,12 @@ question the pair is the unit, and the L and R rates of a pair agree by construc
 whenever the map is an involution -- grouped by **macro-anatomical lobe**. The grouping
 was the Yeo-7 network and is not, for the reason given above: the graphs are structural.
 
-Two forms are written. The **reported** one is a single heatmap: TS only, the method
-whose per-region rates the text quotes, one column per density. The earlier form --
-every method, and the frozen rate beside the homologue rate -- crossed 45 rows with
-methods and densities in one panel and could not be read at print size; it is kept as
-the full record only.
+Two forms are written. The **reported** one is a single heatmap: the reported taboo
+arm only -- `REPORTED` picks it, so this panel cannot drift from the arm every other
+cross-method figure carries -- one column per density. The earlier form -- every
+method, and the frozen rate beside the homologue rate -- crossed 45 rows with methods
+and densities in one panel and could not be read at print size; it is kept as the full
+record only.
 
 ```{r real-sc-node-anatomy, fig.width=13, fig.height=11}
 # Exactly the labels src/data/aal90_atlas.csv carries. A mismatch here is silent and
@@ -630,8 +631,8 @@ LOBE_ORDER <- c("Frontal", "Insula and limbic", "Temporal", "Parietal",
 # The pair is the unit: node i and its homologue give the same answer whenever the map
 # is an involution, and averaging them is honest where it is not. `label` still carries
 # the hemisphere suffix, so it is stripped rather than parsed.
-# Not restricted to REPORTED here: the reported panel below is plain TS, the arm
-# whose per-region rates the text quotes, and the full record keeps every arm.
+# Not restricted to REPORTED here: the full record below keeps every arm, and the
+# reported panel selects its own.
 pairs <- prox_nodes %>%
   filter(density %in% PRIMARY_DENSITIES, !method %in% BASELINES) %>%
   mutate(pair = node %/% 2,
@@ -675,10 +676,13 @@ anatomy_map <- function(df, value, label, high, by_method = TRUE) {
           panel.spacing.y = unit(0.15, "lines"))
 }
 
-# The reported form: one method, one fate, 45 rows against 4 densities.
-stopifnot("TS" %in% levels(droplevels(pairs$method)))
+# The reported form: one method, one fate, 45 rows against 4 densities. The arm is the
+# one `REPORTED` selects for the taboo search -- naming it literally here is what let a
+# figure show a different arm from the text, so it is derived, not typed.
+TS_ARM <- REPORTED[base_of(as.character(REPORTED)) == "TS"]
+stopifnot(length(TS_ARM) == 1)
 p_anat <- pairs %>%
-  filter(method == "TS") %>%
+  filter(method == TS_ARM) %>%
   anatomy_map(homologue_rate, "Mapped to homologue", "#2E5C8A", by_method = FALSE) +
   theme(axis.text.y = element_text(size = 7.5), legend.position = "bottom")
 p_anat
