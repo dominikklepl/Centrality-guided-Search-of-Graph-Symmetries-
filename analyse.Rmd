@@ -1939,7 +1939,7 @@ for (fam in unique(perturbed_runs$family)) {
     facet_grid(level ~ cell, labeller = labeller(level = function(v) paste0(axis_lab, " = ", v))) +
     scale_fill_methods() +
     scale_x_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
-    labs(x = "Cayley distance to the planted map, / n", y = NULL) +
+    labs(x = "Cayley distance to the planted map, / (n - 1)", y = NULL) +
     theme(legend.position = "none", axis.text = element_text(size = rel(0.75)))
   ggsave(fig_file(sprintf("planted_recovery_distance_%s", fam)), p_fam,
          width = 11, height = 9)
@@ -1978,7 +1978,7 @@ planted_body %>%
       caption = paste("Recovery of the planted map at the unperturbed rung",
         "(LRM rew0, MMM pert0), where it is an exact automorphism;",
         "four conditions of 100 graphs per graph family, against a chance",
-        "rate of 0.015 for a random derangement.",
+        "rate of 0.015 for a random permutation without fixed points.",
         "\\emph{Restarts exact} is the share of individual restarts returning it;",
         "\\emph{Graphs hit} the share of graphs whose best restart is it.")) %>%
   kable_styling(latex_options = "repeat_header", font_size = 8) %>%

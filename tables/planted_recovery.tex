@@ -1,14 +1,14 @@
 \begingroup\fontsize{8}{10}\selectfont
 
-\begin{longtable}[t]{lrrllll}
-\caption{\label{tab:planted-recovery}Recovery of the planted map at the unperturbed rung (LRM rew0, MMM pert0), where it is an exact automorphism. \emph{Restarts exact} is the share of individual restarts returning it; \emph{Graphs hit} the share of graphs whose best restart is it. \emph{Chance} is a random derangement.}\\
+\begin{longtable}[t]{llll}
+\caption{Recovery of the planted map at the unperturbed rung (LRM rew0, MMM pert0), where it is an exact automorphism; four conditions of 100 graphs per graph family, against a chance rate of 0.015 for a random permutation without fixed points. \emph{Restarts exact} is the share of individual restarts returning it; \emph{Graphs hit} the share of graphs whose best restart is it.}\\
 \toprule
-Method & Conditions & Graphs & Restarts exact & Graphs hit & Nodes correct & Chance\\
+Method & Restarts exact & Graphs hit & Nodes correct\\
 \midrule
 \endfirsthead
-\caption[]{Recovery of the planted map at the unperturbed rung (LRM rew0, MMM pert0), where it is an exact automorphism. \emph{Restarts exact} is the share of individual restarts returning it; \emph{Graphs hit} the share of graphs whose best restart is it. \emph{Chance} is a random derangement. \textit{(continued)}}\\
+\caption[]{Recovery of the planted map at the unperturbed rung (LRM rew0, MMM pert0), where it is an exact automorphism; four conditions of 100 graphs per graph family, against a chance rate of 0.015 for a random permutation without fixed points. \emph{Restarts exact} is the share of individual restarts returning it; \emph{Graphs hit} the share of graphs whose best restart is it. \textit{(continued)}}\\
 \toprule
-Method & Conditions & Graphs & Restarts exact & Graphs hit & Nodes correct & Chance\\
+Method & Restarts exact & Graphs hit & Nodes correct\\
 \midrule
 \endhead
 
@@ -16,36 +16,36 @@ Method & Conditions & Graphs & Restarts exact & Graphs hit & Nodes correct & Cha
 \bottomrule
 \endlastfoot
 \addlinespace[0.3em]
-\multicolumn{7}{l}{\textbf{LRM}}\\
-\hspace{1em}SGQSA & 4 & 400 & 0.998 & 0.998 & 1.000 & 0.015\\
-\hspace{1em}SGTS & 4 & 400 & 0.981 & 0.980 & 1.000 & 0.015\\
-\hspace{1em}SGGA & 4 & 400 & 0.980 & 0.980 & 1.000 & 0.015\\
-\hspace{1em}BASIN & 4 & 400 & 0.980 & 0.978 & 1.000 & 0.015\\
-\hspace{1em}SGPSO & 4 & 400 & 0.979 & 0.980 & 1.000 & 0.015\\
-\hspace{1em}SGSA & 4 & 400 & 0.975 & 0.978 & 1.000 & 0.015\\
-\hspace{1em}TS & 4 & 400 & 0.946 & 0.980 & 1.000 & 0.015\\
-\hspace{1em}QSA & 4 & 400 & 0.407 & 0.797 & 0.695 & 0.015\\
-\hspace{1em}SA & 4 & 400 & 0.086 & 0.307 & 0.110 & 0.015\\
-\hspace{1em}GA & 4 & 400 & 0.041 & 0.163 & 0.013 & 0.015\\
-\hspace{1em}DE & 4 & 400 & 0.000 & 0.000 & 0.000 & \vphantom{1} 0.015\\
-\hspace{1em}PSO & 4 & 400 & 0.000 & 0.000 & 0.000 & \vphantom{1} 0.015\\
-\hspace{1em}Random & 4 & 400 & 0.000 & 0.000 & 0.015 & \vphantom{1} 0.015\\
-\hspace{1em}SGDE & 4 & 400 & 0.000 & 0.000 & 0.000 & \vphantom{1} 0.015\\
+\multicolumn{4}{l}{\textbf{LRM}}\\
+\hspace{1em}SGQSA & 0.998 & 0.998 & 1.000\\
+\hspace{1em}SGTS & 0.981 & 0.980 & 1.000\\
+\hspace{1em}SGGA & 0.980 & 0.980 & 1.000\\
+\hspace{1em}BASIN & 0.980 & 0.978 & 1.000\\
+\hspace{1em}SGPSO & 0.979 & 0.980 & 1.000\\
+\hspace{1em}SGSA & 0.975 & 0.978 & 1.000\\
+\hspace{1em}TS & 0.946 & 0.980 & 1.000\\
+\hspace{1em}QSA & 0.407 & 0.797 & 0.695\\
+\hspace{1em}SA & 0.086 & 0.307 & 0.110\\
+\hspace{1em}GA & 0.041 & 0.163 & 0.013\\
+\hspace{1em}DE & 0.000 & 0.000 & \vphantom{1} 0.000\\
+\hspace{1em}PSO & 0.000 & 0.000 & \vphantom{1} 0.000\\
+\hspace{1em}Random & 0.000 & 0.000 & \vphantom{1} 0.015\\
+\hspace{1em}SGDE & 0.000 & 0.000 & \vphantom{1} 0.000\\
 \addlinespace[0.3em]
-\multicolumn{7}{l}{\textbf{MMM}}\\
-\hspace{1em}SGQSA & 4 & 400 & 0.936 & 0.953 & 1.000 & 0.015\\
-\hspace{1em}SGGA & 4 & 400 & 0.930 & 0.930 & 1.000 & 0.015\\
-\hspace{1em}SGPSO & 4 & 400 & 0.929 & 0.925 & 1.000 & 0.015\\
-\hspace{1em}SGTS & 4 & 400 & 0.923 & 0.910 & 1.000 & 0.015\\
-\hspace{1em}SGSA & 4 & 400 & 0.854 & 0.935 & 1.000 & 0.015\\
-\hspace{1em}BASIN & 4 & 400 & 0.573 & 0.738 & 0.840 & 0.015\\
-\hspace{1em}TS & 4 & 400 & 0.408 & 0.625 & 0.642 & 0.015\\
-\hspace{1em}QSA & 4 & 400 & 0.097 & 0.295 & 0.315 & 0.015\\
-\hspace{1em}SA & 4 & 400 & 0.057 & 0.200 & 0.160 & 0.015\\
-\hspace{1em}GA & 4 & 400 & 0.009 & 0.043 & 0.015 & 0.015\\
-\hspace{1em}DE & 4 & 400 & 0.000 & 0.000 & 0.000 & 0.015\\
-\hspace{1em}PSO & 4 & 400 & 0.000 & 0.000 & 0.000 & 0.015\\
-\hspace{1em}Random & 4 & 400 & 0.000 & 0.000 & 0.015 & 0.015\\
-\hspace{1em}SGDE & 4 & 400 & 0.000 & 0.000 & 0.000 & 0.015\\*
+\multicolumn{4}{l}{\textbf{MMM}}\\
+\hspace{1em}SGQSA & 0.936 & 0.953 & 1.000\\
+\hspace{1em}SGGA & 0.930 & 0.930 & 1.000\\
+\hspace{1em}SGPSO & 0.929 & 0.925 & 1.000\\
+\hspace{1em}SGTS & 0.923 & 0.910 & 1.000\\
+\hspace{1em}SGSA & 0.854 & 0.935 & 1.000\\
+\hspace{1em}BASIN & 0.573 & 0.738 & 0.840\\
+\hspace{1em}TS & 0.408 & 0.625 & 0.642\\
+\hspace{1em}QSA & 0.097 & 0.295 & 0.315\\
+\hspace{1em}SA & 0.057 & 0.200 & 0.160\\
+\hspace{1em}GA & 0.009 & 0.043 & 0.015\\
+\hspace{1em}DE & 0.000 & 0.000 & 0.000\\
+\hspace{1em}PSO & 0.000 & 0.000 & 0.000\\
+\hspace{1em}Random & 0.000 & 0.000 & 0.015\\
+\hspace{1em}SGDE & 0.000 & 0.000 & 0.000\\*
 \end{longtable}
 \endgroup{}
