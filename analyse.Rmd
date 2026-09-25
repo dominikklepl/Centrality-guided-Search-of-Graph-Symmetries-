@@ -1212,9 +1212,11 @@ for (bm in sort(unique(ablation_cells$base))) {
 }
 ```
 
-The **comparison tables** are the same rows the cross-method figures plot, at full
-numerical resolution: median and inter-quartile range of $S'$ per method and cell,
-one table per family, over the arms the figures show.
+The **comparison table** is the same rows the cross-method figures plot, at full
+numerical resolution: median $S'$ per method and cell over the arms the figures
+show, with the interquartile range beneath it, all four families in one longtable
+(`tables/comparison_median_iqr.tex`, Appendix B of the paper). The quartiles
+themselves are in `results/comparison_{family}.csv`.
 
 ```{r comparison-tables}
 comparison_table <- function(fam) {
@@ -1224,30 +1226,56 @@ comparison_table <- function(fam) {
               q1  = quantile(Score_min, 0.25, na.rm = TRUE),
               q3  = quantile(Score_min, 0.75, na.rm = TRUE),
               graphs = dplyr::n(), .groups = "drop") %>%
-    mutate(cell = if (fam %in% c("LRM", "MMM"))
-             sprintf("n=%d, d=%d, %s%d", size, density,
-                     if (fam == "MMM") "pert" else "rew", rewired)
-           else sprintf("n=%d, d=%d", size, density),
-           entry = sprintf("%.4f [%.4f, %.4f]", med, q1, q3))
-  wide <- d %>%
-    select(method, cell, entry) %>%
-    tidyr::pivot_wider(names_from = method, values_from = entry) %>%
-    arrange(cell)
+    mutate(family = fam) %>%
+    arrange(size, density, rewired, method)
   readr::write_csv(d, paste0("results/comparison_", fam, ".csv"))
-  kableExtra::kbl(wide, format = "latex", booktabs = TRUE, linesep = "",
-                  caption = paste0("Method comparison on ", fam,
-                    ": median $S'$ of the best restart [inter-quartile range]",
-                    " over the 100 graphs of each condition. One variant per",
-                    " algorithm,",
-                    " selected by the rule stated above.")) %>%
-    kableExtra::save_kable(paste0("tables/comparison_", fam, ".tex"))
-  wide
+  d
 }
 
-for (fam in sort(unique(sel_family(as.character(results$type))))) {
-  cat("\n\n### Comparison table:", fam, "\n")
-  print(as.data.frame(comparison_table(fam)), row.names = FALSE)
+cmp <- dplyr::bind_rows(lapply(c("BA", "ER", "LRM", "MMM"), comparison_table)) %>%
+  mutate(method = factor(as.character(method), levels = reported_methods)) %>%
+  group_by(family, size, density, rewired) %>%
+  # Bold every median equal to the condition's lowest, so a tie is visible as two
+  # bold entries rather than hidden behind whichever method sorts first.
+  mutate(lead = med <= min(med) + 1e-12) %>%
+  ungroup()
+
+# Two rows per condition, median over IQR (Q3 - Q1): eight quartile pairs do not
+# fit the text width, eight widths do. The quartiles stay in the CSVs.
+cond_rows <- function(g) {
+  lvl <- if (g$family[1] %in% c("LRM", "MMM")) as.character(g$rewired[1]) else "--"
+  g <- g %>% arrange(method)
+  med <- ifelse(g$lead, sprintf("\\textbf{%.4f}", g$med), sprintf("%.4f", g$med))
+  iqr <- sprintf("(%.4f)", g$q3 - g$q1)
+  rbind(c(g$size[1], sprintf("%d\\%%", g$density[1]), lvl, med),
+        c("", "", "", iqr))
 }
+cmp_keys <- cmp %>% distinct(family, size, density, rewired) %>%
+  arrange(factor(family, levels = c("BA", "ER", "LRM", "MMM")), size, density, rewired)
+cmp_body <- do.call(rbind, lapply(seq_len(nrow(cmp_keys)), function(i)
+  cond_rows(cmp %>% semi_join(cmp_keys[i, ], by = names(cmp_keys)))))
+colnames(cmp_body) <- c("$n$", "$d$", "$\\mathit{rew}$/$\\mathit{pert}$",
+                        levels(droplevels(cmp$method)))
+
+kbl(cmp_body, format = "latex", booktabs = TRUE, escape = FALSE,
+    longtable = TRUE, linesep = c("", "\\addlinespace[0.2em]"),
+    align = c("r", "r", "r", rep("r", ncol(cmp_body) - 3)),
+    caption = paste("Median $\\mathcal{S}'(A,P)$ of the best restart, with the",
+      "interquartile range below it in parentheses, over the 100 graphs of each",
+      "condition; one variant per algorithm. The lowest median of each condition at",
+      "full precision is in bold; $\\mathit{rew}$ applies to the LRM and $\\mathit{pert}$ to the MMM.")) %>%
+  kable_styling(latex_options = "repeat_header", font_size = 8) %>%
+  pack_rows(index = table(factor(cmp_keys$family,
+                                 levels = c("BA", "ER", "LRM", "MMM"))) * 2,
+            indent = FALSE) %>%
+  save_kable("tables/comparison_median_iqr.tex")
+# Eleven columns overrun the text width at the default 6pt separation.
+cmp_tex <- readLines("tables/comparison_median_iqr.tex")
+cmp_tex <- sub("\\selectfont", "\\selectfont\\setlength{\\tabcolsep}{3pt}", cmp_tex, fixed = TRUE)
+writeLines(cmp_tex, "tables/comparison_median_iqr.tex")
+
+cat("Conditions led, ties included:\n")
+print(as.data.frame(cmp %>% filter(lead) %>% count(family, method)), row.names = FALSE)
 ```
 
 ## The ranking as a number, not a picture
