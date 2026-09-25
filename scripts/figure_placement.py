@@ -58,19 +58,19 @@ RULES: list[tuple[int, str, str]] = [
     # arm. ER, LRM and MMM are main body; BA is supplementary because it says what ER
     # says. The two families with a difficulty axis fix the density per figure, as V1
     # did -- the full (size x density x rung) grid is twice as tall as a main-text
-    # figure can be -- and d=40% is the main-text density, matching the cross-method
+    # figure can be -- and d=40% (30% for the MMM) is the main-body density, matching the cross-method
     # comparisons. No test is drawn: where the ablation matters it is one-sided by an
     # order of magnitude.
     (MAIN, r"^centrality_gain_boxplot_ER_S_FP\.", "guidance ablation on ER, the family with no planted orbit"),
     (MAIN, r"^centrality_gain_boxplot_LRM_40_S_FP\.", "guidance ablation along the LRM rewiring ladder"),
-    (MAIN, r"^centrality_gain_boxplot_MMM_40_S_FP\.", "guidance ablation along the MMM perturbation ladder, the family where guidance is decisive"),
+    (MAIN, r"^centrality_gain_boxplot_MMM_30_S_FP\.", "guidance ablation along the MMM perturbation ladder, the family where guidance is decisive"),
     # The per-condition test behind those boxplots, summarised: median effect size
     # per contrast and graph family, with the counts of conditions that reach
     # significance either way. It replaces the 45-row ablation table.
     (MAIN, r"^guidance_ablation_effect\.", "guidance ablation summarised as an effect size per contrast and graph family"),
     (MAIN, r"^ER_boxplot_S_FP_no_random\.", "method comparison on ER, the family with no planted orbit"),
     (MAIN, r"^LRM_density40_boxplot_S_FP_no_random\.", "method comparison along the LRM rewiring ladder"),
-    (MAIN, r"^MMM_density40_boxplot_S_FP_no_random\.", "method comparison along the MMM perturbation ladder"),
+    (MAIN, r"^MMM_density30_boxplot_S_FP_no_random\.", "method comparison along the MMM perturbation ladder"),
     (MAIN, r"^CD_headline_hardest_cell\.", "the ranking with the difficulty rung fixed at the hardest and the family varying, one Nemenyi panel per family"),
     (MAIN, r"^CD_ladder_LRM\.", "the ranking at every LRM rung, one Nemenyi panel per rung, size and density fixed a priori"),
     (MAIN, r"^fixed_points_hardest\.", "F/n against the 0.25n cap, at the hardest cell of each family"),

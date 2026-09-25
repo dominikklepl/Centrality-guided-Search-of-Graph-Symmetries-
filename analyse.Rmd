@@ -544,6 +544,17 @@ get_nice_method_name <- function(method) {
 # family and every method was retuned, so the two are not the same experiment
 # and cannot be mixed in one figure. V1's file is kept for the archived
 # comparison only.
+# The MMM's nominal d=40 is truncated: the scaled within-block probabilities of
+# three of its four blocks exceed 1 and are clipped, so the base comes out at
+# density 0.30 (measured 0.298 at n=50, 0.304 at n=100), not 0.40. The graphs keep
+# their generator label on disk -- d0.4 is the input that reproduces them -- and
+# are shown as 30 here, at every read, so that no figure or table reports 40.
+relabel_mmm_density <- function(d) {
+  col <- intersect(c("graph_type", "type", "family"), names(d))[1]
+  d %>% mutate(density = ifelse(grepl("MMM", .data[[col]]) & density == 40,
+                                30, density))
+}
+
 results <- read.csv("results/combined_results_v2.csv") %>%
   # The bandit arm (reported as SGTS) writes one arm-log row per restart beside
   # its result row, and collect_results.py sweeps the whole solutions tree, so it
@@ -555,6 +566,7 @@ results <- read.csv("results/combined_results_v2.csv") %>%
   # three call levels away from the cause. One score row per (method, graph) is
   # the invariant every figure below assumes, so assert it rather than trusting it.
   filter(!is.na(Min_Value)) %>%
+  relabel_mmm_density() %>%
   select( -Solution_Time, -Time_Per_Iteration, -Iterations, -source_file) %>%
   filter(!optimization_method %in% unreported_methods) %>%
   mutate(optimization_method = get_nice_method_name(optimization_method),
@@ -756,7 +768,7 @@ if a reviewer asks for it.
 # One builder, four families, rather than V1's twelve pasted blocks. The stratified
 # families keep V1's shape -- **density fixed per figure**, panels (size x difficulty
 # rung) -- because the full 4x4 grid is twice as tall as a main-text figure can be.
-# d=40% is the main-text density, matching the cross-method comparison figures; d=15%
+# d=40% (30% for the MMM) is the main-body density, matching the cross-method comparison figures; d=15%
 # is the supplementary companion.
 #
 # The cell is one *combined* strip label rather than two faceting variables:
@@ -819,7 +831,7 @@ guidance_boxplot <- function(fam, metric, dens = NULL) {
 # have no difficulty axis, which fit a size x density grid whole) and the name.
 guidance_figs <- bind_rows(
   tibble(fam = c("ER", "BA"), dens = NA_real_, slug = c("ER", "BA")),
-  tidyr::crossing(fam = c("LRM", "MMM"), dens = c(15, 40)) %>%
+  tibble(fam = c("LRM", "LRM", "MMM", "MMM"), dens = c(15, 40, 15, 30)) %>%
     mutate(slug = glue::glue("{fam}_{dens}")))
 
 for (i in seq_len(nrow(guidance_figs))) {
@@ -1503,7 +1515,7 @@ box_families <- list(
   list(type = "ER",             slug = "ER", family = "ER",  densities = NA),
   list(type = "BA",             slug = "BA", family = "BA",  densities = NA),
   list(type = "LRM_ER_rewired", slug = "LRM", family = "LRM", densities = c(15, 40)),
-  list(type = "MMM_swapped",    slug = "MMM", family = "MMM", densities = c(15, 40))
+  list(type = "MMM_swapped",    slug = "MMM", family = "MMM", densities = c(15, 30))
 )
 
 for (fam in box_families) {
@@ -1646,12 +1658,13 @@ ggsave(fig_file("fixed_points_by_method"), fig_fp, width = 11,
 # The main-body form. The boxplot above pools every cell, so a method that sits
 # on the cap in one cell and at zero in another shows as a long box and the
 # reader cannot tell which. The figure the text argues from therefore fixes the
-# cell -- n = 100, density 40%, and the hardest rung of the family's difficulty
+# cell -- n = 100, the higher density, and the hardest rung of the family's difficulty
 # axis where it has one -- so each distribution is one comparable population of
 # 100 graphs. The all-cells boxplot stays as its supplementary companion.
 fp_hard <- fp_by_method %>%
-  dplyr::filter(size == 100, density == 40) %>%
+  dplyr::filter(size == 100) %>%
   dplyr::group_by(family) %>%
+  dplyr::filter(density == max(density)) %>%  # 40, or 30 for the MMM
   dplyr::filter(rewired == max(rewired)) %>%
   dplyr::ungroup() %>%
   dplyr::mutate(panel = paste0(family,
@@ -1771,6 +1784,7 @@ timing_path <- "results/combined_results_timing.csv"
 timing <- if (file.exists(timing_path)) {
   read.csv(timing_path) %>%
     filter(!is.na(Total_Time)) %>%
+    relabel_mmm_density() %>%
     # The same unreported-arm filter the score table gets. Without it the timing
     # figure is the one place in the document where a dropped arm still has a row,
     # and an unmapped name arrives as a literal NA method rather than as nothing.
@@ -1913,6 +1927,7 @@ $\sigma$ at chance rate $1/n$ and sits at Cayley distance $\approx n$ from it.
 
 ```{r planted-recovery, eval = file.exists("results/planted_recovery_summary.csv")}
 planted <- read.csv("results/planted_recovery_summary.csv") %>%
+  relabel_mmm_density() %>%
   mutate(method = get_nice_method_name(as.character(method))) %>%
   filter(!is.na(method), !method %in% get_nice_method_name(unreported_methods)) %>%
   mutate(cell = sprintf("n=%d, d=%d", n, density),
@@ -1944,6 +1959,7 @@ fig_a <- ggplot(exact_rung,
 # and the per-restart spread is the point -- a median line hides that a method
 # reaches the planted map on some graphs of a condition and not on others.
 perturbed_runs <- read.csv("results/planted_recovery_runs.csv") %>%
+  relabel_mmm_density() %>%
   mutate(method = get_nice_method_name(as.character(method))) %>%
   filter(!is.na(method), !method %in% get_nice_method_name(unreported_methods)) %>%
   mutate(family = dplyr::recode(as.character(family), LRM_ER = "LRM"),
@@ -2053,6 +2069,7 @@ favours the arm**, i.e. removing the component *helped*.
 
 ```{r basin-ablation, eval = file.exists("results/basin_ablation_runs.csv")}
 abl <- read.csv("results/basin_ablation_runs.csv") %>%
+  relabel_mmm_density() %>%
   mutate(family = sel_family(graph_type))
 
 # Pair on the graph, one row per (arm, graph). `reference` is the ref role for

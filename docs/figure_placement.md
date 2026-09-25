@@ -18,11 +18,11 @@ other as its companion rather than replacing it.
 |---|---|---|
 | 1 | `figures/1_centrality_gain_boxplot_ER_S_FP.pdf` | guidance ablation on ER, the family with no planted orbit |
 | 2 | `figures/2_centrality_gain_boxplot_LRM_40_S_FP.pdf` | guidance ablation along the LRM rewiring ladder |
-| 3 | `figures/3_centrality_gain_boxplot_MMM_40_S_FP.pdf` | guidance ablation along the MMM perturbation ladder, the family where guidance is decisive |
+| 3 | `figures/3_centrality_gain_boxplot_MMM_30_S_FP.pdf` | guidance ablation along the MMM perturbation ladder, the family where guidance is decisive |
 | 4 | `figures/4_guidance_ablation_effect.pdf` | guidance ablation summarised as an effect size per contrast and graph family |
 | 5 | `figures/5_ER_boxplot_S_FP_no_random.pdf` | method comparison on ER, the family with no planted orbit |
 | 6 | `figures/6_LRM_density40_boxplot_S_FP_no_random.pdf` | method comparison along the LRM rewiring ladder |
-| 7 | `figures/7_MMM_density40_boxplot_S_FP_no_random.pdf` | method comparison along the MMM perturbation ladder |
+| 7 | `figures/7_MMM_density30_boxplot_S_FP_no_random.pdf` | method comparison along the MMM perturbation ladder |
 | 8 | `figures/8_CD_headline_hardest_cell.pdf` | the ranking with the difficulty rung fixed at the hardest and the family varying, one Nemenyi panel per family |
 | 9 | `figures/9_CD_ladder_LRM.pdf` | the ranking at every LRM rung, one Nemenyi panel per rung, size and density fixed a priori |
 | 10 | `figures/10_fixed_points_hardest.pdf` | F/n against the 0.25n cap, at the hardest cell of each family |
@@ -62,7 +62,7 @@ other as its companion rather than replacing it.
 | S25 | `figures/S25_LRM_density15_boxplot_S_FP.pdf` | same comparison with the random baseline, so the gap is visible |
 | S26 | `figures/S26_LRM_density40_boxplot_S_FP.pdf` | same comparison with the random baseline, so the gap is visible |
 | S27 | `figures/S27_MMM_density15_boxplot_S_FP.pdf` | same comparison with the random baseline, so the gap is visible |
-| S28 | `figures/S28_MMM_density40_boxplot_S_FP.pdf` | same comparison with the random baseline, so the gap is visible |
+| S28 | `figures/S28_MMM_density30_boxplot_S_FP.pdf` | same comparison with the random baseline, so the gap is visible |
 | S29 | `figures/S29_stability.pdf` | restart-to-restart spread per method |
 | S30 | `figures/S30_real_sc_supp_cd_all_densities.pdf` | merged SC Nemenyi ladder over the four proportional densities |
 | S31 | `figures/S31_real_sc_headline_sprime.pdf` | per-method S' distribution -- panel B of the headline carries the comparison against pi_LR |
@@ -81,14 +81,14 @@ other as its companion rather than replacing it.
 | S44 | `figures/S44_LRM_density15_boxplot_S_FP_no_random_all_arms.pdf` | every arm of every method, the unreduced form of the comparison figure of the same name |
 | S45 | `figures/S45_LRM_density40_boxplot_S_FP_no_random_all_arms.pdf` | every arm of every method, the unreduced form of the comparison figure of the same name |
 | S46 | `figures/S46_MMM_density15_boxplot_S_FP_no_random_all_arms.pdf` | every arm of every method, the unreduced form of the comparison figure of the same name |
-| S47 | `figures/S47_MMM_density40_boxplot_S_FP_no_random_all_arms.pdf` | every arm of every method, the unreduced form of the comparison figure of the same name |
+| S47 | `figures/S47_MMM_density30_boxplot_S_FP_no_random_all_arms.pdf` | every arm of every method, the unreduced form of the comparison figure of the same name |
 | S48 | `figures/S48_CD_ladder_MMM.pdf` | the MMM rung ladder in the main-body form, for the family the main body shows as a comparison boxplot |
 | S49 | `figures/S49_centrality_gain_boxplot_ER_S.pdf` | raw-S companion of the S' figure of the same name |
 | S50 | `figures/S50_centrality_gain_boxplot_BA_S.pdf` | raw-S companion of the S' figure of the same name |
 | S51 | `figures/S51_centrality_gain_boxplot_LRM_15_S.pdf` | raw-S companion of the S' figure of the same name |
 | S52 | `figures/S52_centrality_gain_boxplot_LRM_40_S.pdf` | raw-S companion of the S' figure of the same name |
 | S53 | `figures/S53_centrality_gain_boxplot_MMM_15_S.pdf` | raw-S companion of the S' figure of the same name |
-| S54 | `figures/S54_centrality_gain_boxplot_MMM_40_S.pdf` | raw-S companion of the S' figure of the same name |
+| S54 | `figures/S54_centrality_gain_boxplot_MMM_30_S.pdf` | raw-S companion of the S' figure of the same name |
 | S55 | `figures/S55_ER_boxplot_S.pdf` | raw-S companion of the S' figure of the same name |
 | S56 | `figures/S56_ER_boxplot_S_no_random.pdf` | raw-S companion of the S' figure of the same name |
 | S57 | `figures/S57_BA_boxplot_S.pdf` | raw-S companion of the S' figure of the same name |
@@ -99,8 +99,8 @@ other as its companion rather than replacing it.
 | S62 | `figures/S62_LRM_density40_boxplot_S_no_random.pdf` | raw-S companion of the S' figure of the same name |
 | S63 | `figures/S63_MMM_density15_boxplot_S.pdf` | raw-S companion of the S' figure of the same name |
 | S64 | `figures/S64_MMM_density15_boxplot_S_no_random.pdf` | raw-S companion of the S' figure of the same name |
-| S65 | `figures/S65_MMM_density40_boxplot_S.pdf` | raw-S companion of the S' figure of the same name |
-| S66 | `figures/S66_MMM_density40_boxplot_S_no_random.pdf` | raw-S companion of the S' figure of the same name |
+| S65 | `figures/S65_MMM_density30_boxplot_S.pdf` | raw-S companion of the S' figure of the same name |
+| S66 | `figures/S66_MMM_density30_boxplot_S_no_random.pdf` | raw-S companion of the S' figure of the same name |
 | S67 | `figures/S67_fixed_points.pdf` | unnormalised form of the fixed-point figure, superseded by the main-body one |
 | S68 | `figures/S68_real_sc_supp_cd_10.pdf` | per-density panel of the merged SC Nemenyi ladder |
 | S69 | `figures/S69_real_sc_supp_cd_15.pdf` | per-density panel of the merged SC Nemenyi ladder |
