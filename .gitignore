@@ -111,6 +111,7 @@ results/eso_*
 /solutions_real_r20/
 /solutions_bench/
 /solutions_superseded_sgbasin/
+/solutions_superseded_qsa_runs12/
 
 # ESO permutations are derived from collaborating-group human data.
 /solutions_real_eso*/
