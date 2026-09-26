@@ -107,6 +107,85 @@ WEIGHTING = "graph"
 # How the fixed-point collapse is kept out of the search; overwritten from the
 # CLI in __main__. See hyperopt_common.fold_results.
 FEASIBILITY = "constraint"
+# The leader's side of the cross-chunk work queue, set in __main__ when
+# SYM_QSA_DIST_PORT is; None evaluates on this node through hc.map_graphs.
+DIST = None
+
+
+def n_restarts(params):
+    """How many genuinely different solves one evaluation of `params` makes.
+
+    Barycenter initialisation is deterministic, so its restarts return the
+    identical answer unless the guidance varies between them: under "all" the
+    matrix differs per restart and the solves are genuinely different, under
+    "mixture" and in the unguided arm they are one solve repeated.
+    """
+    varies = ("centrality_weight" in params
+              and params["centrality_type"] == "all")
+    if params["init_method"] == "barycenter" and not varies:
+        return 1
+    return params["n_runs"]
+
+
+def evaluate_restart(A, params, metric, seed, run):
+    """One restart of one graph -- the unit of work of a distributed trial.
+
+    Pure like `evaluate_graph`, and seeded `seed + run` exactly as the serial
+    loop there is, so a trial evaluated restart by restart across chunks gets
+    the same value as one evaluated graph by graph on one node.
+    """
+    # The guidance this restart gets. `None` for the unguided arm; otherwise the
+    # restart's own matrix, which under "all" is a different centrality measure
+    # per restart and under "mixture" is the same blended matrix every time.
+    M = None
+    if "centrality_weight" in params:
+        M = restart_matrices(A, params, params["n_runs"])[run]
+
+    common = dict(
+        max_iter=params["max_iter"],
+        tol=params["tol"],
+        rng=seed + run,
+        verbose=0,
+    )
+    # The class the guided runner instantiates, so tuning and evaluation
+    # differ only in the seed.
+    if M is None:
+        qsa = QSA(**common)
+    else:
+        qsa = CentralityQSA(
+            centrality_weight=params["centrality_weight"],
+            centrality_type=params["centrality_type"],
+            centrality_division_constant=params["centrality_division_constant"],
+            **common,
+        )
+
+    result = qsa.solve(A=A, c=params["c"], P0=params["init_method"], M=M)
+
+    # Round the doubly stochastic matrix to a permutation, falling back to a
+    # diagonal-forbidden assignment if the relaxation has collapsed onto the
+    # identity -- which under B = A is the global optimum of the unbounded
+    # objective, not a rare accident.
+    P = hungarian_decode_feasible(result["P"])
+
+    # Score, and how far this rounding fell into the collapse.
+    return hc.score_and_violation(A, P, metric=metric)
+
+
+def best_restart(candidates):
+    """Best of the restarts, in restart order.
+
+    Carries the selected run's own collapse violation rather than the best
+    violation seen. Non-degenerate restarts come first and only then does the
+    score decide: a collapsed restart has a spuriously low S', so selecting on
+    the score alone would prefer it. Ties go to the earliest restart.
+    """
+    best = (float("inf"), 0.0)
+    best_key = None
+    for candidate in candidates:
+        key = (1 if candidate[1] > 0.0 else 0, candidate[0])
+        if best_key is None or key < best_key:
+            best, best_key = candidate, key
+    return best
 
 
 def evaluate_graph(A, params, metric, seed):
@@ -119,64 +198,21 @@ def evaluate_graph(A, params, metric, seed):
     """
     if "policy" in params:
         return _evaluate_hybrid(A, params, metric, seed)
+    return best_restart(evaluate_restart(A, params, metric, seed, run)
+                        for run in range(n_restarts(params)))
 
-    # The guidance each restart gets. `None` for the unguided arm; otherwise one
-    # matrix per restart, which under "all" is a different centrality measure each
-    # time and under "mixture" is the same blended matrix every time.
-    matrices = None
-    if "centrality_weight" in params:
-        matrices = restart_matrices(A, params, params["n_runs"])
 
-    # Barycenter initialisation is deterministic, so its restarts return the
-    # identical answer unless the guidance varies between them: under "all" the
-    # matrix differs per restart and the solves are genuinely different, under
-    # "mixture" and in the unguided arm they are one solve repeated.
-    varies = matrices is not None and params["centrality_type"] == "all"
-    runs = 1 if params["init_method"] == "barycenter" and not varies else params["n_runs"]
+def evaluate_task(task):
+    """Entry point of a remote worker (scripts/qsa_worker.py).
 
-    # Best of the restarts, carrying the selected run's own collapse violation
-    # rather than the best violation seen. Non-degenerate restarts come first and
-    # only then does the score decide: a collapsed restart has a spuriously low
-    # S', so selecting on the score alone would prefer it.
-    best = (float("inf"), 0.0)
-    best_key = None
-    for run in range(runs):
-        common = dict(
-            max_iter=params["max_iter"],
-            tol=params["tol"],
-            rng=seed + run,
-            verbose=0,
-        )
-        # The class the guided runner instantiates, so tuning and evaluation
-        # differ only in the seed.
-        M = None if matrices is None else matrices[run]
-        if matrices is None:
-            qsa = QSA(**common)
-        else:
-            qsa = CentralityQSA(
-                centrality_weight=params["centrality_weight"],
-                centrality_type=params["centrality_type"],
-                centrality_division_constant=params["centrality_division_constant"],
-                **common,
-            )
-
-        result = qsa.solve(A=A, c=params["c"], P0=params["init_method"], M=M)
-
-        # Extract the doubly stochastic matrix P
-        P_ds = result["P"]
-
-        # Round to a permutation, falling back to a diagonal-forbidden assignment
-        # if the relaxation has collapsed onto the identity -- which under B = A
-        # is the global optimum of the unbounded objective, not a rare accident.
-        P = hungarian_decode_feasible(P_ds)
-
-        # Score, and how far this rounding fell into the collapse.
-        candidate = hc.score_and_violation(A, P, metric=metric)
-        key = (1 if candidate[1] > 0.0 else 0, candidate[0])
-        if best_key is None or key < best_key:
-            best, best_key = candidate, key
-
-    return best
+    A task is one restart of one graph, or a whole graph for the hybrid, whose
+    restarts share bandit state and cannot be split.
+    """
+    if task["run"] is None:
+        return evaluate_graph(task["A"], task["params"], task["metric"],
+                              task["seed"])
+    return evaluate_restart(task["A"], task["params"], task["metric"],
+                            task["seed"], task["run"])
 
 
 def _evaluate_hybrid(A, params, metric, seed):
@@ -321,8 +357,11 @@ def _run_batches(trial, params):
     # them; a pruned trial has seen only a prefix of BATCHES.
     seen = []
     for step, batch in enumerate(BATCHES, start=1):
-        tasks = [(A, params, METRIC, SEED) for A in batch]
-        res.extend(hc.map_graphs(evaluate_graph, tasks, GRAPH_WORKERS))
+        if DIST is None:
+            tasks = [(A, params, METRIC, SEED) for A in batch]
+            res.extend(hc.map_graphs(evaluate_graph, tasks, GRAPH_WORKERS))
+        else:
+            res.extend(_distributed_batch(batch, params))
         seen.extend(batch)
 
         value, constraint, cstats = hc.fold_results(res, seen, WEIGHTING, FEASIBILITY)
@@ -335,6 +374,34 @@ def _run_batches(trial, params):
                 raise optuna.TrialPruned()
 
     return value
+
+
+def _distributed_batch(batch, params):
+    """One batch across the chunks of the job, one task per restart.
+
+    A batch of 36 graphs is 36 tasks on one node, and a graph's restarts run in
+    series inside its task, so the batch lasts two waves of four restarts each.
+    Split by restart it is 144 tasks, which five chunks run in one wave of one.
+    """
+    if "policy" in params:
+        tasks = [dict(A=A, params=params, metric=METRIC, seed=SEED, run=None)
+                 for A in batch]
+        return _checked(DIST.map(tasks))
+
+    runs = n_restarts(params)
+    tasks = [dict(A=A, params=params, metric=METRIC, seed=SEED, run=run)
+             for A in batch for run in range(runs)]
+    out = _checked(DIST.map(tasks))
+    return [best_restart(out[g * runs:(g + 1) * runs])
+            for g in range(len(batch))]
+
+
+def _checked(records):
+    """Fail the trial on any worker error rather than averaging around it."""
+    for record in records:
+        if isinstance(record, dict) and "error" in record:
+            raise RuntimeError(f"worker failed: {record['error']}")
+    return records
 
 
 # Main execution when script is run directly
@@ -364,7 +431,23 @@ if __name__ == "__main__":
     GRAPH_WORKERS = cfg.graph_workers
     print(f"  graphs    : {sum(len(b) for b in BATCHES)} in "
           f"{len(BATCHES)} batches of {[len(b) for b in BATCHES]}")
-    print(f"  workers   : {GRAPH_WORKERS} per batch ({hc.start_method()} start)")
+    # With a port set, this process evaluates nothing itself and becomes the
+    # leader of a queue that workers on every chunk of the job pull restarts
+    # from (pbs/hyperopt_qsa_dist.pbs). Trials stay sequential; only one
+    # trial's restarts are spread wider.
+    DIST_WORKERS = int(os.environ.get("SYM_QSA_DIST_WORKERS", "0"))
+    if os.environ.get("SYM_QSA_DIST_PORT"):
+        import dist_pool
+
+        DIST = dist_pool.DistPool(
+            os.environ["SYM_QSA_DIST_PORT"],
+            dist_pool.job_authkey(),
+            stall_timeout=float(os.environ.get("SYM_QSA_DIST_STALL", "1800")),
+        )
+        print(f"  workers   : distributed, {DIST_WORKERS} restarts at a time, "
+              f"queue on {DIST.address}")
+    else:
+        print(f"  workers   : {GRAPH_WORKERS} per batch ({hc.start_method()} start)")
     print(f"  pruner    : {cfg.pruner}")
 
     study = hc.build_study(cfg)
@@ -374,12 +457,18 @@ if __name__ == "__main__":
     todo = hc.remaining_trials(cfg, study)
     print(f"  trials    : {todo} remaining of {cfg.trials} target")
 
-    study.optimize(
-        objective,
-        n_trials=todo,
-        n_jobs=cfg.n_jobs,
-        show_progress_bar=cfg.n_jobs == 1,
-    )
+    try:
+        study.optimize(
+            objective,
+            n_trials=todo,
+            n_jobs=cfg.n_jobs,
+            show_progress_bar=cfg.n_jobs == 1,
+        )
+    finally:
+        if DIST is not None:
+            # A worker left without a sentinel survives the job, so send more
+            # than there are workers; the surplus is discarded with the queue.
+            DIST.stop(max(DIST_WORKERS, 256))
 
     hc.save_best(cfg, study, notes="Run with `--metric sprime` to tune against the fixed-point-normalised score.")
     print("Optimization complete!")

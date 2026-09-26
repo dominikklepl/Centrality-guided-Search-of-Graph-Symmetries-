@@ -1,0 +1,150 @@
+#!/bin/bash
+#PBS -N symqsa
+#PBS -q qlong
+#PBS -l select=5:ncpus=32:mem=120gb
+#PBS -l walltime=48:00:00
+#PBS -j oe
+
+# Hyperparameter search for one QSA arm, one trial spread over several chunks.
+#
+# Same objective, graphs, batches, pruner, seeds and sequential-trials rule as
+# pbs/hyperopt.pbs; the trial value is identical to the one-node search's (the
+# restarts are seeded `seed + run` either way). What differs is the unit of work.
+# On one node a task is a graph and its four restarts run in series inside it,
+# so a 36-graph batch is two waves of four restarts. Here a task is one restart:
+# 144 per batch, which the 159 workers of five chunks take in a single wave.
+#
+# There is still exactly one Optuna process, on the mother superior; every other
+# core is a worker on the queue of scripts/dist_pool.py, as in the GA searches.
+#
+# Layout:
+#   chunk 0   leader (Optuna + queue server) + 31 workers
+#   chunk 1+  32 workers each
+#
+# Two arms at five chunks each are ten, the per-user qlong cap.
+#
+# Submit with:
+#   qsub -v METHOD=qsa pbs/hyperopt_qsa_dist.pbs
+#   qsub -v METHOD=qsa_centrality pbs/hyperopt_qsa_dist.pbs
+#
+# Variables: METHOD (qsa | qsa_centrality | qsa_hybrid, required), METRIC,
+# WEIGHTING, TRIALS, BATCHES, PRUNER, FEASIBILITY, LABEL -- as in
+# pbs/hyperopt.pbs, with the same defaults, journal, study and output paths, so a
+# search can move between the two scripts and continue the same study.
+
+source "${PBS_O_WORKDIR:-$PWD}/pbs/env.sh"
+
+METHOD="${METHOD:?set METHOD=qsa|qsa_centrality|qsa_hybrid}"
+METRIC="${METRIC:-sprime}"
+WEIGHTING="${WEIGHTING:-graph}"
+TRIALS="${TRIALS:-500}"
+BATCHES="${BATCHES:-2}"
+PRUNER="${PRUNER:-median}"
+FEASIBILITY="${FEASIBILITY:-constraint}"
+LABEL="${LABEL:-}"
+
+case "$METHOD" in
+    qsa)            SYM_QSA_VARIANT="qsa" ;;
+    qsa_centrality) SYM_QSA_VARIANT="sgqsa" ;;
+    qsa_hybrid)     SYM_QSA_VARIANT="hybrid" ;;
+    *) echo "METHOD must be a QSA arm, got $METHOD" >&2; exit 2 ;;
+esac
+export SYM_QSA_VARIANT
+
+# Naming exactly as pbs/hyperopt.pbs, so both scripts address one study.
+SUFFIX=""
+if [[ "$METRIC" == "s" ]]; then
+    SUFFIX="_s"
+elif [[ "$METRIC" == "sprime_rel" ]]; then
+    SUFFIX="_rel"
+fi
+if [[ "$WEIGHTING" != "graph" ]]; then
+    SUFFIX="${SUFFIX}_${WEIGHTING}"
+fi
+if [[ "$FEASIBILITY" != "constraint" ]]; then
+    SUFFIX="${SUFFIX}_${FEASIBILITY}"
+fi
+NAME="${METHOD}_${METRIC}${WEIGHTING:+_$WEIGHTING}${LABEL:+_$LABEL}"
+STUDY="${METHOD}_optimization${SUFFIX}${LABEL:+_$LABEL}"
+OUTDIR="$PROJECT_DIR/hyperparameters/${METHOD}_hyperopt${SUFFIX}${LABEL:+_$LABEL}"
+TAG="hyperopt_${NAME}"
+
+exec > "$PROJECT_DIR/logs/${TAG}.out" 2> "$PROJECT_DIR/logs/${TAG}.err"
+
+JOURNAL="$PROJECT_DIR/runs/optuna/${NAME}.journal"
+LOGDIR="$PROJECT_DIR/logs/${TAG}"
+mkdir -p "$LOGDIR"
+
+# One line per chunk in PBS Pro.
+CHUNKS=$(wc -l < "${PBS_NODEFILE:-/dev/null}")
+if ! [[ "$CHUNKS" =~ ^[0-9]+$ ]] || [[ "$CHUNKS" -lt 1 ]]; then
+    CHUNKS=1
+fi
+# The leader's chunk gives one core to the Optuna process, so the job sits at
+# the 32 per chunk it asked for.
+TOTAL_WORKERS=$(( CHUNKS * CORES - 1 ))
+
+LEADER_HOST=$(hostname)
+JOBNUM="${PBS_JOBID%%.*}"
+JOBNUM="${JOBNUM//[^0-9]/}"
+PORT=$(( 20000 + (10#${JOBNUM:-0} % 20000) ))
+
+export SYM_QSA_DIST_PORT="$PORT"
+export SYM_QSA_DIST_WORKERS="$TOTAL_WORKERS"
+export WORKER_LOGDIR="$LOGDIR/workers"
+
+echo "method     : $METHOD ($SYM_QSA_VARIANT)"
+echo "metric     : $METRIC"
+echo "weighting  : $WEIGHTING"
+echo "trials     : $TRIALS sequential"
+echo "chunks     : $CHUNKS x $CORES cores"
+echo "workers    : $TOTAL_WORKERS restarts at a time"
+echo "queue      : $LEADER_HOST:$PORT"
+echo "journal    : $JOURNAL"
+echo "study      : $STUDY"
+echo "out-dir    : $OUTDIR"
+
+PIDS=()
+for (( c = 0; c < CHUNKS; c++ )); do
+    n="$CORES"
+    if [[ "$c" -eq 0 ]]; then
+        n=$(( CORES - 1 ))
+    fi
+    pbsdsh -n "$c" -- /bin/bash "$PROJECT_DIR/pbs/ga_worker_launch.sh" \
+        "$PROJECT_DIR" "$LEADER_HOST" "$PORT" "$n" scripts/qsa_worker.py \
+        > "$LOGDIR/pbsdsh_$c.log" 2>&1 &
+    PIDS+=("$!")
+done
+
+failed=0
+python "$PROJECT_DIR/scripts/hyperopt_qsa.py" \
+    --metric "$METRIC" \
+    --weighting "$WEIGHTING" \
+    --trials "$TRIALS" \
+    --graph-workers 1 \
+    --prune-batches "$BATCHES" \
+    --pruner "$PRUNER" \
+    --feasibility "$FEASIBILITY" \
+    --storage "$JOURNAL" \
+    --study-name "$STUDY" \
+    --out-dir "$OUTDIR" \
+    > "$LOGDIR/search.log" 2>&1 || failed=1
+echo "search finished, failed=$failed"
+
+# The leader sends a sentinel per worker on the way out; kill the launchers in
+# case it died before it could.
+for pid in "${PIDS[@]}"; do
+    kill "$pid" 2>/dev/null || true
+done
+wait 2>/dev/null || true
+
+python "$PROJECT_DIR/scripts/hyperopt_finalize.py" "$METHOD" \
+    --metric "$METRIC" \
+    --weighting "$WEIGHTING" \
+    --feasibility "$FEASIBILITY" \
+    --storage "$JOURNAL" \
+    --study-name "$STUDY" \
+    --out-dir "$OUTDIR"
+
+echo "finished   : $(date -Is)"
+exit $(( failed > 0 ? 1 : 0 ))
