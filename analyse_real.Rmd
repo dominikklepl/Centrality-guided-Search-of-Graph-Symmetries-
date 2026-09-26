@@ -499,8 +499,11 @@ near <- prox_subject %>%
 # The two reference marks are the whole grammar of the panel, so they are drawn before
 # the boxes and labelled in the axis title rather than in a legend: 0 is the identity
 # (the region did not move) and 1 is pi_LR itself.
+# Non-homologous nodes only: over all nodes every homologue contributes a 1, and the
+# panel re-plots the homologue rate of the headline figure instead of the near misses.
 panel_prox <- near %>%
-  ggplot(aes(x = prox, y = method, fill = method)) +
+  filter(!is.na(prox_nonhomologous)) %>%
+  ggplot(aes(x = prox_nonhomologous, y = method, fill = method)) +
   geom_vline(xintercept = 0, colour = "grey25", linetype = "dashed") +
   geom_vline(xintercept = 1, colour = "#2E5C8A", linetype = "dotted") +
   geom_boxplot(orientation = "y", outlier.size = 0.3, linewidth = 0.35) +
