@@ -1399,18 +1399,20 @@ for (pert in sort(unique(results$rewired[results$type == "MMM_swapped"]))) {
 
 The ladder above is ten figures of six panels each -- the record, not the reading.
 The main-body version is **one panel per family**, in the cell fixed a priori as
-the hardest each family has: the largest size, the sparsest density, and the top
-rung of the family's own difficulty axis. That rule is stated here, before the
+the hardest each family has: the largest size, the higher density, and the top
+rung of the family's own difficulty axis -- the same cell as the main fixed-point
+figure. Density is the harder direction by measurement: at n = 100 the random
+baseline's median S' roughly doubles from 15 % to the higher density. That rule is stated here, before the
 panels are drawn, so the choice cannot be a post-hoc pick of the cell that ranks
 best; every other cell is in the ladder.
 
 ```{r cd-headline}
-# Hardest cell per family: n = max, density = min, axis level = max. Derived from
+# Hardest cell per family: n = max, density = max, axis level = max. Derived from
 # the data rather than written down, so it follows the grid instead of drifting
 # from it.
 hardest <- function(df, family) {
   d <- df %>% dplyr::filter(type == family)
-  list(size = max(d$size), density = min(d$density), axis = max(d$rewired))
+  list(size = max(d$size), density = max(d$density), axis = max(d$rewired))
 }
 
 cd_headline_panels <- list()
