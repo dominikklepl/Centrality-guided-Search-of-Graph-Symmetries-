@@ -68,14 +68,15 @@ RULES: list[tuple[int, str, str]] = [
     # per contrast and graph family, with the counts of conditions that reach
     # significance either way. It replaces the 45-row ablation table.
     (MAIN, r"^guidance_ablation_effect\.", "guidance ablation summarised as an effect size per contrast and graph family"),
-    # The MMM planted-map distance sits beside the ablation it explains: guidance is
-    # decisive there, and the distance shows how close the unguided arms come.
-    (MAIN, r"^planted_recovery_distance_MMM\.", "Cayley distance to the planted MMM map, beside the guidance ablation"),
     (MAIN, r"^ER_boxplot_S_FP_no_random\.", "method comparison on ER, the family with no planted orbit"),
     (MAIN, r"^LRM_density40_boxplot_S_FP_no_random\.", "method comparison along the LRM rewiring ladder"),
     (MAIN, r"^MMM_density30_boxplot_S_FP_no_random\.", "method comparison along the MMM perturbation ladder"),
     (MAIN, r"^CD_headline_hardest_cell\.", "the ranking with the difficulty rung fixed at the hardest and the family varying, one Nemenyi panel per family"),
     (MAIN, r"^CD_ladder_LRM\.", "the ranking at every LRM rung, one Nemenyi panel per rung, size and density fixed a priori"),
+    # The MMM planted-map distance is part of the method comparison, so it shows one
+    # variant per algorithm like every figure after the guidance section; the
+    # every-arm form, which the guidance claim rests on, is an `_all_arms` companion.
+    (MAIN, r"^planted_recovery_distance_MMM\.", "Cayley distance to the planted MMM map, one variant per algorithm, in the method comparison"),
     (MAIN, r"^fixed_points_hardest\.", "F/n against the 0.25n cap, at the hardest cell of each family"),
     (COMPANION, r"^fixed_points_by_method\.", "F/n against the 0.25n cap, pooled over every cell"),
     (MAIN, r"^execution_times\.", "cost of the comparison"),

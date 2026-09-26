@@ -1974,8 +1974,17 @@ null_ref <- perturbed_runs %>%
   group_by(family, cell, level) %>%
   summarise(null_cayley_norm = median(null_cayley_norm), .groups = "drop")
 
+# Two forms per family. The main-body one follows the method comparison and shows
+# one variant per algorithm (`arm_choice`, the guided arm wherever there is one);
+# the `_all_arms` companion carries every arm, and is what the guidance section's
+# guided-against-unguided claim is checked on.
+planted_forms <- list(
+  list(suffix = "", keep = function(m) as.character(m) %in% arm_choice$method),
+  list(suffix = "_all_arms", keep = function(m) rep(TRUE, length(m))))
+
+for (form in planted_forms)
 for (fam in unique(perturbed_runs$family)) {
-  d_fam <- perturbed_runs %>% filter(family == fam) %>%
+  d_fam <- perturbed_runs %>% filter(family == fam, form$keep(method)) %>%
     mutate(method = forcats::fct_rev(factor(method)))
   axis_lab <- if (fam == "LRM") "rew" else "pert"
   p_fam <- ggplot(d_fam, aes(x = cayley_norm, y = method, fill = method)) +
@@ -1987,8 +1996,8 @@ for (fam in unique(perturbed_runs$family)) {
     scale_x_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
     labs(x = "Cayley distance to the planted map, / (n - 1)", y = NULL) +
     theme(legend.position = "none", axis.text = element_text(size = rel(0.75)))
-  ggsave(fig_file(sprintf("planted_recovery_distance_%s", fam)), p_fam,
-         width = 11, height = 9)
+  ggsave(fig_file(sprintf("planted_recovery_distance_%s%s", fam, form$suffix)), p_fam,
+         width = 11, height = if (form$suffix == "") 6.5 else 9)
 }
 
 ggsave(fig_file("planted_recovery_exact"), fig_a, width = 11, height = 7)
