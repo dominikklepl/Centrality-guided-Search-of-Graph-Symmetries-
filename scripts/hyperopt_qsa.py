@@ -59,14 +59,17 @@ MAX_ITER = 100_000
 # Independent restarts inside one evaluation, best-of-``RUNS`` on the objective.
 # Persisted into the pickle and read by run_qsa.py.
 #
-# 12, not the 4 the annealing, tabu and population families use: a QSA restart
-# is two orders of magnitude cheaper than an SA one (~0.02s against 1-3s), so 12
-# restarts still leaves QSA the cheapest method in the set. The binding reason is
-# the bandit -- `iter_budget` is `RUNS * ITER_PER_RESTART`, and SGQSA-A splits
-# that ceiling over four arms plus pulls to exploit with. At RUNS = 4 the ceiling
-# was 100 iterations, below what a restart needs to converge (~19); at 12 it is
-# 300 and `runs=12` funds each pull to 25.
-RUNS = 12
+# 4, the count every other reported method uses, so that a reported QSA result
+# is best-of-4 like the rest. It was 12 until 2026-09-26, chosen to fund the
+# SGQSA-A bandit below; that arm is unreported, and a reported arm carrying 3x
+# the restarts of its competitors for its sake was the wrong way round.
+RUNS = 4
+
+# The unreported SGQSA-A bandit keeps the ceiling it was designed around: at
+# 4 restarts the ceiling would be 100 iterations, one pull per arm with nothing
+# left to exploit with. Decoupled from RUNS so the bandit still runs; it is no
+# longer at the plain arm's own spend.
+HYBRID_SPEND_RUNS = 12
 
 #: Frank-Wolfe iterations one plain-QSA restart actually spends at the adopted
 #: tuned configuration (c = 1.597, tol = 1.23e-9): measured 13-34, mean 19, and
@@ -75,7 +78,7 @@ RUNS = 12
 #:
 #: QSA stops on `tol`, decades below `MAX_ITER`, so `runs * max_iter` bounds
 #: nothing and a bandit given more restarts would simply be given more compute.
-#: The ceiling is `RUNS * ITER_PER_RESTART` iterations actually spent, enforced
+#: The ceiling is `HYBRID_SPEND_RUNS * ITER_PER_RESTART` iterations actually spent, enforced
 #: inside `hybrid_qsa` via `iter_budget`. 25 rather than the mean 19 is the top
 #: of the measured band, so a restart that runs long is still fully funded.
 ITER_PER_RESTART = int(os.environ.get("SYM_QSA_ITER_PER_RESTART", 25))
@@ -86,7 +89,7 @@ def iter_budget(n):
 
     `n` is accepted and ignored: the measured spend is flat in it.
     """
-    return RUNS * ITER_PER_RESTART
+    return HYBRID_SPEND_RUNS * ITER_PER_RESTART
 
 
 #: How the ceiling may be split. Four arms make `runs=4` one pull each with none
@@ -264,7 +267,7 @@ def _hybrid_params(trial):
                     for c in CENTRALITIES},
         # Recorded so best_params.pkl is self-describing; the runner reads them.
         "iter_per_restart": ITER_PER_RESTART,
-        "plain_runs": RUNS,
+        "plain_runs": HYBRID_SPEND_RUNS,
     }
     if policy == "racing":
         params["r0_frac"] = trial.suggest_float("r0_frac", 0.2, 0.8)
@@ -347,7 +350,7 @@ if __name__ == "__main__":
     print(f"  variant   : {VARIANT}")
     if VARIANT == "hybrid":
         # The spend, not the per-restart cap, is what is held fixed here.
-        print(f"  spend     : {iter_budget(0)} FW iterations = {RUNS} x "
+        print(f"  spend     : {iter_budget(0)} FW iterations = {HYBRID_SPEND_RUNS} x "
               f"{ITER_PER_RESTART}, split over runs in {list(HYBRID_RUNS)}")
         print(f"  arms      : plain, guide_lo, guide_hi, peaked; "
               f"policies {list(POLICIES)}; inits {list(STOCHASTIC_INITS)}")
