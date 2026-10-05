@@ -3,12 +3,12 @@ BASIN,basin,500,225,275,sprime,graph,constraint,0.25,0.12371648951978452,True,42
 DE,de,264,73,189,sprime,graph,constraint,0.25,0.17721306493301248,True,42
 GA,ga,202,52,148,sprime,graph,constraint,0.25,0.1459716255991404,True,42
 PSO,pso,201,164,36,sprime,graph,constraint,0.25,0.18487429941882436,True,42
-QSA,qsa,500,262,238,sprime,graph,constraint,0.25,0.13847957463698712,True,42
+QSA,qsa,500,144,356,sprime,graph,constraint,0.25,0.14122552740351166,True,42
 SA,sa,500,88,412,sprime,graph,constraint,0.25,0.1416342709460355,True,42
 SGDE,de_centrality,202,101,99,sprime,graph,constraint,0.25,0.17565363905121703,True,42
 SGGA,ga_cg,200,41,159,sprime,graph,constraint,0.25,0.13265441770624875,True,42
 SGPSO,pso_centrality,203,155,45,sprime,graph,constraint,0.25,0.17478317243962976,True,42
-SGQSA,qsa_centrality,501,242,258,sprime,graph,constraint,0.25,0.1291574032400744,True,42
+SGQSA,qsa_centrality,500,232,268,sprime,graph,constraint,0.25,0.13564864542308153,True,42
 SGSA,sa_centrality,500,111,389,sprime,graph,constraint,0.25,0.13151175556608477,True,42
 SGTS,tabu_hybrid,500,125,375,sprime,graph,constraint,0.25,0.10874409288390709,True,42
 TS,tabu,500,104,396,sprime,graph,constraint,0.25,0.11669977085707621,True,42

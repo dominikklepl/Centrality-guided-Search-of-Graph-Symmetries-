@@ -169,6 +169,26 @@ def hungarian_decode_feasible(X: np.ndarray) -> np.ndarray:
     return hungarian_decode(Y)
 
 
+def relabel(A: np.ndarray, q: np.ndarray) -> np.ndarray:
+    """``A`` with node ``k`` of the result being node ``q[k]`` of the input.
+
+    The swarm methods run on a randomly relabelled graph because their clipped
+    relaxation saturates at 0 and 1, and ``linear_sum_assignment`` breaks the
+    resulting ties by index: it returns near-identity assignments whose swaps pair
+    *adjacent labels*. On a graph whose labels carry structure that is a prior,
+    not a search -- on the interleaved AAL order an adjacent-label swap is exactly
+    the hemispheric mirror. Relabelling per restart makes the tie-break random.
+    """
+    return A[np.ix_(q, q)]
+
+
+def unrelabel(P: np.ndarray, q: np.ndarray) -> np.ndarray:
+    """Map a permutation found on ``relabel(A, q)`` back to ``A``'s labels."""
+    out = np.zeros_like(P)
+    out[np.ix_(q, q)] = P
+    return out
+
+
 def permutation_matrix(perm: np.ndarray, n: int) -> np.ndarray:
     """Permutation vector -> matrix, with ``P[i, perm[i]] = 1``."""
     P = np.zeros((n, n), dtype=float)

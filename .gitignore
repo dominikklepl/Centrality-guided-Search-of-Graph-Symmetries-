@@ -129,3 +129,4 @@ Rplots.pdf
 # Raw ablation shards; the aggregate results/basin_ablation_*.csv are what ship.
 /results/basin_ablation/
 /results/*.partial.csv
+/solutions_timing/

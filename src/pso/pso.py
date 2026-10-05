@@ -52,6 +52,8 @@ sys.path.append(str(Path(__file__).resolve().parents[2]))
 from src.utils.objective import (  # noqa: E402
     centrality_similarity,
     hungarian_decode,
+    relabel,
+    unrelabel,
     multi_restart,
     objective,
 )
@@ -116,6 +118,11 @@ class ParticleSwarmOptimizer:
         self.metric = metric
         self.verbose = verbose
         self.rng = np.random.default_rng(seed)
+        # Search a randomly relabelled copy; see `src.utils.objective.relabel`.
+        self._q = self.rng.permutation(self.n)
+        self.A = relabel(self.A, self._q)
+        if similarity_matrix is not None:
+            similarity_matrix = relabel(np.asarray(similarity_matrix), self._q)
 
         # Guidance target, rescaled to the [0, 1] range the positions live in so
         # that its pull is commensurate with the cognitive and social terms.
@@ -192,7 +199,7 @@ class ParticleSwarmOptimizer:
             if no_improve >= self.patience:
                 break
 
-        return gbest_P, gbest_score, int(np.trace(gbest_P))
+        return unrelabel(gbest_P, self._q), gbest_score, int(np.trace(gbest_P))
 
 
 def optimize_multiple_runs(

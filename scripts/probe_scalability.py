@@ -404,8 +404,14 @@ def _run_qsa_centrality(A, seed, args):
     from scipy.optimize import linear_sum_assignment
 
     from src.qsa.qsa_centrality import CentralityQSA, restart_matrices
+    from src.utils.objective import CENTRALITY_TYPES
     p = _params("qsa_centrality")
-    M = restart_matrices(A, p, 1)[0]
+    # One probe run is one restart of the deployed arm, so it takes that
+    # restart's slot in the schedule. `restart_matrices(A, p, 1)[0]` would pin
+    # every run to the first entry -- under "all", eigenvector only, which is
+    # neither the deployed arm nor its cost (betweenness is the expensive one).
+    k = len(CENTRALITY_TYPES)
+    M = restart_matrices(A, p, k)[args.restart % k]
     qsa = CentralityQSA(
         centrality_weight=p["centrality_weight"],
         centrality_type=p["centrality_type"],
@@ -535,6 +541,13 @@ def _run_population(A, seed, args, module, method):
     # the probe's own `n_runs=1`: one restart inside the wall budget is what makes
     # the arms comparable, so the probe's value wins and the tuned one is dropped.
     p.pop("n_runs", None)
+    # `guidance_blend` is the tuner's name for the guided arms' mode, which the
+    # optimisers read as `centrality_type`; as in `run_method`, it is dropped and
+    # its weights passed through `mixture_weights`.
+    if "guidance_blend" in p:
+        from src.utils.objective import mixture_weights
+        del p["guidance_blend"]
+        p["weights"] = mixture_weights(p)
     if getattr(args, "knob", None):
         p["patience"] = _scaled_patience(args, p, "max_iter")
         p["max_iter"] = int(args.knob)
@@ -704,10 +717,18 @@ def _run_budgeted(task, args, env):
     def remaining():
         return args.budget - (time.time() - t_start)
 
+    # Every scored run -- ramp, fill or restart -- is the next restart of the
+    # method, so a guided arm that cycles its guidance across restarts
+    # (SGQSA under "all") cycles across these too.
+    counter = iter(range(10**9))
+
+    def run(**kw):
+        return _run_task(task, args, env, restart=next(counter), **kw)
+
     # Ramp: double the knob until one rung costs a measurable slice of the
     # budget. Every rung is a real scored run, so nothing is wasted, and the
     # first rung is cheap enough to survive the largest n.
-    best = _run_task(task, args, env, knob=knob, timeout=remaining())
+    best = run(knob=knob, timeout=remaining())
     best["knob"] = knob
     best["rung"] = "ramp"
     if best["status"] != "ok":
@@ -717,7 +738,7 @@ def _run_budgeted(task, args, env):
            and knob * 2 <= KNOB_MAX
            and remaining() > 0.5 * args.budget):
         knob *= 2
-        rung = _run_task(task, args, env, knob=knob, timeout=remaining())
+        rung = run(knob=knob, timeout=remaining())
         if rung["status"] != "ok":
             knob //= 2
             break
@@ -732,7 +753,7 @@ def _run_budgeted(task, args, env):
     if spent >= 1.0 and remaining() >= 0.25 * args.budget:
         fill_knob = int(min(KNOB_MAX,
                             max(knob + 1, knob * (0.85 * remaining()) / spent)))
-        fill = _run_task(task, args, env, knob=fill_knob, timeout=remaining())
+        fill = run(knob=fill_knob, timeout=remaining())
         fill["knob"] = fill_knob
         fill["rung"] = "fill"
         if fill["status"] == "ok":
@@ -746,8 +767,7 @@ def _run_budgeted(task, args, env):
     runs = 1
     # Each restart must fit in what is left, or it is a guaranteed kill.
     while remaining() > 0.25 * args.budget:
-        extra = _run_task(task, args, env, knob=knob, timeout=remaining(),
-                          seed=args.seed + runs)
+        extra = run(knob=knob, timeout=remaining(), seed=args.seed + runs)
         runs += 1
         if extra["status"] != "ok":
             break
@@ -769,14 +789,14 @@ def _better(a, b):
         return a
 
 
-def _run_task(task, args, env, knob=None, timeout=None, seed=None):
+def _run_task(task, args, env, knob=None, timeout=None, seed=None, restart=0):
     path, idx, gtype, n, dens, rew, method = task
     if timeout is None:
         timeout = METHOD_TIMEOUT.get(method, args.timeout)
     cmd = [sys.executable, os.path.abspath(__file__), "--child",
            "--method", method, "--graph", path, "--index", str(idx),
            "--seed", str(args.seed if seed is None else seed),
-           "--steps", str(args.steps)]
+           "--steps", str(args.steps), "--restart", str(restart)]
     if knob:
         cmd += ["--knob", str(int(knob))]
     if getattr(args, "params_json", None):
@@ -855,6 +875,7 @@ def main():
     ap.add_argument("--graph", help=argparse.SUPPRESS)
     ap.add_argument("--index", type=int, default=0, help=argparse.SUPPRESS)
     ap.add_argument("--knob", type=int, default=0, help=argparse.SUPPRESS)
+    ap.add_argument("--restart", type=int, default=0, help=argparse.SUPPRESS)
     ap.add_argument("--params-json", default=None,
                     help="JSON file of parameters overriding the tuned pickle. "
                          "Used by scripts/hyperopt_large.py to drive this "

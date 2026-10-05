@@ -30,6 +30,8 @@ sys.path.append(str(Path(__file__).resolve().parents[2]))
 from src.utils.objective import (  # noqa: E402
     centrality_similarity,
     hungarian_decode,
+    relabel,
+    unrelabel,
     multi_restart,
     objective,
 )
@@ -83,6 +85,11 @@ class DifferentialEvolution:
         self.metric = metric
         self.verbose = verbose
         self.rng = np.random.default_rng(seed)
+        # Search a randomly relabelled copy; see `src.utils.objective.relabel`.
+        self._q = self.rng.permutation(self.n)
+        self.A = relabel(self.A, self._q)
+        if similarity_matrix is not None:
+            similarity_matrix = relabel(np.asarray(similarity_matrix), self._q)
 
         # As in `src/pso/pso.py`: a precomputed matrix overrides the parameters
         # that would build one, because under a searched blend the restart layer
@@ -150,7 +157,7 @@ class DifferentialEvolution:
             if no_improve >= self.patience:
                 break
 
-        return best_P, best_score, int(np.trace(best_P))
+        return unrelabel(best_P, self._q), best_score, int(np.trace(best_P))
 
 
 def optimize_multiple_runs(

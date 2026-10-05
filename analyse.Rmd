@@ -2206,19 +2206,14 @@ each, under an **equal wall-clock budget of ~15 minutes per graph**
 taboo searches, steps for SA, generations for the population methods -- until one
 rung consumes the budget, and the knob it reaches is the measurement.
 
-This is a cost curve and only a cost curve. The probe predates the v7
-regeneration and does not run the adopted parameters -- by
-construction it cannot, since the point is to spend a fixed time rather than a
-fixed number of iterations. Its `sprime` column is therefore *not* comparable to
-any tuned table in this document and is not plotted here; it stays in the CSV.
-Timing is the part that transfers, because seconds per iteration depends on n and
-the sparsity pattern, not on the graph vintage.
+This is a cost curve and only a cost curve. Every method runs its adopted v7
+parameters (rerun 2026-09-26), but the budget knob is ramped rather than set, since
+the point is to spend a fixed time rather than a fixed number of iterations. Its
+`sprime` column is therefore *not* comparable to any tuned table in this document
+and is not plotted here; it stays in the CSV.
 
-Two things the curve says on its own. The population methods **stop returning at
-n >= 1000**: GA and SGGA time out on every graph there, so their rows are absent
-rather than slow. And the three reported guided arms that select per instance --
-SGTS (the bandit) and SGQSA -- were never probed, so the figure is the plain
-and static-guided arms only, and says so.
+The population methods **stop returning at n >= 1000**: GA and SGGA time out on
+every graph there, so their rows are absent rather than slow.
 
 ```{r scalability, eval = length(Sys.glob("results/scalability_*.csv")) > 0}
 scal_files <- setdiff(Sys.glob("results/scalability_*.csv"),

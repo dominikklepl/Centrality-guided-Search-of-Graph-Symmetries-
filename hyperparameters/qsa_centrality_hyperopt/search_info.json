@@ -1,0 +1,56 @@
+{
+  "method": "qsa_centrality",
+  "metric": "sprime",
+  "weighting": "graph",
+  "feasibility": "constraint",
+  "study_name": "qsa_centrality_optimization",
+  "best_value": 0.13564864542308153,
+  "best_params": {
+    "c": 13.532042897796149,
+    "init_method": "random_doubly_stochastic",
+    "tol": 7.118815681593209e-07,
+    "centrality_division_constant": 0.0011904166555086013,
+    "guidance_blend": "all",
+    "centrality_weight": 0.014501807547232832
+  },
+  "resolved_params": {
+    "c": 13.532042897796149,
+    "init_method": "random_doubly_stochastic",
+    "tol": 7.118815681593209e-07,
+    "max_iter": 100000,
+    "n_runs": 4,
+    "centrality_division_constant": 0.0011904166555086013,
+    "guidance_blend": "all",
+    "centrality_weight": 0.014501807547232832,
+    "weights": null,
+    "centrality_type": "all"
+  },
+  "best_constraint": [
+    0.0,
+    0.0
+  ],
+  "best_is_feasible": true,
+  "best_n_collapsed": 0,
+  "best_max_violation": 0.0,
+  "collapse_fraction": 0.25,
+  "n_trials_feasible": 232,
+  "unconstrained_best_value": 0.13564864542308153,
+  "constraint_quantiles": {
+    "q0": 0.0,
+    "q10": 0.0,
+    "q25": 0.0,
+    "q50": 0.0,
+    "q75": 0.0,
+    "q90": 0.0,
+    "q100": 0.0
+  },
+  "n_trials_total": 500,
+  "n_trials_complete": 232,
+  "n_trials_pruned": 268,
+  "seed": 42,
+  "data_dir": "data/training/",
+  "pruner": "median",
+  "prune_batches": 2,
+  "graph_workers": 32,
+  "concurrent_trials": 1
+}
