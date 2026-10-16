@@ -802,7 +802,11 @@ guidance_boxplot <- function(fam, metric, dens = NULL) {
   lvl <- d %>%
     mutate(rewired = if (stratified) rewired else 0) %>%
     distinct(size, density, rewired) %>%
-    arrange(size, density, rewired) %>%
+    # Unstratified: one row per density, sizes as columns, so the rows read as the
+    # two densities and the columns as n. Ordering by size first wrapped n=20 d=15,
+    # n=20 d=40, n=50 d=15 into one row, which a reader had to decode.
+    arrange(if (stratified) size else density,
+            if (stratified) density else size, rewired) %>%
     mutate(panel = panel_of(size, density, rewired))
 
   d <- d %>% mutate(panel = factor(panel_of(size, density,
