@@ -382,11 +382,12 @@ bench_body %>%
   select(-Network) %>%
   kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
       longtable = TRUE,
-      caption = paste("Public benchmark networks, fixed points uncapped, over 20",
-        "restarts per configuration. `Twin distance' is the number of nodes that",
-        "must be re-assigned to reach the nearest element of the twin subgroup;",
-        "on JAZZ, where the automorphism group is small enough to enumerate, it",
-        "equals the exact distance to the nearest automorphism.")) %>%
+      caption = paste("Benchmark networks, 20 restarts per configuration, fixed",
+        "points capped at $n-2$. \\emph{Exact rate}: share of restarts returning an",
+        "automorphism. \\emph{Orbit recovery}: mean share of vertices in non-trivial",
+        "orbits mapped within their own orbit. \\emph{Twin distance}: minimum over",
+        "restarts of the distance to the twin subgroup in vertices, exact for JAZZ.",
+        "Other columns are medians over restarts.")) %>%
   kable_styling(latex_options = "repeat_header", font_size = 8) %>%
   pack_rows(index = table(factor(bench_body$Network,
                                  levels = unique(bench_body$Network)))) %>%
@@ -409,8 +410,8 @@ bg <- read.csv("results/bench_guidance_contrast.csv") %>%
 bg_body <- bg %>%
   transmute(Network = as.character(network),
             Variants = sprintf("%s / %s", plain, guided),
-            Runs = sprintf("%d/%d", runs_plain, runs_guided),
-            `Median plain` = sprintf("%.1f", median_plain),
+            Restarts = sprintf("%d/%d", runs_plain, runs_guided),
+            `Median unguided` = sprintf("%.1f", median_plain),
             `Median guided` = sprintf("%.1f", median_guided),
             `$r$` = sprintf("$%+.2f$", rank_biserial),
             `$p$` = ifelse(p < 0.001, "$<0.001$", sprintf("$%.3f$", p)))
@@ -418,11 +419,14 @@ bg_body <- bg %>%
 bg_body %>%
   select(-Network) %>%
   kbl(format = "latex", booktabs = TRUE, linesep = "", escape = FALSE,
-      caption = paste("Guided against unguided on the benchmark networks where",
-                      "no configuration reaches an automorphism. The quantity is",
-                      "the distance to the nearest element of the twin subgroup",
-                      "over the runs with $F \\leq 0.25n$; negative $r$ means the",
-                      "guided variant lands closer.")) %>%
+      caption = paste("Unguided against similarity-guided variants on PDZ and",
+                      "NETSCIENCE, where no configuration reaches an automorphism.",
+                      "Distance to the twin subgroup in vertices, median over the",
+                      "restarts with $F \\leq 0.25n$ of 20 per variant",
+                      "(\\emph{Restarts}, unguided/guided). Two-sided Mann--Whitney",
+                      "test, $p$ uncorrected for the 12 comparisons; the",
+                      "rank-biserial $r$ is negative where the guided variant lands",
+                      "closer.")) %>%
   kable_styling(latex_options = "hold_position", font_size = 8) %>%
   pack_rows(index = table(factor(bg_body$Network,
                                  levels = unique(bg_body$Network)))) %>%
