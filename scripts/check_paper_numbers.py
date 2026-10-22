@@ -136,7 +136,7 @@ def c_ga_pso_improve_every_family():
 
 def c_ts_qsa_worse_ba_er():
     s = ablation_summary()
-    return all(s.loc[(c, f), "cells_sig_worse"] > s.loc[(c, f), "cells_sig_better"]
+    return all(s.loc[(c, f), "cells_sig_worse"] > s.loc[(c, f), "cells"] / 2
                for c in ["SGTS vs TS", "SGQSA vs QSA"] for f in ["BA", "ER"])
 
 
@@ -195,11 +195,11 @@ CLAIMS = [
     (r"all 44 synthetic conditions", c_conditions),
     (r"lowest median score among the guided variants", c_sgts_lowest_guided),
     (r"never significantly worse", c_ts_never_worse_outside_mmm),
-    (r"\\ac\{TS\}, performs best", c_tabu_overall_best),
+    (r"guided or not, reaches the lowest scores", c_tabu_overall_best),
     (r"Random search scores above every optimization strategy in every condition", c_random_worst),
     (r"stronger than \\ac\{QSA\} on most rewired", c_basin_beats_qsa_lrm),
-    (r"improving \\ac\{GA\} and \\ac\{PSO\} on every graph family", c_ga_pso_improve_every_family),
-    (r"worsening \\ac\{TS\} and \\ac\{QSA\} on \\ac\{BA\} and \\ac\{ER\}", c_ts_qsa_worse_ba_er),
+    (r"\\ac\{SGGA\} and \\ac\{SGPSO\} improve on every graph family and lose in no condition", c_ga_pso_improve_every_family),
+    (r"worsens \\ac\{TS\} and \\ac\{QSA\} in most conditions", c_ts_qsa_worse_ba_er),
     (r"land significantly closer on both networks for \\ac\{GA\}, \\ac\{TS\} and \\ac\{PSO\}", c_bench_closer),
     (r"the difference for \\ac\{SA\} is marginal", c_bench_sa_marginal),
     (r"\\ac\{SGQSA\}, \\ac\{SGGA\} and \\ac\{SGTS\} attain the lowest", c_bench_lowest_sprime),
