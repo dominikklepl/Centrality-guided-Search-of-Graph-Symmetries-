@@ -130,3 +130,8 @@ Rplots.pdf
 /results/basin_ablation/
 /results/*.partial.csv
 /solutions_timing/
+
+# arXiv bundle and preview, rebuilt by scripts/make_preprint.py
+preprint_arxiv/
+preprint_arxiv.tar.gz
+preprint_arxiv_preview.pdf
