@@ -25,7 +25,7 @@ OVERLEAF = Path(__file__).resolve().parent.parent / "67851be11a3b6b283ba98815"
 SRC = OVERLEAF / "approx_sym_ga_ann.tex"
 
 AUTHORS = r"""
-\author[1,2]{David Hartman}
+\author[1,2]{David Hartman\thanks{Corresponding author}}
 \author[1,3]{Jaroslav Hlinka}
 \author[1]{Dominik Klepl}
 \author[1,3]{Anna Pidnebesna}
